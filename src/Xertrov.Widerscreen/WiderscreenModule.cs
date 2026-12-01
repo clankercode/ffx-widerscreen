@@ -23,7 +23,8 @@
 //       field of view is untouched). Split-screen (+0x10d8c == 1) is left alone.
 //     IggyMenuManager_setViewportRect 0x00a26bd0 (hook): while the copy fills the window, the Iggy menus still get
 //       the stock centred 16:9 rectangle (the same maths the game uses for a pillarbox).
-//     Re-fit on every applied policy change from the game thread (PreUpdate, inside Sg_MainLoop): syncRender
+//     Re-fit on every applied policy change, and while wide on a change of the wanted target (render.aspect or the
+//       custom aspect changed live: WideRefit), from the game thread (PreUpdate, inside Sg_MainLoop): syncRender
 //       0x005bc3f0 then graphicResize 0x00642cd0 (PhyreScene_resize: target, post-process targets, effects), the
 //       order PApplication_frame uses for its own resize; then the camera is set again with the last frustum aspect.
 //     The UI cameras stay at 16:9 (step 4), so the 2D UI is stretched in wide scenes for now.
@@ -142,6 +143,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     private readonly PolicyDebouncer _debounce = new(MAP_TRANSIT_HOLD_FRAMES);
     private long _refits;
     private SizeI _camera_target = SizeI.Zero;             // the scene target the cameras were last widened for
+    private SizeI _refit_want = SizeI.Zero;                // the wide target the last re-fit asked for (WideRefit)
 
     public WiderscreenModule() {
         try { _settings = new WiderscreenSettings(); }
@@ -419,7 +421,11 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
                 *(app + APP_LOADING) != 0,
                 scene != null && (*(int*)(scene + SCENE_CLUSTERS_3D) != 0 || *(int*)(scene + SCENE_CLUSTERS_2D) != 0));
             PolicyDecision desired = PolicyDecision.Decide(cfg, render, inp, _wide3d_hooks);
-            if (_debounce.Step(desired, inp)) {
+            bool kind_changed = _debounce.Step(desired, inp);
+            SizeI want = Wide3DMath.WideTarget(cfg, window);
+            // review M2: still wide, but the aspect settings now ask for another target (window <-> custom, custom w:h)
+            if (kind_changed || WideRefit.Needed(_debounce.Applied.Kind, want, target, _refit_want)) {
+                _refit_want = _debounce.Applied.Kind == PolicyKind.Wide ? want : SizeI.Zero;
                 refit(scene, _debounce.Applied);
                 target = scene == null ? SizeI.Zero : new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
             } else if (_wide && target != _camera_target && !target.IsEmpty && inp.Scene == SceneKind.Scene3D) {

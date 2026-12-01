@@ -45,6 +45,18 @@ internal static class Wide3DMath {
     public static float CameraAspect(float a, float target_aspect) => (float)((double)a * 3.0 * 0.25 * target_aspect);
 }
 
+/// <summary>Review M2: a re-fit while the applied kind stays wide. A live change of render.aspect (window to custom or back)
+///     or of the custom aspect keeps the kind Wide, so <see cref="PolicyDebouncer.Step"/> does not re-fit; the scene
+///     target, the output slot and the cameras would keep the old aspect.</summary>
+internal static class WideRefit {
+    /// <summary>Whether to re-fit now: the applied kind is wide and the target the settings and window ask for
+    ///     (<paramref name="want"/> = <see cref="Wide3DMath.WideTarget"/>) differs from the scene target the game holds.
+    ///     <paramref name="last_want"/> is the target the last re-fit asked for: one re-fit per wanted size, so a
+    ///     re-fit that does not take (no scene yet, a hook bypassed) is not retried every update.</summary>
+    public static bool Needed(PolicyKind applied, SizeI want, SizeI target, SizeI last_want) =>
+        applied == PolicyKind.Wide && !want.IsEmpty && want != target && want != last_want;
+}
+
 /// <summary>Decides when a policy change is applied. The one change it delays is a switch to "pre-rendered room"
 ///     while no map is loaded: every map unload clears the 3D flag (PhyreScene_fieldMapUnload) before the next map
 ///     sets it again, so a 3D -> 3D room change or battle start would otherwise re-fit to 16:9 and back. That change

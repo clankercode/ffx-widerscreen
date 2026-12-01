@@ -71,6 +71,39 @@ public class Wide3DMathTests {
     }
 }
 
+public class WideRefitTests {
+    private static readonly SizeI WIN = new(2560, 1080);
+    private static readonly SizeI CUSTOM_2x1 = new(2160, 1080);
+
+    [Fact]
+    public void an_aspect_change_while_wide_refits() {
+        // render.aspect window -> custom 2:1 at 2560x1080: the scene target is still the window
+        SizeI want = Wide3DMath.WideTarget(WsConfig.From(0, 0, 0, 2, 2, 1, 0, true, false), WIN);
+        Assert.Equal(CUSTOM_2x1, want);
+        Assert.True(WideRefit.Needed(PolicyKind.Wide, want, WIN, WIN));
+        // and back to window
+        Assert.True(WideRefit.Needed(PolicyKind.Wide, WIN, CUSTOM_2x1, CUSTOM_2x1));
+    }
+
+    [Fact]
+    public void no_refit_when_the_target_already_matches() {
+        Assert.False(WideRefit.Needed(PolicyKind.Wide, WIN, WIN, SizeI.Zero));
+    }
+
+    [Fact]
+    public void no_refit_while_pillarboxed() {
+        // the aspect setting matters only for the wide target; pillarboxed scenes keep the 16:9 fit
+        Assert.False(WideRefit.Needed(PolicyKind.Pillarbox16x9, CUSTOM_2x1, new SizeI(1920, 1080), SizeI.Zero));
+    }
+
+    [Fact]
+    public void a_refit_that_did_not_take_is_not_retried_every_update() {
+        // re-fitted for 2160x1080 but the scene still holds the window size (no scene yet, hook bypassed)
+        Assert.False(WideRefit.Needed(PolicyKind.Wide, CUSTOM_2x1, WIN, CUSTOM_2x1));
+        Assert.False(WideRefit.Needed(PolicyKind.Wide, SizeI.Zero, WIN, SizeI.Zero));
+    }
+}
+
 public class PolicyDebouncerTests {
     private static readonly PolicyDecision WIDE = new(PolicyKind.Wide, PolicyReason.Wide3D);
     private static readonly PolicyDecision PRE = new(PolicyKind.Pillarbox16x9, PolicyReason.PreRenderedRoom);
