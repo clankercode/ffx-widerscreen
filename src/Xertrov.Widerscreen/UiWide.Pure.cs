@@ -201,12 +201,15 @@ internal static class Fills {
     /// <summary>Blur taps (texel offsets, u and v): a 3 x 3 grid, step <see cref="BLUR_STEP"/> texels, a box blur of
     ///     about 3 steps square before the band is stretched over the strip (which smears it further in x).</summary>
     public const float BLUR_STEP = 18f;
-    /// <summary>The darkening of the side fill: a black NoTexture quad at this alpha (Tk byte) over the blurred art.
-    ///     Measured live (Triangle menu, 2560x1080): strips x 0.70 of the undarkened fill, the "Blurred" mockup's 0.7.</summary>
+    /// <summary>The darkening of the side fill as a black quad's alpha (Tk byte): measured live (Triangle menu,
+    ///     2560x1080) as strips x 0.70 of the undarkened fill, the "Blurred" mockup's 0.7. Since review L2 it is folded
+    ///     into the taps' colour (<see cref="TAP_RGB"/>) so it never darkens what lies under a fading fill.</summary>
     public const int DARKEN_ALPHA = 0x26;
+    /// <summary>The taps' rgb byte: 0x80 (the art at its own brightness) x (1 - DARKEN_ALPHA / 0x80) = 0x5A.</summary>
+    public const int TAP_RGB = 0x80 - DARKEN_ALPHA;
 
     /// <summary>One draw of the blurred side fill: the strip rect, the art rect sampled (texels), and the tap's
-    ///     alpha byte (0x80 w: tap i of n has weight w = 1/i, a running mean; see TapColour).</summary>
+    ///     alpha byte at full art (0x80 / i for tap i of n: a running mean; see TapAlpha for a fading art).</summary>
     internal readonly record struct Tap(Ps2Rect Dst, float U0, float V0, float U1, float V1, int Colour);
 
     /// <summary>The taps for one side: the band (texels <paramref name="u0"/>..<paramref name="u1"/>, inset by one
@@ -217,16 +220,32 @@ internal static class Fills {
         for (int dy = -1; dy <= 1; dy++) {
             for (int dx = -1; dx <= 1; dx++) {
                 float du = dx * BLUR_STEP, dv = dy * BLUR_STEP;
-                int colour = (int)Math.Round(0x80 / (double)(i + 1));
+                int colour = TapAlpha(i, 9, 1.0);
                 taps[i++] = new Tap(dst, u0 + du, BLUR_STEP + dv, u1 + du, ART_V - BLUR_STEP + dv, colour);
             }
         }
         return taps;
     }
 
-    /// <summary>A tap's colour word: rgb 0x80 (the art at its own brightness) and alpha <paramref name="a"/> (the tap's
-    ///     weight), so with the menu blend each tap lays the art over the running mean with weight a / 0x80.</summary>
-    public static uint TapColour(int a) => 0x00808080u | (uint)Math.Clamp(a, 0, 255) << 24;
+    /// <summary>Review L2: the alpha byte of tap <paramref name="i"/> (0-based) of <paramref name="n"/> when the art
+    ///     draws at <paramref name="fade"/> (0..1). Weight w = f / (n - (n - j) f) for j = i + 1, so the strip ends as
+    ///     f x mean(taps) + (1 - f) x what was under it: the same lerp as the faded art. f = 1: w = 1 / j.</summary>
+    public static int TapAlpha(int i, int n, double fade) {
+        double f = Math.Clamp(fade, 0.0, 1.0);
+        if (f <= 0) { return 0; }
+        int j = i + 1;
+        return (int)Math.Round(0x80 * f / (n - (n - j) * f));
+    }
+
+    /// <summary>The fade of the menu art: min(a0, a1) / 0x80 of the colours the game drew it with (TODrawMenuBG: 0x80;
+    ///     TODrawMenuBGC2: c0, c1), 0..1.</summary>
+    public static double Fade(uint c0, uint c1) => Math.Clamp(Math.Min(c0 >> 24, c1 >> 24) / (double)0x80, 0.0, 1.0);
+
+    /// <summary>A tap's colour word: rgb <see cref="TAP_RGB"/> (the art darkened) and alpha <paramref name="a"/> (the
+    ///     tap's weight); the menu blend (ONE, INV_SRC_ALPHA, premultiplied) lays the darkened art over what is
+    ///     there with weight a / 0x80.</summary>
+    public static uint TapColour(int a) =>
+        (uint)TAP_RGB * 0x010101u | (uint)Math.Clamp(a, 0, 255) << 24;
 
     /// <summary>A Tk colour word (r, g, b, a bytes from the low end) with every channel = <paramref name="c"/>.</summary>
     public static uint Grey(int c) { uint b = (uint)Math.Clamp(c, 0, 255); return b | b << 8 | b << 16 | b << 24; }

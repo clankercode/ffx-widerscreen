@@ -175,8 +175,8 @@ public class FillsTests {
         Assert.Equal(9, taps.Length);
         // running mean: tap i (0-based) has weight 1/(i+1): 0x80, 0x40, 0x2b, 0x20, ...
         Assert.Equal(0x80, taps[0].Colour);
-        Assert.Equal(0x80808080u, Fills.TapColour(0x80));
-        Assert.Equal(0x40808080u, Fills.TapColour(0x40));
+        Assert.Equal(0x805A5A5Au, Fills.TapColour(0x80));            // rgb 0x5A: darkened x 0.70 (L2: folded in)
+        Assert.Equal(0x405A5A5Au, Fills.TapColour(0x40));
         Assert.Equal(0x40, taps[1].Colour);
         Assert.Equal(0x20, taps[3].Colour);
         foreach (Fills.Tap t in taps) {
@@ -186,6 +186,37 @@ public class FillsTests {
         }
         (float r0, float r1) = Fills.RightBand;
         foreach (Fills.Tap t in Fills.BlurTaps(l, r0, r1)) { Assert.InRange(t.U1, 0f, Fills.ART_U); Assert.InRange(t.U0, 0f, Fills.ART_U); }
+    }
+
+    // one channel through the menu blend (ONE, INV_SRC_ALPHA; premultiplied rgb = art x TAP_RGB / 0x80)
+    private static double Strip(double fade, double under, double[] art) {
+        double v = under;
+        for (int i = 0; i < art.Length; i++) {
+            double w = Fills.TapAlpha(i, art.Length, fade) / 128.0;
+            v = art[i] * Fills.TAP_RGB / 128.0 * w + v * (1 - w);
+        }
+        return v;
+    }
+
+    [Fact]
+    public void side_fill_fades_with_the_art_as_a_lerp() {
+        // review L2: no pop at the end of a fade; strip = f x darkened mean + (1 - f) x what was under it
+        double[] art = [100, 120, 80, 90, 110, 95, 105, 85, 115];
+        double full = art.Average() * (0x80 - Fills.DARKEN_ALPHA) / 128.0;
+        foreach (double f in new[] { 0.0, 0.25, 0.5, 0.75, 1.0 }) {
+            Assert.Equal(f * full + (1 - f) * 30.0, Strip(f, 30.0, art), 0);   // within a level (byte rounding)
+        }
+        Assert.Equal(0x80 * 0.70, Fills.TAP_RGB, 0);                  // the measured x 0.70
+        for (int i = 0; i < 9; i++) { Assert.Equal((int)Math.Round(0x80 / (double)(i + 1)), Fills.TapAlpha(i, 9, 1.0)); }
+        Assert.Equal(0, Fills.TapAlpha(0, 9, 0.0));
+    }
+
+    [Fact]
+    public void fade_follows_the_lower_art_alpha() {
+        Assert.Equal(1.0, Fills.Fade(0x80808080u, 0x80808080u));
+        Assert.Equal(0.5, Fills.Fade(0x40000000u, 0x80000000u));
+        Assert.Equal(0.0, Fills.Fade(0x00000000u, 0x80000000u));
+        Assert.Equal(1.0, Fills.Fade(0xFF000000u, 0xFF000000u));
     }
 
     [Fact]

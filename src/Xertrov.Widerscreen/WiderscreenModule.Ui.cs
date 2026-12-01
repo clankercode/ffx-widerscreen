@@ -31,9 +31,10 @@
 //     kind, so the dim covers the window with the game's own blend. The shared f32 512.0 at 0x00b41d9c is not touched.
 //   Textured menu backgrounds: TODrawMenuBG 0x008f5c10 / TODrawMenuBGC2 0x008f5c60 chain (the art stays centred and
 //     unstretched), then each side strip gets the art's outer UI-free band stretched over it, blurred (9 taps, a
-//     running mean: tap i at alpha 0x80/i, rgb 0x80) and darkened (a black quad at alpha 0x26: x 0.70 measured, the
-//     "Blurred" mockup's factor), drawn through the game's own TOMkpShapeXYWHUVC2 0x00903ee0 with the art's sheet
-//     (-2), with the Tk menu scissor (g_TkMenuScissorOn 0x018716d0, box 0..512) off around those draws.
+//     running mean: tap i at alpha 0x80/i) and darkened (tap rgb 0x5A: x 0.70 measured, the "Blurred" mockup's
+//     factor); while the art fades, the tap weights make the strip f x mean + (1 - f) x what is under it (review
+//     L2). Drawn through the game's own TOMkpShapeXYWHUVC2 0x00903ee0 with the art's sheet (-2), with the Tk menu
+//     scissor (g_TkMenuScissorOn 0x018716d0, box 0..512) off around those draws.
 //   Esc (Iggy) backdrop: drawn by Iggy inside its 16:9 rect; the strips beside it get black at alpha 0.75 (the measured
 //     backdrop at the box edge) through the ImGui background draw list while graphicIsEscMenuActive 0x0063da80 holds.
 //   The FMV pause background stays pillarboxed (movies are pillarboxed by the policy).
@@ -434,12 +435,13 @@ public sealed unsafe partial class WiderscreenModule {
     }
 
     /// <summary>The blurred side fill for the menu art. <paramref name="c0"/>/<paramref name="c1"/> are the colours
-    ///     the game drew the art with; the fill is drawn only when the art was drawn opaque (TODrawMenuBG's 0x80
-    ///     grey, or C2 with both alphas 0x80): a fading menu (C2 alpha below 0x80) keeps plain strips.</summary>
+    ///     the game drew the art with; while the art fades (C2 alphas below 0x80) the taps' weights make the strips
+    ///     fade with it (review L2).</summary>
     private void draw_menu_sides(uint c0, uint c1) {
         float e = fill_extent();
         if (e <= 0) { return; }
-        if ((c0 >> 24) < 0x80 || (c1 >> 24) < 0x80) { return; }
+        double fade = Fills.Fade(c0, c1);
+        if (fade <= 0) { return; }
         // the Tk menu scissor (box 0,0..512,416 while a menu page draws) would clip the strips to nothing: off for
         // these draws only, back in finally
         int* scissor = FhUtil.ptr_at<int>(OFF_TK_SCISSOR_ON);
@@ -449,11 +451,12 @@ public sealed unsafe partial class WiderscreenModule {
             ShapeC2Fn shape = at<ShapeC2Fn>(OFF_SHAPE_XYWHUVC2).fnptr!;
             (Ps2Rect l, Ps2Rect r) = Fills.Sides(e, 0f, UiMath.PS2_H);
             foreach ((Ps2Rect dst, (float U0, float U1) band) in new[] { (l, Fills.LeftBand), (r, Fills.RightBand) }) {
-                foreach (Fills.Tap t in Fills.BlurTaps(dst, band.U0, band.U1)) {
-                    uint c = Fills.TapColour(t.Colour);
+                Fills.Tap[] taps = Fills.BlurTaps(dst, band.U0, band.U1);
+                for (int i = 0; i < taps.Length; i++) {
+                    Fills.Tap t = taps[i];
+                    uint c = Fills.TapColour(Fills.TapAlpha(i, taps.Length, fade));
                     shape(-2, t.Dst.X0, t.Dst.Y0, t.Dst.X1 - t.Dst.X0, t.Dst.Y1 - t.Dst.Y0, t.U0, t.V0, t.U1, t.V1, c, c);
                 }
-                draw_flat(dst, Fills.DARKEN_ALPHA, Fills.DARKEN_ALPHA, 0);
             }
         }
         catch (Exception ex) { _logger.Error($"menu_bg sides: {ex.Message}"); fills_failed(); }
