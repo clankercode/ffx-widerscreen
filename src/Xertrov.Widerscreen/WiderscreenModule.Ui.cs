@@ -8,7 +8,8 @@
 //     rebuilds the projection), so the 1920x1080 UI box keeps its pixel size and lands centred. Written from the game
 //     thread (PreUpdate) whenever the wanted value differs; 16/9 is written back when not wide.
 //   Minimap scissor: PhyreScene_getMinimapViewportSize/X/Y 0x0065e320/0x0065e3f0/0x0065e560 (thiscall scene, no stack
-//     args) are replaced while active: the same maths on the 16:9 box's width, X moved by the box's left edge.
+//     args) always chain (other mods' hooks run; the originals have no side effects); while active their result is
+//     replaced by the same maths on the 16:9 box's width, X moved by the box's left edge.
 //     getMinimapViewportTop 0x0065e4a0 calls Size directly (0x0065e51c), so it follows.
 //   3D-anchored UI: PhyreScene_Project3DPointOntoScreen 0x006526a0 (thiscall scene; out, p, mode; ret 0xc; 1/w in
 //     ST0) chains, then modes 0/1 get out.x scaled by the widen factor k = target aspect / 16:9. The return value is
@@ -262,21 +263,24 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_mm_size(nint scene) {
-        if (!_ui_active || scene == 0) { return at<SceneIntFn>(OFF_MM_SIZE).chain_from(h_mm_size).fnptr!(scene); }
+        int game = at<SceneIntFn>(OFF_MM_SIZE).chain_from(h_mm_size).fnptr!(scene);   // always chained (review L5)
+        if (!_ui_active || scene == 0) { return game; }
         (int w, _) = MinimapScissor.Box(_ui_target);
         return MinimapScissor.Size(w, *(byte*)(scene + SCENE_BLITZ) != 0);
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_mm_x(nint scene) {
-        if (!_ui_active || scene == 0) { return at<SceneIntFn>(OFF_MM_X).chain_from(h_mm_x).fnptr!(scene); }
+        int game = at<SceneIntFn>(OFF_MM_X).chain_from(h_mm_x).fnptr!(scene);   // always chained (review L5)
+        if (!_ui_active || scene == 0) { return game; }
         (int w, int left) = MinimapScissor.Box(_ui_target);
         return MinimapScissor.X(w, left, *(int*)(scene + SCENE_MINIMAP_TYPE), *(byte*)(scene + SCENE_BLITZ) != 0);
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_mm_y(nint scene) {
-        if (!_ui_active || scene == 0) { return at<SceneIntFn>(OFF_MM_Y).chain_from(h_mm_y).fnptr!(scene); }
+        int game = at<SceneIntFn>(OFF_MM_Y).chain_from(h_mm_y).fnptr!(scene);   // always chained (review L5)
+        if (!_ui_active || scene == 0) { return game; }
         (int w, _) = MinimapScissor.Box(_ui_target);
         return MinimapScissor.Y(w, *(byte*)(scene + SCENE_BLITZ) != 0);
     }
