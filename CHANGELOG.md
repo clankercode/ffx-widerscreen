@@ -25,5 +25,13 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 - Wide 3D (Hor+): with `render.aspect` = window (or custom) and a window wider than 16:9, real-time 3D scenes
   (fields, battles, event scenes) fill the window with the same vertical view as 16:9. Pre-rendered rooms, movies,
   the sphere grid and loading screens stay pillarboxed 16:9, and the Esc menus stay a centred 16:9 rectangle. The
-  switch `fix.wide3d` (default on) turns it off. The 2D UI is not widened yet and looks stretched in wide scenes.
+  switch `fix.wide3d` (default on) turns it off.
 - Public API v1.1: policy reason `Wide3DFixOff`.
+- Unstretched UI (`fix.ui`, default on): in a wide 3D scene the 2D UI keeps its 16:9 size and shape, centred. The
+  field minimap's panel, map and markers stay together in the centred box. Target cursors and other UI pinned to 3D
+  points (damage numbers, enemy limit bars) follow their actors across the whole wide view, and damage numbers and
+  limit bars past the old 16:9 edges are drawn instead of hidden. With `fix.ui` off the UI is stretched as before
+  and the minimap camera keeps the game's 16:9.
+- Full-screen fills (`fix.fills`, default on; needs `fix.ui`): the main-menu and message-window dims and the
+  flashback/dream filter (sepia, grain, vignette) cover the whole wide window; the menu background art stays
+  centred with blurred, darkened sides that fade with it; the Esc menu's backdrop is extended over the side strips.
