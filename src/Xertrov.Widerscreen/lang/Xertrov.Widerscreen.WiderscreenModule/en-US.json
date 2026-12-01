@@ -2,7 +2,7 @@
     "name": "Widerscreen",
     "desc": "Any render resolution, wide 3D scenes and an unstretched UI. Size, mode and fix.resolution apply at the next game start; the 3D aspect and fix.wide3d apply at once.",
     "mode.name": "Mode (0 full, 1 dependency-only)",
-    "mode.desc": "0 = full: widerscreen applies its fixes. 1 = dependency-only: it changes nothing on screen and only serves other mods (state, events, helpers). Applies at the next start.",
+    "mode.desc": "0 = full: widerscreen applies its fixes. 1 = dependency-only: it changes nothing on screen and only serves other mods (state, events, helpers), except the Video-page crash guard (fix.videopage), which runs in every mode. Applies at the next start.",
     "render.width.name": "Render width (0 = game's)",
     "render.width.desc": "The width the game renders at, in pixels (320-8192). 0 keeps the width from the game's own Resolution setting. Applies at the next start; GameSetting.ini is not changed.",
     "render.height.name": "Render height (0 = game's)",
