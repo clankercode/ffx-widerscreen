@@ -137,6 +137,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     private float _last_frustum_aspect = float.NaN;        // the last a passed to setCameraAspectRatio
     private readonly PolicyDebouncer _debounce = new(MAP_TRANSIT_HOLD_FRAMES);
     private long _refits;
+    private SizeI _camera_target = SizeI.Zero;             // the scene target the cameras were last widened for
 
     public WiderscreenModule() {
         try { _settings = new WiderscreenSettings(); }
@@ -249,10 +250,12 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
 
     // ---- wide 3D hooks ----
 
-    /// <summary>PhyreScene_setResolutionScale: while wide, the scene target is the window (or the custom-aspect box)
-    ///     and the output aspect slot follows it; otherwise the game's own 16:9 fit (and the slot back to 16/9).</summary>
+    /// <summary>PhyreScene_setResolutionScale: the game's own 16:9 fit runs first (so other mods' hooks on it still
+    ///     run); while wide, its result is then replaced by the window (or the custom-aspect box) and the output aspect
+    ///     slot follows it; otherwise the slot goes back to 16/9.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_set_resolution_scale(nint scene) {
+        at<SetResScaleFn>(OFF_SET_RES_SCALE).chain_from(h_set_resolution_scale).fnptr!(scene);
         if (_wide && scene != 0) {
             try {
                 byte* app = app_ptr();
@@ -267,7 +270,6 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
             }
             catch (Exception e) { _logger.Error($"set_resolution_scale: {e.Message}"); }
         }
-        at<SetResScaleFn>(OFF_SET_RES_SCALE).chain_from(h_set_resolution_scale).fnptr!(scene);
         restore_output_aspect();
     }
 
@@ -283,14 +285,22 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     }
 
     private void widen_cameras(byte* scene, float a) {
-        if (*FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) == 0 || *(int*)(scene + SCENE_SPLIT_SCREEN) == 1) { return; }
         var target = new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
+        _camera_target = target;                            // seen, widened or not: no re-apply loop in on_update
+        if (*FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) == 0 || *(int*)(scene + SCENE_SPLIT_SCREEN) == 1) { return; }
         if (!Coordinates.WiderThan16x9(target)) { return; }
         float aspect = Wide3DMath.CameraAspect(a, Wide3DMath.Ratio(target));
         // The minimap camera draws into a viewport the size of the whole target (scissored to the minimap box), so
         // its content keeps its shape only with the target's aspect too (uiwide, aspect note 8.2; census C5 revised).
         set_camera_aspect(*(byte**)(scene + SCENE_CAMERA_MAIN), aspect);
         set_camera_aspect(*(byte**)(scene + SCENE_CAMERA_MINIMAP), aspect);
+    }
+
+    /// <summary>Sets the cameras again through the game's own function (and so through the hook above) with the last
+    ///     frustum aspect the game used.</summary>
+    private void reapply_camera(byte* scene) {
+        if (scene == null || float.IsNaN(_last_frustum_aspect)) { return; }
+        at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).fnptr!((nint)scene, _last_frustum_aspect);
     }
 
     private static void set_camera_aspect(byte* camera, float aspect) {
@@ -332,9 +342,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
         }
         at<VoidFn>(OFF_SYNC_RENDER).fnptr!();
         at<VoidFn>(OFF_GRAPHIC_RESIZE).fnptr!();
-        if (!float.IsNaN(_last_frustum_aspect)) {
-            at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).fnptr!((nint)scene, _last_frustum_aspect);
-        }
+        reapply_camera(scene);
         _refits++;
         _logger.Info($"re-fit #{_refits}: {WsState.Name(applied.Kind)} ({WsState.Name(applied.Reason)}), scene target " +
                      $"{*(int*)(scene + SCENE_TARGET_W)}x{*(int*)(scene + SCENE_TARGET_H)}, output aspect " +
@@ -368,6 +376,10 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
             if (_debounce.Step(desired, inp)) {
                 refit(scene, _debounce.Applied);
                 target = scene == null ? SizeI.Zero : new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
+            } else if (_wide && target != _camera_target && !target.IsEmpty && inp.Scene == SceneKind.Scene3D) {
+                // the game re-fitted by itself (a window resize: WM_SIZE -> FFXApplication_resize -> graphicResize ->
+                // the hook above): the cameras still have the old aspect until the game next sets them
+                reapply_camera(scene);
             }
             WiderscreenState old = _state;
             WiderscreenState next = WsState.Build(old.Sequence, cfg, window, render, target, inp, _debounce.Applied,
