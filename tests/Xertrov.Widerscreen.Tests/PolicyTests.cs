@@ -97,6 +97,13 @@ public class PolicyTests {
         Assert.Equal(PolicyKind.Wide, PolicyDecision.Decide(cfg(aspect: 2, aw: 21, ah: 9), WIDE, FIELD3D, true).Kind);
     }
 
+    [Fact]
+    public void custom_aspect_on_a_16x9_window_has_nothing_to_widen() {
+        // the custom aspect is wider than 16:9, but the window is not: the window check decides
+        Assert.Equal(PolicyReason.NotWiderThan16x9,
+                     PolicyDecision.Decide(cfg(aspect: 2, aw: 21, ah: 9), new SizeI(1920, 1080), FIELD3D, true).Reason);
+    }
+
     [Theory]
     [InlineData(SceneKind.PreRendered, false, false, false, PolicyReason.PreRenderedRoom)]
     [InlineData(SceneKind.Unknown, false, false, false, PolicyReason.PreRenderedRoom)]
@@ -146,6 +153,29 @@ public class StateTests {
     }
 
     [Fact]
+    public void state_carries_the_output_viewport_of_the_window() {
+        var size = new SizeI(3440, 1440);
+        WiderscreenState s = WsState.Build(1, CFG, size, size, new SizeI(2560, 1440), FIELD3D, false, ResolutionSource.Override);
+        Assert.Equal(new RectI(440, 0, 2560, 1440), s.Box16x9);
+        Assert.Equal(new RectI(440, 0, 2559, 1440), s.OutputViewport);
+    }
+
+    [Fact]
+    public void source_is_override_only_while_the_window_is_that_size() {
+        var want = new SizeI(2560, 1080);
+        Assert.Equal(ResolutionSource.Game, WsState.Source(SizeI.Zero, new SizeI(1280, 720)));
+        Assert.Equal(ResolutionSource.Override, WsState.Source(want, want));
+        Assert.Equal(ResolutionSource.OverrideNotApplied, WsState.Source(want, new SizeI(1280, 720)));  // hook missing / resized
+    }
+
+    [Fact]
+    public void readout_says_when_the_override_is_not_applied() {
+        WiderscreenState s = WsState.Build(1, CFG, new SizeI(1280, 720), new SizeI(1280, 720), new SizeI(1280, 720), FIELD3D, false,
+                                           ResolutionSource.OverrideNotApplied);
+        Assert.Contains("render 1280x720 (override NOT applied)", WsState.Readout(s, CFG));
+    }
+
+    [Fact]
     public void same_content_ignores_the_sequence() {
         WiderscreenState a = WsState.Build(1, CFG, new SizeI(2560, 1080), new SizeI(2560, 1080), new SizeI(1920, 1080), FIELD3D, false, ResolutionSource.Override);
         WiderscreenState b = a with { Sequence = 9 };
@@ -157,11 +187,11 @@ public class StateTests {
     public void state_change_flags() {
         WiderscreenState a = WsState.Build(1, CFG, new SizeI(2560, 1080), new SizeI(2560, 1080), new SizeI(1920, 1080), FIELD3D, false, ResolutionSource.Override);
         WiderscreenState b = a with { Sequence = 2, Scene = SceneKind.PreRendered, Reason = PolicyReason.PreRenderedRoom };
-        var ch = new StateChange(a, b);
+        var ch = new StateChange { Old = a, New = b };
         Assert.False(ch.Resized);
         Assert.True(ch.PolicyChanged);
         Assert.True(ch.SceneChanged);
-        Assert.True(new StateChange(a, a with { Render = new SizeI(1, 1) }).Resized);
+        Assert.True(new StateChange { Old = a, New = a with { Render = new SizeI(1, 1) } }.Resized);
     }
 
     [Fact]
@@ -171,6 +201,7 @@ public class StateTests {
         Assert.Contains("render 2560x1080 (override)", r);
         Assert.Contains("scene target 1920x1080", r);
         Assert.Contains("box 1920x1080+320+0", r);
+        Assert.Contains("output 1920x1080+320+0", r);
         Assert.Contains("policy pillarbox16x9 (wide_not_available)", r);
         Assert.Contains("scene 3d", r);
     }
@@ -196,5 +227,16 @@ public class ApiTests {
         Assert.Equal(PolicyKind.Pillarbox16x9, WiderscreenState.Initial.Policy);
         Assert.Equal(PolicyReason.Unknown, WiderscreenState.Initial.Reason);
         Assert.True(WiderscreenState.Initial.Render.IsEmpty);
+        Assert.Equal(ResolutionSource.Game, WiderscreenState.Initial.ResolutionSource);
+        Assert.Equal(new WiderscreenState(), WiderscreenState.Initial);
+    }
+
+    [Fact]
+    public void growable_public_records_have_no_positional_constructor_or_deconstruct() {
+        // additive-only rule (M2): a field added in 1.x must not change a constructor or Deconstruct signature
+        foreach (Type t in new[] { typeof(WiderscreenState), typeof(ScreenLayout), typeof(StateChange) }) {
+            Assert.DoesNotContain(t.GetConstructors(), c => c.GetParameters().Length > 0 && c.GetParameters()[0].ParameterType != t);
+            Assert.Null(t.GetMethod("Deconstruct"));
+        }
     }
 }

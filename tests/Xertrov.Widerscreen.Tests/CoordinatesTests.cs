@@ -33,6 +33,30 @@ public class Fit16x9Tests {
         Assert.Equal(new RectI(0, 0, 1280, 720), Coordinates.Box16x9(new SizeI(1280, 720)));
     }
 
+    [Fact]
+    public void box_offset_rounds_an_odd_leftover_down() {
+        Assert.Equal(new RectI(0, 0, 1365, 768), Coordinates.Box16x9(new SizeI(1366, 768)));    // leftover 1
+        Assert.Equal(new RectI(200, 0, 1600, 900), Coordinates.Box16x9(new SizeI(2001, 900)));  // leftover 401
+        Assert.Equal(new RectI(0, 140, 1280, 720), Coordinates.Box16x9(new SizeI(1280, 1001)));  // letterbox, leftover 281
+    }
+
+    [Theory]
+    [InlineData(2000, 900, 200, 0, 1599, 900)]     // measured: 200/201 px bars (step-2 capture C), 1 px under the 1600 target
+    [InlineData(3440, 1440, 440, 0, 2559, 1440)]   // 1 px under the 2560 target
+    [InlineData(2999, 1000, 610, 0, 1777, 1000)]   // 1 px left of Box16x9's x 611
+    [InlineData(2560, 1080, 320, 0, 1920, 1080)]
+    [InlineData(1920, 1080, 0, 0, 1920, 1080)]     // exactly 16:9: the whole window
+    [InlineData(1280, 720, 0, 0, 1280, 720)]
+    [InlineData(1280, 1024, 0, 152, 1280, 720)]    // letterbox (5:4)
+    public void output_viewport_matches_the_games_copy(int w, int h, int x, int y, int vw, int vh) {
+        Assert.Equal(new RectI(x, y, vw, vh), Coordinates.OutputViewport(new SizeI(w, h)));
+    }
+
+    [Fact]
+    public void output_viewport_empty_in_empty_out() {
+        Assert.Equal(RectI.Empty, Coordinates.OutputViewport(SizeI.Zero));
+    }
+
     [Theory]
     [InlineData(1280, 720, false)]
     [InlineData(1920, 1080, false)]
@@ -54,7 +78,7 @@ public class Fit16x9Tests {
 
 public class AnchorAndConversionTests {
     private static ScreenLayout wide(SizeI render, UiAnchorMode mode = UiAnchorMode.Edges) =>
-        new(render, Coordinates.Box16x9(render), new RectI(0, 0, render.W, render.H), mode);
+        new() { Render = render, Box16x9 = Coordinates.Box16x9(render), UiRegion = new RectI(0, 0, render.W, render.H), AnchorMode = mode };
 
     [Fact]
     public void anchor_offsets_reach_the_edges() {
@@ -70,7 +94,7 @@ public class AnchorAndConversionTests {
         Assert.Equal(0, Coordinates.AnchorOffsetPx(c, Anchor.Left));
         Assert.Equal(0, Coordinates.AnchorOffsetPx(c, Anchor.Right));
         var render = new SizeI(2560, 1080);
-        var pillar = new ScreenLayout(render, Coordinates.Box16x9(render), Coordinates.Box16x9(render), UiAnchorMode.Edges);
+        var pillar = new ScreenLayout { Render = render, Box16x9 = Coordinates.Box16x9(render), UiRegion = Coordinates.Box16x9(render) };
         Assert.Equal(0, Coordinates.AnchorOffsetPx(pillar, Anchor.Left));
         Assert.Equal(0, Coordinates.AnchorOffsetPx(pillar, Anchor.Right));
     }
@@ -98,6 +122,8 @@ public class AnchorAndConversionTests {
         Assert.Equal(1920f, r.X, 3);
         Assert.Equal(1080f, r.Y, 3);
         Assert.Throws<ArgumentException>(() => Coordinates.Convert(p, UiSpace.Screen, UiSpace.Ps2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Coordinates.Convert(p, (UiSpace)9, UiSpace.Ps2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Coordinates.Convert(p, UiSpace.Ps2, (UiSpace)9));
     }
 
     [Fact]
