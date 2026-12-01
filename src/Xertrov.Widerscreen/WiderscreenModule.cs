@@ -14,7 +14,7 @@
 //   No DXGI hook: widerscreen does not touch IDXGISwapChain::ResizeBuffers or Present, so the Fahrenheit runtime's
 //   own hooks there (alpha12: loaded first; alpha13: loaded last, CallConvMemberFunction) are unaffected either way.
 // - Wide 3D (fix group "wide3d", step 3), under the policy (Policy.Pure.cs) and only while it says wide:
-//     PhyreScene_setResolutionScale 0x00652910 (hook, replaces it while wide): the scene target is the window (or the
+//     PhyreScene_setResolutionScale 0x00652910 (hook, always chains; while wide it then overwrites the result): the scene target is the window (or the
 //       custom-aspect box) instead of the largest 16:9 box; the output aspect slot f32 0x00c34154 (its only reader is
 //       PostProcessManager_setNon16By9Viewport 0x00698750) is set to the target's aspect, so the final copy fills
 //       the window instead of pillarboxing.
