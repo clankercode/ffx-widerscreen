@@ -281,7 +281,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     /// <summary>Computes every group's placement and shift for this update (called from update_ui). Outside the
     ///     active UI fix every shift is the identity and the writers only chain.</summary>
     private void update_anchor(byte* scene, WsConfig cfg, SizeI target, bool active) {
-        float spread = active ? SpreadMath.Effective(cfg) : 0f;
+        float spread = active ? SpreadMath.Effective(cfg, target) : 0f;
         _spread_in_force = spread;
         (float ex, _) = active ? SpreadMath.Extent(target) : (0f, 0f);
         float ey = 0f;                                      // vertical anchoring: step 5b
@@ -327,7 +327,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         _autosave_dx_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dx, target);
         if (key != _logged_anchor_key) {
             _logged_anchor_key = key;
-            _logger.Info($"ui anchoring: spread {spread:0.###} (setting {cfg.UiSpread:0.###}, anchor {cfg.AnchorMode}), extent {ex:0.#} UI units; " +
+            _logger.Info($"ui anchoring: spread {spread:0.###} ({(cfg.UiSpreadAuto ? $"auto {cfg.UiSpread21x9:0.##} at 21:9 .. {cfg.UiSpread32x9:0.##} at 32:9" : $"setting {cfg.UiSpread:0.###}")}, anchor {cfg.AnchorMode}), extent {ex:0.#} UI units; " +
                          $"command {shifts[gid(UiGroups.BattleCommand)].Dx:0.#}, party_hp {shifts[gid(UiGroups.BattlePartyHp)].Dx:0.#}, " +
                          $"minimap (type {mm_type}{(blitz ? ", blitz" : "")}) {_minimap_dx:0.#}" + (callbacks ? $"; {_layout.Count} layout callback(s)" : ""));
         }

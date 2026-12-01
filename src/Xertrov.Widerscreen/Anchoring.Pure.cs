@@ -80,9 +80,27 @@ internal static class UiGroupSupport {
 internal static class SpreadMath {
     public const float UI_W = 1920f, UI_H = 1080f;
 
-    /// <summary>The spread in force: 0 with ui.anchor = centre16x9, else the setting clamped to 0..1 (NaN: 0).</summary>
-    public static float Effective(WsConfig cfg) =>
-        cfg.AnchorMode == UiAnchorMode.Centre16x9 || !(cfg.UiSpread > 0f) ? 0f : Math.Min(cfg.UiSpread, 1f);
+    /// <summary>21:9 and 32:9 as aspect ratios: the automatic spread's two ends.</summary>
+    public const double ASPECT_21X9 = 21.0 / 9.0, ASPECT_32X9 = 32.0 / 9.0;
+
+    /// <summary>The spread in force for <paramref name="target"/>: 0 with ui.anchor = centre16x9; with ui.spread.auto
+    ///     (Max 2026-12-02) <see cref="Auto"/> of the target's aspect; else the manual ui.spread. Clamped to 0..1 (NaN:
+    ///     0).</summary>
+    public static float Effective(WsConfig cfg, SizeI target) {
+        if (cfg.AnchorMode == UiAnchorMode.Centre16x9) { return 0f; }
+        float t = cfg.UiSpreadAuto
+            ? Auto(target.IsEmpty ? ASPECT_21X9 : (double)target.W / target.H, cfg.UiSpread21x9, cfg.UiSpread32x9)
+            : cfg.UiSpread;
+        return !(t > 0f) ? 0f : Math.Min(t, 1f);
+    }
+
+    /// <summary>The automatic spread: <paramref name="at21x9"/> at 21:9 (and narrower), <paramref name="at32x9"/> at
+    ///     32:9 (and wider), linear in the aspect between them.</summary>
+    public static float Auto(double aspect, float at21x9, float at32x9) {
+        if (!double.IsFinite(aspect)) { return at21x9; }
+        double f = Math.Clamp((aspect - ASPECT_21X9) / (ASPECT_32X9 - ASPECT_21X9), 0.0, 1.0);
+        return (float)(at21x9 + (at32x9 - at21x9) * f);
+    }
 
     /// <summary>How far a target reaches past the centred 16:9 box, in UI units, each side: x (1080 a - 1920) / 2 for a
     ///     wider target, y (1920 / a - 1080) / 2 for a taller one (a = W / H); 0 on the other axis and for 16:9.</summary>

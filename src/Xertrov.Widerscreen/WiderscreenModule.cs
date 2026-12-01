@@ -80,6 +80,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         public readonly FhSettingNumber<int> aspect_w      = new("render.aspect_w", 21, WsConfig.ASPECT_PART_MIN, WsConfig.ASPECT_PART_MAX, 1);
         public readonly FhSettingNumber<int> aspect_h      = new("render.aspect_h", 9, WsConfig.ASPECT_PART_MIN, WsConfig.ASPECT_PART_MAX, 1);
         public readonly FhSettingNumber<int> anchor        = new("ui.anchor", 0, 0, 1, 1);
+        public readonly FhSettingToggle      spread_auto   = new("ui.spread.auto", true);
+        public readonly FhSettingNumber<float> spread_21x9 = new("ui.spread.21x9", 0.75f, 0f, 1f, 0.05f);
+        public readonly FhSettingNumber<float> spread_32x9 = new("ui.spread.32x9", 0.5f, 0f, 1f, 0.05f);
         public readonly FhSettingNumber<float> spread      = new("ui.spread", 1f, 0f, 1f, 0.05f);
         public readonly FhSettingToggle      fix_resolution = new("fix.resolution", true);
         public readonly FhSettingToggle      fix_wide3d     = new("fix.wide3d", true);
@@ -90,13 +93,14 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         public readonly FhSettingNumber<int> dev_hook_timing = new("dev.hook_timing", 0, 0, 2, 1);
 
         protected override IEnumerable<FhSetting> get() =>
-            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread, dev_hook_timing, fix_resolution,
+            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread_auto, spread_21x9, spread_32x9, spread, dev_hook_timing, fix_resolution,
              fix_wide3d, fix_ui, fix_fills, fix_videopage, readout_imgui];
 
         public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
                                                 aspect_w.get(), aspect_h.get(), anchor.get(),
                                                 fix_resolution.get(), readout_imgui.get(), fix_wide3d.get(),
-                                                fix_ui.get(), fix_fills.get(), fix_videopage.get(), spread.get());
+                                                fix_ui.get(), fix_fills.get(), fix_videopage.get(), spread.get(),
+                                                spread_auto.get(), spread_21x9.get(), spread_32x9.get());
     }
 
     // ---- game addresses (offsets = VA - 0x400000) ----
@@ -197,7 +201,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _cfg = _start_cfg = _settings?.read() ?? WsConfig.Default;
         _logger.Info($"xertrov.widerscreen {mod_context.Manifest.Version} (API {ApiVersion.Text}): mode {WsState.Name(_cfg.Mode)}, " +
                      $"render {(_cfg.RenderWidth == 0 && _cfg.RenderHeight == 0 ? "game" : $"{_cfg.RenderWidth}x{_cfg.RenderHeight}")}, " +
-                     $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, spread {_cfg.UiSpread:0.###}, " +
+                     $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, spread {(_cfg.UiSpreadAuto ? $"auto ({_cfg.UiSpread21x9:0.##} at 21:9 .. {_cfg.UiSpread32x9:0.##} at 32:9)" : $"{_cfg.UiSpread:0.###}")}, " +
                      $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}, fix.videopage {_cfg.FixVideoPage}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
 
         // hook() only queues here (alpha12); a failed install shows up in check_hooks on the first update.

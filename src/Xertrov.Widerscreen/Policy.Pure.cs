@@ -21,7 +21,10 @@ internal sealed record WsConfig(
     bool FixUi = true,
     bool FixFills = true,
     bool FixVideoPage = true,
-    float UiSpread = 1f) {
+    float UiSpread = 1f,
+    bool UiSpreadAuto = true,
+    float UiSpread21x9 = 0.75f,
+    float UiSpread32x9 = 0.5f) {
 
     /// <summary>Render width/height limits. 0 means "the game's own Resolution setting". The upper limit keeps the
     ///     post-process glow targets (2W x 2H, PGlow_resizeTargets 0x00a233f0 via PostProcessManager_resizeTargets
@@ -32,13 +35,14 @@ internal sealed record WsConfig(
     public const int ASPECT_PART_MAX = 100;
 
     public static readonly WsConfig Default = new(
-        WiderscreenMode.Full, 0, 0, AspectSetting.Window, 21, 9, UiAnchorMode.Edges, true, false, true, true, true, true, 1f);
+        WiderscreenMode.Full, 0, 0, AspectSetting.Window, 21, 9, UiAnchorMode.Edges, true, false, true, true, true, true, 1f, true, 0.75f, 0.5f);
 
     /// <summary>Normalises raw setting values (as stored by Fahrenheit, which does not clamp on load).</summary>
     public static WsConfig From(int mode, int width, int height, int aspect, int aspect_w, int aspect_h, int anchor,
                                 bool fix_resolution, bool readout_imgui, bool fix_wide3d = true,
                                 bool fix_ui = true, bool fix_fills = true, bool fix_videopage = true,
-                                float ui_spread = 1f) => new(
+                                float ui_spread = 1f, bool ui_spread_auto = true, float ui_spread_21x9 = 0.75f,
+                                float ui_spread_32x9 = 0.5f) => new(
         mode == 1 ? WiderscreenMode.DependencyOnly : WiderscreenMode.Full,
         clamp_size(width),
         clamp_size(height),
@@ -52,10 +56,13 @@ internal sealed record WsConfig(
         fix_ui,
         fix_fills,
         fix_videopage,
-        clamp_spread(ui_spread));
+        clamp_spread(ui_spread),
+        ui_spread_auto,
+        clamp_spread(ui_spread_21x9, 0.75f),
+        clamp_spread(ui_spread_32x9, 0.5f));
 
-    /// <summary>ui.spread clamped to 0..1; NaN reads as the default 1.</summary>
-    public static float clamp_spread(float v) => float.IsNaN(v) ? 1f : Math.Clamp(v, 0f, 1f);
+    /// <summary>A spread setting clamped to 0..1; NaN reads as <paramref name="dflt"/>.</summary>
+    public static float clamp_spread(float v, float dflt = 1f) => float.IsNaN(v) ? dflt : Math.Clamp(v, 0f, 1f);
 
     /// <summary>0 (or less) stays 0 = "use the game's size"; anything else is clamped to [SIZE_MIN, SIZE_MAX].</summary>
     public static int clamp_size(int v) => v <= 0 ? 0 : Math.Clamp(v, SIZE_MIN, SIZE_MAX);

@@ -61,7 +61,8 @@ public sealed record UiLayoutContext {
     public float ExtentX { get; init; }
     /// <summary>The same above and below the box: (1920 / aspect - 1080) / 2 in a taller window (step 5b; 0 until then).</summary>
     public float ExtentY { get; init; }
-    /// <summary>The ui.spread setting in force (0 with ui.anchor = centre16x9).</summary>
+    /// <summary>The spread in force (automatic or manual, see <see cref="IWiderscreenLayout.UiSpread"/>; 0 with
+    ///     ui.anchor = centre16x9).</summary>
     public float Spread { get; init; }
 }
 
@@ -75,7 +76,8 @@ public delegate UiPlacement UiLayoutCallback(UiLayoutContext context, UiPlacemen
 /// <summary>The layout layer of the live widerscreen module (API 1.2). The module implements this interface next to
 ///     <see cref="IWiderscreen"/>; check <see cref="IWiderscreen.ApiMinor"/> &gt;= 2 before casting.</summary>
 public interface IWiderscreenLayout {
-    /// <summary>The ui.spread in force (0 with ui.anchor = centre16x9, or while the UI is not widened).</summary>
+    /// <summary>The spread in force: the automatic value for this picture's aspect (ui.spread.auto, the default) or the
+    ///     manual ui.spread; 0 with ui.anchor = centre16x9, or while the UI is not widened.</summary>
     float UiSpread { get; }
 
     /// <summary>Registers a layout callback. Lower <paramref name="priority"/> runs first; equal priorities run in

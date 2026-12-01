@@ -5,8 +5,10 @@ using Xertrov.Widerscreen.Api;
 namespace Xertrov.Widerscreen.Tests;
 
 public class SpreadMathTests {
-    private static WsConfig cfg(float spread = 1f, int anchor = 0) =>
-        WsConfig.From(0, 0, 0, 1, 21, 9, anchor, true, false, ui_spread: spread);
+    private static WsConfig cfg(float spread = 1f, int anchor = 0, bool auto = false, float a21 = 0.75f, float a32 = 0.5f) =>
+        WsConfig.From(0, 0, 0, 1, 21, 9, anchor, true, false, ui_spread: spread, ui_spread_auto: auto,
+                      ui_spread_21x9: a21, ui_spread_32x9: a32);
+    private static readonly SizeI W21 = new(2560, 1080);
 
     [Fact]
     public void spread_defaults_to_one_and_clamps() {
@@ -20,9 +22,49 @@ public class SpreadMathTests {
 
     [Fact]
     public void centre16x9_means_t_zero() {
-        Assert.Equal(1f, SpreadMath.Effective(cfg(1f, 0)));
-        Assert.Equal(0f, SpreadMath.Effective(cfg(1f, 1)));
-        Assert.Equal(0.25f, SpreadMath.Effective(cfg(0.25f, 0)));
+        Assert.Equal(1f, SpreadMath.Effective(cfg(1f, 0), W21));
+        Assert.Equal(0f, SpreadMath.Effective(cfg(1f, 1), W21));
+        Assert.Equal(0.25f, SpreadMath.Effective(cfg(0.25f, 0), W21));
+        Assert.Equal(0f, SpreadMath.Effective(cfg(1f, 1, auto: true), W21));
+    }
+
+    [Fact]
+    public void auto_is_the_default_with_max_s_ends() {
+        Assert.True(WsConfig.Default.UiSpreadAuto);
+        Assert.Equal(0.75f, WsConfig.Default.UiSpread21x9);
+        Assert.Equal(0.5f, WsConfig.Default.UiSpread32x9);
+        WsConfig d = WsConfig.From(0, 0, 0, 1, 21, 9, 0, true, false);
+        Assert.True(d.UiSpreadAuto);
+        Assert.Equal(0.75f, d.UiSpread21x9);
+        Assert.Equal(0.5f, d.UiSpread32x9);
+    }
+
+    [Theory]
+    [InlineData(2520, 1080, 0.75)]            // exactly 21:9
+    [InlineData(5120, 1440, 0.5)]             // exactly 32:9
+    [InlineData(2000, 1080, 0.75)]            // narrower than 21:9: held
+    [InlineData(7680, 1440, 0.5)]             // wider than 32:9: held
+    [InlineData(1920, 1080, 0.75)]            // 16:9 (the shift is 0 there anyway: no extent)
+    public void auto_eases_from_21x9_to_32x9_and_holds_outside(int w, int h, double want) =>
+        Assert.Equal(want, SpreadMath.Effective(cfg(1f, auto: true), new SizeI(w, h)), 5);
+
+    [Fact]
+    public void auto_is_linear_in_the_aspect_and_uses_the_settings() {
+        double mid = (SpreadMath.ASPECT_21X9 + SpreadMath.ASPECT_32X9) / 2;
+        Assert.Equal(0.625, SpreadMath.Auto(mid, 0.75f, 0.5f), 5);
+        Assert.Equal(0.742424, SpreadMath.Effective(cfg(auto: true), W21), 5);   // 2560x1080 is 64:27, a little past 21:9
+        Assert.Equal(0.66f, SpreadMath.Effective(cfg(auto: true, a21: 0.66f, a32: 0.66f), new SizeI(3440, 1440)), 5);
+        Assert.Equal(0.3f, SpreadMath.Effective(cfg(0.3f, auto: false), new SizeI(5120, 1440)), 5);
+        Assert.Equal(0.75f, SpreadMath.Effective(cfg(auto: true), SizeI.Zero), 5);
+        Assert.Equal(0.75f, SpreadMath.Auto(double.NaN, 0.75f, 0.5f));
+    }
+
+    [Fact]
+    public void auto_ends_clamp_and_nan_reads_as_default() {
+        WsConfig c = cfg(auto: true, a21: float.NaN, a32: 9f);
+        Assert.Equal(0.75f, c.UiSpread21x9);
+        Assert.Equal(1f, c.UiSpread32x9);
+        Assert.Equal(0f, cfg(auto: true, a21: -1f).UiSpread21x9);
     }
 
     [Theory]
