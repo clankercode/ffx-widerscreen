@@ -8,8 +8,8 @@ namespace Xertrov.Widerscreen.Api;
 ///     at runtime (the constants here are baked into the consumer at compile time).</summary>
 public static class ApiVersion {
     public const int Major = 1;
-    public const int Minor = 0;
-    public const string Text = "1.0";
+    public const int Minor = 1;
+    public const string Text = "1.1";
 }
 
 /// <summary>A size in pixels (or units of a UI space).</summary>
@@ -102,12 +102,14 @@ public enum PolicyReason {
     SphereGrid = 6,
     /// <summary>The loading screen is up.</summary>
     LoadingScreen = 7,
-    /// <summary>The scene would be wide, but this build has no wide 3D yet (step 2 skeleton).</summary>
+    /// <summary>The scene would be wide, but the wide-3D hooks are not available (they failed to install).</summary>
     WideNotAvailable = 8,
     /// <summary>A consumer mod forced pillarbox.</summary>
     ForcedByConsumer = 9,
     /// <summary>Wide: a 3D scene, the setting asks for a wider aspect and nothing forbids it.</summary>
     Wide3D = 10,
+    /// <summary>The fix.wide3d switch is off (API 1.1).</summary>
+    Wide3DFixOff = 11,
 }
 
 /// <summary>The kind of scene on screen.</summary>
