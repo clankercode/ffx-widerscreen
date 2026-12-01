@@ -22,7 +22,7 @@ Everything about the game itself lives in ff33 (`/data/projects/ff33`), which li
 - The mod stands alone. It references only Fahrenheit, never an ff33 project, and it works beside `ff33.control` and
   the fps-unlock fork.
 - Ship code only. Game files and extracted assets stay in the player's install.
-- The upstream is `origin`, github.com/clankercode/ffx-widerscreen. Push only when Max asks. Commit messages carry
-  no AI attribution or co-author lines. Any GitHub issue, PR or comment starts "Posted by an AI agent on behalf of Max
+- The upstream is `origin`, github.com/clankercode/ffx-widerscreen. Push `main` after each feature merges into it.
+  Commit messages carry no AI attribution or co-author lines. Any GitHub issue, PR or comment starts "Posted by an AI agent on behalf of Max
   (XertroV)."
 - Lane work goes in a worktree: `git worktree add /data/ff33-wt/widerscreen -b lane/widerscreen`.
