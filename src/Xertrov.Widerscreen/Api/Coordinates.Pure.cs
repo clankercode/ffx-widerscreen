@@ -13,8 +13,10 @@
 // - The output copy's viewport is not the box: PostProcessManager_setNon16By9Viewport 0x00698750 redoes the fit in its
 //   own float maths on the window size (application +0x26c/+0x270) and truncates x and width (or y and height)
 //   separately, so it can be 1 px narrower than the scene target (2000x900: 1599 wide, 3440x1440: 2559) or 1 px further
-//   left (2999x1000: x 610). Ported from the disassembly 0x0069877b..0x006988d1: inferred where the x87's extended
-//   precision could round differently from doubles; the 2000x900 bars match the step-2 capture.
+//   left (2999x1000: x 610). Ported from the disassembly 0x0069877b..0x006988f2: inferred where the x87's extended
+//   precision could round differently from doubles; the 2000x900 bars match the step-2 capture. The fit compares
+//   with an aspect slot (f32 0x00c34154, 16/9 stock) that wide 3D changes; the narrower branch's 0.5625 is a constant
+//   (f64 0x00b47c90), not the slot. Verified (disassembly 0x006987c0..0x006988a3).
 
 namespace Xertrov.Widerscreen.Api;
 
@@ -53,17 +55,24 @@ public static class Coordinates {
     private const float OutputSixteenByNine = 16f / 9f;
 
     /// <summary>The rectangle the game's output copy draws the scene target into, in window pixels
-    ///     (PostProcessManager_setNon16By9Viewport 0x00698750). Ratio r = f32(W) / f32(H) as f32. If r equals the f32
-    ///     16/9: the whole window. Wider: k = f32(16/9 / r), x = trunc((1 - k) * W * 0.5), width = trunc(k * W), full
-    ///     height. Narrower: k = f32(r * 0.5625), y = trunc((1 - k) * H * 0.5), height = trunc(k * H), full width.
+    ///     (PostProcessManager_setNon16By9Viewport 0x00698750), with the stock 16/9 in its aspect slot (0x00c34154):
+    ///     the pillarbox (or letterbox) of a stock scene. See <see cref="OutputViewport(SizeI, float)"/>.</summary>
+    public static RectI OutputViewport(SizeI window) => OutputViewport(window, OutputSixteenByNine);
+
+    /// <summary>The rectangle the game's output copy draws the scene target into, in window pixels, with
+    ///     <paramref name="slot_aspect"/> in its aspect slot f32 0x00c34154 (16/9 stock; while widerscreen shows a
+    ///     scene wide, the wide scene target's f32(W) / f32(H)). PostProcessManager_setNon16By9Viewport 0x00698750:
+    ///     r = f32(W) / f32(H) as f32. If r equals the slot: the whole window. Wider than the slot: k = f32(slot / r),
+    ///     x = trunc((1 - k) * W * 0.5), width = trunc(k * W), full height. Narrower: k = f32(r * 0.5625), a constant
+    ///     (f64 0x00b47c90) that ignores the slot, y = trunc((1 - k) * H * 0.5), height = trunc(k * H), full width.
     ///     Empty in, empty out.</summary>
-    public static RectI OutputViewport(SizeI window) {
+    public static RectI OutputViewport(SizeI window, float slot_aspect) {
         if (window.IsEmpty) { return RectI.Empty; }
         float wf = window.W, hf = window.H;
         float r = wf / hf;
-        if (r == OutputSixteenByNine) { return new RectI(0, 0, window.W, window.H); }
-        if (OutputSixteenByNine < r) {
-            float k = (float)((double)OutputSixteenByNine * (1.0 / r));
+        if (r == slot_aspect) { return new RectI(0, 0, window.W, window.H); }
+        if (!(slot_aspect > r)) {                           // fcom + test ah,0x41: slot <= r or unordered -> wider
+            float k = (float)((double)slot_aspect * (1.0 / r));
             int x = (int)((1.0 - k) * wf * 0.5);
             return new RectI(x, 0, (int)((double)k * wf), window.H);
         } else {

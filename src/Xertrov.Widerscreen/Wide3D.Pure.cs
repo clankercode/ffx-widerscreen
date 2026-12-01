@@ -31,6 +31,14 @@ internal static class Wide3DMath {
     ///     Coordinates.OutputViewport computes it). Writing exactly this value makes the copy fill the window.</summary>
     public static float Ratio(SizeI s) => s.IsEmpty ? 0f : (float)s.W / (float)s.H;
 
+    /// <summary>The f32 in the output copy's aspect slot (0x00c34154) under a policy kind: the wide target's
+    ///     <see cref="Ratio"/> when wide (h_set_resolution_scale writes it), the stock 16/9 otherwise.</summary>
+    public static float SlotAspect(WsConfig cfg, SizeI window, PolicyKind kind) {
+        if (kind != PolicyKind.Wide) { return SIXTEEN_BY_NINE_F32; }
+        SizeI t = WideTarget(cfg, window);
+        return t.IsEmpty ? SIXTEEN_BY_NINE_F32 : Ratio(t);
+    }
+
     /// <summary>The 3D camera aspect for the PS2 frustum aspect <paramref name="a"/> (4/3 for every real-time 3D
     ///     scene) and the target aspect: the stock formula with the target aspect in place of 16/9. Hor+: only the
     ///     aspect changes, the vertical field of view (+0x154) stays.</summary>

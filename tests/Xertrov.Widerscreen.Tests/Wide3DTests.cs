@@ -36,6 +36,39 @@ public class Wide3DMathTests {
         Assert.Equal(new RectI(320, 0, 1920, 1080), Coordinates.OutputViewport(new SizeI(2560, 1080)));
         Assert.Equal(new RectI(1280, 0, 2560, 1440), Coordinates.OutputViewport(new SizeI(5120, 1440)));
     }
+
+    [Fact]
+    public void the_slot_aware_viewport_follows_the_slot_the_hook_writes() {
+        var win = new SizeI(2560, 1080);
+        // the slot is the window's own f32 ratio: the copy fills the window
+        Assert.Equal(new RectI(0, 0, 2560, 1080), Coordinates.OutputViewport(win, Wide3DMath.Ratio(win)));
+        // stock slot: the 1-argument form
+        Assert.Equal(Coordinates.OutputViewport(win), Coordinates.OutputViewport(win, Wide3DMath.SIXTEEN_BY_NINE_F32));
+        // custom 2:1 at 2560x1080: target 2160x1080, k = f32(2 / r), x = trunc((1 - k) * 2560 * 0.5)
+        float slot = Wide3DMath.Ratio(new SizeI(2160, 1080));
+        float k = (float)((double)slot * (1.0 / (2560f / 1080f)));
+        var want = new RectI((int)((1.0 - k) * 2560f * 0.5), 0, (int)((double)k * 2560f), 1080);
+        Assert.Equal(want, Coordinates.OutputViewport(win, slot));
+        Assert.Equal(2160, want.W);
+        Assert.Equal(200, want.X);
+    }
+
+    [Fact]
+    public void the_narrower_branch_ignores_the_slot() {
+        // window narrower than the slot: k = f32(r * 0.5625) whatever the slot holds (f64 0x00b47c90)
+        var win = new SizeI(1600, 1200);
+        Assert.Equal(Coordinates.OutputViewport(win), Coordinates.OutputViewport(win, 3f));
+        Assert.Equal(new RectI(0, 150, 1600, 900), Coordinates.OutputViewport(win, 3f));
+    }
+
+    [Fact]
+    public void slot_aspect_is_the_wide_target_ratio_only_while_wide() {
+        var win = new SizeI(2560, 1080);
+        Assert.Equal(Wide3DMath.Ratio(win), Wide3DMath.SlotAspect(cfg(), win, PolicyKind.Wide));
+        Assert.Equal(Wide3DMath.Ratio(new SizeI(2160, 1080)), Wide3DMath.SlotAspect(cfg(2, 2, 1), win, PolicyKind.Wide));
+        Assert.Equal(Wide3DMath.SIXTEEN_BY_NINE_F32, Wide3DMath.SlotAspect(cfg(), win, PolicyKind.Pillarbox16x9));
+        Assert.Equal(Wide3DMath.SIXTEEN_BY_NINE_F32, Wide3DMath.SlotAspect(cfg(), SizeI.Zero, PolicyKind.Wide));
+    }
 }
 
 public class PolicyDebouncerTests {
@@ -135,5 +168,29 @@ public class Wide3DPolicyTests {
                                            new PolicyDecision(PolicyKind.Wide, PolicyReason.Wide3D), ResolutionSource.Override);
         Assert.Equal(PolicyKind.Wide, s.Policy);
         Assert.Equal(new RectI(0, 0, 2560, 1080), s.UiRegion);
+    }
+
+    [Fact]
+    public void wide_state_reports_the_copy_filling_the_window() {
+        // review M1: while wide the slot holds the target's aspect, so the copy is the whole window, not (320,0,1920,1080)
+        WsConfig c = WsConfig.From(0, 2560, 1080, 1, 21, 9, 0, true, false);
+        var win = new SizeI(2560, 1080);
+        var inp = new PolicyInputs(SceneKind.Scene3D, false, false, false);
+        WiderscreenState wide = WsState.Build(1, c, win, win, win, inp, new PolicyDecision(PolicyKind.Wide, PolicyReason.Wide3D), ResolutionSource.Override);
+        Assert.Equal(new RectI(0, 0, 2560, 1080), wide.OutputViewport);
+        WiderscreenState pillar = WsState.Build(1, c, win, win, new SizeI(1920, 1080), inp,
+                                                new PolicyDecision(PolicyKind.Pillarbox16x9, PolicyReason.Movie), ResolutionSource.Override);
+        Assert.Equal(new RectI(320, 0, 1920, 1080), pillar.OutputViewport);
+    }
+
+    [Fact]
+    public void custom_wide_ui_region_is_the_copy_rect() {
+        // custom 2:1 at 2560x1080: the UI region is where the copy puts the 2160x1080 target, by the game's maths
+        WsConfig c = WsConfig.From(0, 2560, 1080, 2, 2, 1, 0, true, false);
+        var win = new SizeI(2560, 1080);
+        WiderscreenState s = WsState.Build(1, c, win, win, new SizeI(2160, 1080), new PolicyInputs(SceneKind.Scene3D, false, false, false),
+                                           new PolicyDecision(PolicyKind.Wide, PolicyReason.Wide3D), ResolutionSource.Override);
+        Assert.Equal(new RectI(200, 0, 2160, 1080), s.UiRegion);
+        Assert.Equal(s.OutputViewport, s.UiRegion);
     }
 }
