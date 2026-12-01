@@ -14,6 +14,29 @@ public class VideoPageTests {
         new(1920, 1200),
     ];
 
+    // indexes in Live
+    private const int I_1280x720 = 18, I_1920x800 = 30, I_1920x1080 = 31, I_1920x1200 = 32;
+
+    [Fact]
+    public void the_index_constants_match_the_list() {
+        Assert.Equal(33, Live.Length);
+        Assert.Equal(new ModeSize(1280, 720), Live[I_1280x720]);
+        Assert.Equal(new ModeSize(1920, 800), Live[I_1920x800]);
+        Assert.Equal(new ModeSize(1920, 1080), Live[I_1920x1080]);
+        Assert.Equal(new ModeSize(1920, 1200), Live[I_1920x1200]);
+    }
+
+    [Fact]
+    public void the_valid_range_is_zero_to_count_minus_one() {
+        Assert.True(VideoPage.IsValid(0, Live.Length));
+        Assert.True(VideoPage.IsValid(Live.Length - 1, Live.Length));
+        Assert.False(VideoPage.IsValid(Live.Length, Live.Length));
+        Assert.False(VideoPage.IsValid(-1, 5));
+        Assert.False(VideoPage.IsValid(0, 0));
+        Assert.False(VideoPage.IsValid(int.MaxValue, Live.Length));
+        Assert.False(VideoPage.IsValid(int.MinValue, Live.Length));
+    }
+
     [Fact]
     public void a_valid_index_is_kept() {
         Assert.Equal(31, VideoPage.GuardIndex(31, Live, 5120, 1440));
@@ -28,15 +51,16 @@ public class VideoPageTests {
 
     [Fact]
     public void an_exact_match_wins() {
-        int i = VideoPage.GuardIndex(-1, Live, 1280, 720);
-        Assert.Equal(new ModeSize(1280, 720), Live[i]);
+        Assert.Equal(I_1280x720, VideoPage.GuardIndex(-1, Live, 1280, 720));
     }
 
     [Fact]
-    public void indexes_past_either_end_are_guarded() {
-        Assert.True(VideoPage.IsValid(VideoPage.GuardIndex(Live.Length, Live, 2560, 1080), Live.Length));
-        Assert.True(VideoPage.IsValid(VideoPage.GuardIndex(int.MinValue, Live, 2560, 1080), Live.Length));
-        Assert.True(VideoPage.IsValid(VideoPage.GuardIndex(int.MaxValue, Live, 0, 0), Live.Length));
+    public void indexes_past_either_end_are_replaced_by_the_nearest_mode() {
+        // count itself (a rebuild with a shorter list) is out of range and is replaced, never kept
+        Assert.Equal(I_1920x1080, VideoPage.GuardIndex(Live.Length, Live, 1920, 1080));
+        Assert.Equal(I_1920x1080, VideoPage.GuardIndex(Live.Length, Live, 2560, 1080));
+        Assert.Equal(I_1920x800, VideoPage.GuardIndex(int.MinValue, Live, 1920, 800));
+        Assert.Equal(0, VideoPage.GuardIndex(int.MaxValue, Live, 0, 0));
     }
 
     [Fact]
