@@ -37,11 +37,14 @@
 //     scissor (g_TkMenuScissorOn 0x018716d0, box 0..512) off around those draws.
 //   Esc (Iggy) backdrop: drawn by Iggy inside its 16:9 rect; the strips beside it get black at alpha 0.75 (the measured
 //     backdrop at the box edge) through the ImGui background draw list while graphicIsEscMenuActive 0x0063da80 holds.
-//   Flashback / dream filter (review L4): graphicDrawDream 0x0063df70 (cdecl; via recallSceneEffect 0x00822580 and
-//     recallSceneEffect2 0x00822620 from drawDreamEffect 0x008223a0) chains, then its saved records (grain 0x00ccb508,
-//     sepia 0x00ccb638, vignette 0x00ccb5a0; the game's fade-scaled alphas) are drawn again over both strips: a
-//     translucent filter over live 3D covers the full width (design 3). The tiled grain continues its u, the vignette
-//     its edge column; on the game's spark frames the strips get sparks at the box's density (own RNG).
+//   Flashback / dream filter (review L4; Max: a translucent filter covers 100 % of the target): graphicDrawDream
+//     0x0063df70 (cdecl; tail-called by recallSceneEffect 0x00822580 / recallSceneEffect2 0x00822620 from
+//     drawDreamEffect 0x008223a0 while g_DreamPhase 0x012fb8f4 == 5). While the fills apply, the layers' alpha
+//     imm32 at 0x0063df89 (0x5ac81e6e) is 0 (runtime patch, original bytes checked) so the game's box-sized draws are
+//     invisible; after the call its saved records (grain 0x00ccb508, sepia 0x00ccb638, vignette 0x00ccb5a0) are
+//     widened in place by k about the centre (grain u span x k, vignette stretched) with the alphas the game would
+//     have used, and drawn; on spark frames three sparks at their size spread over the window. The pause branch
+//     draws the saved (widened) records as they are.
 //   The FMV pause background stays pillarboxed (movies are pillarboxed by the policy).
 //
 // Dependency-only mode, fix.ui off or a 16:9 picture: every hook only chains, the cameras hold the game's 16/9 and the
@@ -75,6 +78,7 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_DMG_REC_COUNT   = 0xF3F108; // 0x0133f108 i16 TOBtlSetDamageValue record count
     private const nint OFF_DMG_REC_LIST    = 0xF3F110; // 0x0133f110 16-byte records, i16 x first
     private const nint OFF_DRAW_DREAM      = 0x23DF70; // 0x0063df70 graphicDrawDream, cdecl() (L4)
+    private const nint OFF_DREAM_ALPHAS    = 0x23DF89; // 0x0063df89: imm32 of mov [ebp-0x270], 0x5ac81e6e (c7 85 90 fd ff ff at 0x0063df83)
     private const nint OFF_SCENARIO_FLAG   = 0x387360; // 0x00787360 getScenerioFlag, cdecl() -> u16
     private const nint OFF_G_MAP_ID        = 0xF30844; // 0x01330844 g_GraphicMapId (i32)
     private const nint OFF_G_DREAM_LEVEL   = 0x8496D0; // 0x00c496d0 dream level (i32)
@@ -192,6 +196,7 @@ public sealed unsafe partial class WiderscreenModule {
         }
         apply_cull_patch(_cull_bias);
         apply_bar_patch(_bar_bias);
+        if (!_fills_active) { set_dream_alphas(false); }   // the game's own draws back whenever the fills stop
         update_esc_strips();
     }
 
@@ -488,51 +493,85 @@ public sealed unsafe partial class WiderscreenModule {
     // ---- flashback / dream filter (review L4) ----
 
     private readonly Random _spark_rng = new();             // the game's rand() sequence is left alone
+    private bool _dream_patch_ok = true;
+    private bool _dream_zeroed;                             // the alpha imm32 at 0x0063df89 holds 0 now
 
-    /// <summary>graphicDrawDream: the game draws its filter over the box, then the same quads (the records it saved,
-    ///     so the fade-scaled alphas and the pause redraw are the game's own) are drawn again over the side strips.</summary>
+    /// <summary>graphicDrawDream, wide (Max's rule: a translucent filter covers 100 % of the target). While the fills
+    ///     apply, the layer alphas' imm32 is 0, so the game's box-sized draws are invisible; after the call the layers
+    ///     are drawn again, widened, from the records it saved, with the alphas it would have used. The widened records
+    ///     are written back to the saved slots, which the pause branch (g_PauseOn) draws as they are.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_draw_dream() {
-        at<VoidFn>(OFF_DRAW_DREAM).chain_from(h_draw_dream).fnptr!();
         float e = fill_extent();
-        if (e <= 0) { return; }
+        bool wide = e > 0 && set_dream_alphas(true);
+        if (!wide) { set_dream_alphas(false); }
+        at<VoidFn>(OFF_DRAW_DREAM).chain_from(h_draw_dream).fnptr!();
+        if (!wide || *FhUtil.ptr_at<int>(OFF_G_PAUSE_ON) != 0) { return; }   // paused: the saved (widened) records drew
         try {
-            if (!Dream.Draws(*FhUtil.ptr_at<int>(OFF_G_MAP_ID), (ushort)at<IntFn>(OFF_SCENARIO_FLAG).fnptr!(),
-                             *FhUtil.ptr_at<int>(OFF_G_DREAM_LEVEL), *FhUtil.ptr_at<int>(OFF_G_DREAM_FLAG),
-                             *FhUtil.ptr_at<float>(OFF_G_DREAM_FADE))) { return; }
+            int map = *FhUtil.ptr_at<int>(OFF_G_MAP_ID), level = *FhUtil.ptr_at<int>(OFF_G_DREAM_LEVEL);
+            int scen = (ushort)at<IntFn>(OFF_SCENARIO_FLAG).fnptr!();
+            float fade = *FhUtil.ptr_at<float>(OFF_G_DREAM_FADE);
+            if (!Dream.Draws(map, scen, level, *FhUtil.ptr_at<int>(OFF_G_DREAM_FLAG), fade)) { return; }
+            bool gated = Dream.Gated(map, scen, level);
+            double k = _ui_k;
             nint noise = *FhUtil.ptr_at<nint>(OFF_DREAM_TEX_NOISE), vign = *FhUtil.ptr_at<nint>(OFF_DREAM_TEX_VIGN);
-            foreach (bool left in new[] { true, false }) {
-                float x0 = left ? -e : UiMath.PS2_W, x1 = left ? 0f : UiMath.PS2_W + e;
-                draw_record(OFF_DREAM_REC_NOISE, noise, x0, x1, (u0, u1) => Dream.StripU(u0, u1, e, left));
-                draw_record(OFF_DREAM_REC_SEPIA, 0, x0, x1, null);
-                draw_record(OFF_DREAM_REC_VIGN, vign, x0, x1, (u0, u1) => Dream.EdgeU(u0, u1, left));
-            }
-            // sparks: only on the frame the game drew its own (the counter it just set to 1), not in the pause redraw
-            if (*FhUtil.ptr_at<int>(OFF_G_PAUSE_ON) == 0 && *FhUtil.ptr_at<ushort>(OFF_G_SPARK_COUNTER) == 1) {
+            widen_dream_record(OFF_DREAM_REC_NOISE, Dream.Alpha(Dream.NOISE_BYTE, gated, fade), k, tiled: true);
+            widen_dream_record(OFF_DREAM_REC_SEPIA, Dream.Alpha(Dream.SEPIA_BYTE, gated, fade), k, tiled: false);
+            widen_dream_record(OFF_DREAM_REC_VIGN, Dream.Alpha(Dream.VIGNETTE_BYTE, gated, fade), k, tiled: false);
+            draw_ui_record(OFF_DREAM_REC_NOISE, noise);
+            draw_ui_record(OFF_DREAM_REC_SEPIA, 0);
+            draw_ui_record(OFF_DREAM_REC_VIGN, vign);
+            // sparks: the game's three (drawn at alpha 0 now) are replaced on its spark frames (the counter it just
+            // set to 1) by three at the same size spread over the window; the last one is saved for the pause redraw
+            if (*FhUtil.ptr_at<ushort>(OFF_G_SPARK_COUNTER) == 1) {
                 nint* dirt = FhUtil.ptr_at<nint>(OFF_DREAM_TEX_DIRT);
-                int n = Dream.StripSparks(e);
-                for (int i = 0; i < n; i++) {
-                    float sx = Dream.StripSparkX(_spark_rng.NextDouble(), e);
-                    float sy = (float)(_spark_rng.NextDouble() * UiMath.PS2_H);
-                    draw_record(OFF_DREAM_REC_SPARK, dirt[i % 3], sx, sx + Dream.SPARK, null, sy, sy + Dream.SPARK);
+                float* rec = FhUtil.ptr_at<float>(OFF_DREAM_REC_SPARK);
+                int a = Dream.Alpha(Dream.SPARK_BYTE, gated, fade);
+                for (int i = 0; i < 3; i++) {
+                    float x = Dream.SparkX(_spark_rng.NextDouble(), k), y = (float)(_spark_rng.NextDouble() * UiMath.PS2_H);
+                    rec[0] = x; rec[1] = y; rec[8] = x + Dream.SPARK; rec[9] = y + Dream.SPARK;
+                    ((int*)rec)[7] = a; ((int*)rec)[15] = a;
+                    draw_ui_record(OFF_DREAM_REC_SPARK, dirt[i]);
                 }
             }
         }
-        catch (Exception ex) { _logger.Error($"dream sides: {ex.Message}"); fills_failed(); }
+        catch (Exception ex) { _logger.Error($"dream filter: {ex.Message}"); fills_failed(); set_dream_alphas(false); }
     }
 
-    /// <summary>One of graphicDrawDream's saved 0x98-byte records drawn again with x0..x1 (and optionally y0..y1)
-    ///     replaced, and its u range mapped by <paramref name="u"/>; drawn as the game draws it:
-    ///     graphicDrawUIElement(rec, texture name, 1 = PS2 units, 0, 0).</summary>
-    private void draw_record(nint rec_off, nint tex, float x0, float x1, Func<float, float, (float, float)>? u,
-                             float y0 = float.NaN, float y1 = float.NaN) {
-        float* q = stackalloc float[0x98 / 4];
-        Buffer.MemoryCopy(FhUtil.ptr_at<byte>(rec_off), q, 0x98, 0x98);
-        q[0] = x0; q[8] = x1;
-        if (!float.IsNaN(y0)) { q[1] = y0; q[9] = y1; }
-        if (u != null) { (q[2], q[10]) = u(q[2], q[10]); }
-        at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).fnptr!(q, tex, 1, 0, 0);
+    /// <summary>The layer alphas' imm32 at 0x0063df89: 0 (<paramref name="zero"/>) or the original 0x5ac81e6e, checked
+    ///     against what this mod last left there and the mov opcode before every write. False when not zeroed.</summary>
+    private bool set_dream_alphas(bool zero) {
+        if (zero == _dream_zeroed) { return _dream_zeroed; }
+        if (!_dream_patch_ok) { return false; }
+        uint* imm = FhUtil.ptr_at<uint>(OFF_DREAM_ALPHAS);
+        byte* op = (byte*)imm - 6;
+        if (*imm != (_dream_zeroed ? 0u : Dream.ALPHAS) || op[0] != 0xC7 || op[1] != 0x85) {
+            _dream_patch_ok = false;
+            _logger.Error($"dream filter alphas at 0x0063df83: unexpected bytes (imm {*imm:X}); not patched; the flashback " +
+                          "filter stays inside the 16:9 box");
+            return false;
+        }
+        if (!write_code_int((int*)imm, zero ? 0 : unchecked((int)Dream.ALPHAS))) {
+            _dream_patch_ok = false;
+            _logger.Error("dream filter alphas: VirtualProtect failed; not patched");
+            return false;
+        }
+        _dream_zeroed = zero;
+        return zero;
     }
+
+    /// <summary>One saved dream record widened in place: x0/x1 about the centre by k, its two colour alphas set, and
+    ///     for the tiled grain the u span scaled by k (a 0..1 texture stretches with the quad).</summary>
+    private static void widen_dream_record(nint rec_off, int alpha, double k, bool tiled) {
+        float* q = FhUtil.ptr_at<float>(rec_off);
+        q[0] = Dream.WideX(0f, k); q[8] = Dream.WideX(UiMath.PS2_W, k);
+        if (tiled) { (q[2], q[10]) = Dream.WideU(q[2], q[10], k); }
+        ((int*)q)[7] = alpha; ((int*)q)[15] = alpha;
+    }
+
+    /// <summary>A saved 0x98-byte record drawn as the game draws it: graphicDrawUIElement(rec, texture name, 1, 0, 0).</summary>
+    private void draw_ui_record(nint rec_off, nint tex) =>
+        at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).fnptr!(FhUtil.ptr_at<float>(rec_off), tex, 1, 0, 0);
 
     // ---- Esc (Iggy) backdrop ----
 
