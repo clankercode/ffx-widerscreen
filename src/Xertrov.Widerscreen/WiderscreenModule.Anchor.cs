@@ -88,6 +88,14 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private int _autosave_dx_applied;                       // the shift the chocobo's viewport was last set with
     private nint _autosave_menu;
     private long _layout_errors;
+    // review M1: the hot hooks' delegates (the instances Fahrenheit's chain is keyed on) and their next links, resolved
+    // once on first use (hooks cannot be added to a hooked function after init, so the chain never changes)
+    private DrawUiElementFn? _hd_ui_element, _nx_ui_element;
+    private FontDrawFn? _hd_font_draw, _nx_font_draw;
+    private VertexInfoFn? _hd_vertex_info, _nx_vertex_info;
+    // dev.hook_timing: 1 = per-second counters in the log, 2 = the same with step 5's per-call chain resolve (A/B)
+    private int _hook_timing;
+    private long _n_ui_element, _n_font_draw, _n_vertex_info;
 
     // ---- IWiderscreenLayout ----
     public float UiSpread => _spread_in_force;
@@ -104,9 +112,12 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
 
     private void init_anchor() {
         for (int i = 0; i < _shifts.Length; i++) { _shifts[i] = GroupShift.Identity; }
-        bool ok = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).hook(this, h_ui_element)
-               && at<FontDrawFn>(OFF_FONT_DRAW).hook(this, h_font_draw)
-               && at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).hook(this, h_vertex_info)
+        _hd_ui_element = h_ui_element;
+        _hd_font_draw = h_font_draw;
+        _hd_vertex_info = h_vertex_info;
+        bool ok = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).hook(this, _hd_ui_element)
+               && at<FontDrawFn>(OFF_FONT_DRAW).hook(this, _hd_font_draw)
+               && at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).hook(this, _hd_vertex_info)
                && at<Int0Fn>(OFF_BTL_WINDOW).hook(this, h_btl_window)
                && at<Int3Fn>(OFF_SEQ_DRAW).hook(this, h_seq_draw)
                && at<Int3Fn>(OFF_SET_CUR_POS).hook(this, h_set_cur_pos)
@@ -153,26 +164,26 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     }
 
     private void add0(nint off, string va, string name, string group) {
-        int g = gid(group); Int0Fn? self = null;
-        self = () => { push(g); try { return at<Int0Fn>(off).chain_from(self!).fnptr!(); } finally { pop(); } };
+        int g = gid(group); Int0Fn? self = null, next = null;
+        self = () => { push(g); try { return (next ??= at<Int0Fn>(off).chain_from(self!).fnptr!)(); } finally { pop(); } };
         _group_hooks.Add(new GroupHook(off, va, name, group, self));
     }
 
     private void add1(nint off, string va, string name, string group) {
-        int g = gid(group); Int1Fn? self = null;
-        self = a => { push(g); try { return at<Int1Fn>(off).chain_from(self!).fnptr!(a); } finally { pop(); } };
+        int g = gid(group); Int1Fn? self = null, next = null;
+        self = a => { push(g); try { return (next ??= at<Int1Fn>(off).chain_from(self!).fnptr!)(a); } finally { pop(); } };
         _group_hooks.Add(new GroupHook(off, va, name, group, self));
     }
 
     private void add2(nint off, string va, string name, string group) {
-        int g = gid(group); Int2Fn? self = null;
-        self = (a, b) => { push(g); try { return at<Int2Fn>(off).chain_from(self!).fnptr!(a, b); } finally { pop(); } };
+        int g = gid(group); Int2Fn? self = null, next = null;
+        self = (a, b) => { push(g); try { return (next ??= at<Int2Fn>(off).chain_from(self!).fnptr!)(a, b); } finally { pop(); } };
         _group_hooks.Add(new GroupHook(off, va, name, group, self));
     }
 
     private void add3(nint off, string va, string name, string group) {
-        int g = gid(group); Int3Fn? self = null;
-        self = (a, b, c) => { push(g); try { return at<Int3Fn>(off).chain_from(self!).fnptr!(a, b, c); } finally { pop(); } };
+        int g = gid(group); Int3Fn? self = null, next = null;
+        self = (a, b, c) => { push(g); try { return (next ??= at<Int3Fn>(off).chain_from(self!).fnptr!)(a, b, c); } finally { pop(); } };
         _group_hooks.Add(new GroupHook(off, va, name, group, self));
     }
 
@@ -180,9 +191,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         if (!_anchor_hooks) { return; }
         var missing = new StringBuilder();
         void need(bool installed, string what) { if (!installed) { missing.Append(' ').Append(what); } }
-        need(at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(h_ui_element).fnptr != null, "graphicDrawUIElement 0x0063eee0");
-        need(at<FontDrawFn>(OFF_FONT_DRAW).chain_from(h_font_draw).fnptr != null, "graphicFontDraw 0x00640660");
-        need(at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(h_vertex_info).fnptr != null, "MenuManager_GetMenuVertexInfo 0x0067ba50");
+        need(at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(_hd_ui_element!).fnptr != null, "graphicDrawUIElement 0x0063eee0");
+        need(at<FontDrawFn>(OFF_FONT_DRAW).chain_from(_hd_font_draw!).fnptr != null, "graphicFontDraw 0x00640660");
+        need(at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(_hd_vertex_info!).fnptr != null, "MenuManager_GetMenuVertexInfo 0x0067ba50");
         need(at<Int0Fn>(OFF_BTL_WINDOW).chain_from(h_btl_window).fnptr != null, "TODrawBtlWindow 0x0089b360");
         need(at<Int3Fn>(OFF_SEQ_DRAW).chain_from(h_seq_draw).fnptr != null, "TOSeqDraw 0x008ae2f0");
         need(at<Int3Fn>(OFF_SET_CUR_POS).chain_from(h_set_cur_pos).fnptr != null, "TOBtlSetCurPos 0x008999f0");
@@ -203,6 +214,48 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         if (missing.Length == 0) { return; }
         _anchor_hooks = false;
         _logger.Error($"anchoring hooks not installed:{missing}; UI groups stay in the centred 16:9 box (ui.spread has no effect)");
+    }
+
+    // ---- dev.hook_timing ----
+
+    private long _ht_last_ts, _ht_last_alloc;
+    private int _ht_last_gc0, _ht_frames;
+
+    /// <summary>Once a second while dev.hook_timing is on: the per-quad hooks' call counts, the game thread's managed
+    ///     allocations and gen-0 collections, and a 2000-iteration microbenchmark of the chain lookup the hooks do per
+    ///     call (cached field vs step 5's per-call FhCallHandle + chain_from).</summary>
+    private void update_hook_timing(int mode) {
+        _hook_timing = mode;
+        if (mode == 0) { _ht_last_ts = 0; return; }
+        _ht_frames++;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long alloc = GC.GetAllocatedBytesForCurrentThread();
+        int gc0 = GC.CollectionCount(0);
+        if (_ht_last_ts == 0) {
+            _ht_last_ts = now; _ht_last_alloc = alloc; _ht_last_gc0 = gc0; _ht_frames = 0;
+            _n_ui_element = _n_font_draw = _n_vertex_info = 0;
+            return;
+        }
+        double sec = (now - _ht_last_ts) / (double)System.Diagnostics.Stopwatch.Frequency;
+        if (sec < 1.0) { return; }
+        const int N = 2000;
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        DrawUiElementFn? sink = null;
+        for (int i = 0; i < N; i++) { sink = _nx_ui_element ?? sink; }
+        long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+        for (int i = 0; i < N; i++) { sink = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(h_ui_element).fnptr; }
+        long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
+        GC.KeepAlive(sink);
+        double ns_cached = (t1 - t0) * 1e9 / System.Diagnostics.Stopwatch.Frequency / N, ns_legacy = (t2 - t1) * 1e9 / System.Diagnostics.Stopwatch.Frequency / N;
+        long calls = _n_ui_element + _n_font_draw + _n_vertex_info;
+        double per_frame = _ht_frames == 0 ? 0 : calls / (double)_ht_frames;
+        _logger.Info($"hook timing ({(mode == 2 ? "per-call resolve, step 5" : "cached")}): {_ht_frames / sec:0.#} updates/s; " +
+                     $"per update {per_frame:0} calls (ui_element {_n_ui_element / Math.Max(_ht_frames, 1)}, font_draw {_n_font_draw / Math.Max(_ht_frames, 1)}, " +
+                     $"vertex_info {_n_vertex_info / Math.Max(_ht_frames, 1)}); game thread alloc {(alloc - _ht_last_alloc) / sec / 1024:0.#} KB/s, " +
+                     $"gen0 GCs {(gc0 - _ht_last_gc0) / sec:0.##}/s; chain lookup {ns_cached:0.#} ns cached vs {ns_legacy:0.#} ns per call " +
+                     $"(-> {per_frame * ns_cached / 1000:0.#} vs {per_frame * ns_legacy / 1000:0.#} us per update)");
+        _ht_last_ts = System.Diagnostics.Stopwatch.GetTimestamp(); _ht_last_alloc = GC.GetAllocatedBytesForCurrentThread(); _ht_last_gc0 = GC.CollectionCount(0);
+        _ht_frames = 0; _n_ui_element = _n_font_draw = _n_vertex_info = 0;
     }
 
     // ---- group stack ----
@@ -308,8 +361,12 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_ui_element(float* quad, nint name, int ps2, int kind, int vkind) {
-        DrawUiElementFn orig = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(h_ui_element).fnptr!;
-        int g = _any_shift ? current_group() : NO_GROUP;
+        if (_hook_timing != 0) { _n_ui_element++; }
+        DrawUiElementFn orig = _hook_timing == 2
+            ? at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(h_ui_element).fnptr!
+            : _nx_ui_element ??= at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(_hd_ui_element!).fnptr!;
+        if (!_any_shift) { orig(quad, name, ps2, kind, vkind); return; }
+        int g = current_group();
         if (g == NO_GROUP || _shifts[g].IsIdentity) { orig(quad, name, ps2, kind, vkind); return; }
         begin_capture(out bool armed, out int* hdr, out int before);
         try { orig(quad, name, ps2, kind, vkind); }
@@ -318,8 +375,12 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_font_draw(nint rec, nint name, float x, float y, int slot) {
-        FontDrawFn orig = at<FontDrawFn>(OFF_FONT_DRAW).chain_from(h_font_draw).fnptr!;
-        int g = _any_shift ? current_group() : NO_GROUP;
+        if (_hook_timing != 0) { _n_font_draw++; }
+        FontDrawFn orig = _hook_timing == 2
+            ? at<FontDrawFn>(OFF_FONT_DRAW).chain_from(h_font_draw).fnptr!
+            : _nx_font_draw ??= at<FontDrawFn>(OFF_FONT_DRAW).chain_from(_hd_font_draw!).fnptr!;
+        if (!_any_shift) { orig(rec, name, x, y, slot); return; }
+        int g = current_group();
         if (g == NO_GROUP || _shifts[g].IsIdentity) { orig(rec, name, x, y, slot); return; }
         begin_capture(out bool armed, out int* hdr, out int before);
         try { orig(rec, name, x, y, slot); }
@@ -354,7 +415,11 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private nint h_vertex_info(nint mgr, nint name, int kind) {
-        nint rec = at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(h_vertex_info).fnptr!(mgr, name, kind);
+        if (_hook_timing != 0) { _n_vertex_info++; }
+        VertexInfoFn orig = _hook_timing == 2
+            ? at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(h_vertex_info).fnptr!
+            : _nx_vertex_info ??= at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(_hd_vertex_info!).fnptr!;
+        nint rec = orig(mgr, name, kind);
         if (_cap_armed && (nuint)rec > 0x10000) {
             int* hdr = *(int**)((byte*)rec + 0x94);
             if (hdr != null) { _cap_hdr = hdr; _cap_before = hdr[1]; }

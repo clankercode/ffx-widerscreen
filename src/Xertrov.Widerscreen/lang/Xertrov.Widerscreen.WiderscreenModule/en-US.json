@@ -17,6 +17,8 @@
     "ui.anchor.desc": "0 = edges: HUD groups move toward the left or right edge, as far as the UI spread says. 1 = every UI group stays in the centred 16:9 box. Applies at once.",
     "ui.spread.name": "UI spread (0 to 1)",
     "ui.spread.desc": "How far the HUD moves toward the screen edges in wide scenes: 0 = everything in the centred 16:9 box, 1 = the battle commands and help at the left edge, the party list and turn order at the right, the minimap in its own corner. Values between move part of the way. Applies at once.",
+    "dev.hook_timing.name": "Dev: UI hook timing (0 to 2)",
+    "dev.hook_timing.desc": "For testing. 1 = once a second, log how often the UI draw hooks run and what they cost. 2 = the same, measuring the older per-call lookup for comparison. 0 = off.",
     "fix.resolution.name": "Fix: resolution override",
     "fix.resolution.desc": "Use the render width and height above instead of the game's Resolution setting. Applies at the next start.",
     "fix.wide3d.name": "Fix: wide 3D",

@@ -87,10 +87,11 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         public readonly FhSettingToggle      fix_fills      = new("fix.fills", true);
         public readonly FhSettingToggle      fix_videopage  = new("fix.videopage", true);
         public readonly FhSettingToggle      readout_imgui  = new("readout.imgui", false);
+        public readonly FhSettingNumber<int> dev_hook_timing = new("dev.hook_timing", 0, 0, 2, 1);
 
         protected override IEnumerable<FhSetting> get() =>
-            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread, fix_resolution, fix_wide3d,
-             fix_ui, fix_fills, fix_videopage, readout_imgui];
+            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread, dev_hook_timing, fix_resolution,
+             fix_wide3d, fix_ui, fix_fills, fix_videopage, readout_imgui];
 
         public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
                                                 aspect_w.get(), aspect_h.get(), anchor.get(),
@@ -560,6 +561,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                 reapply_camera(scene);
             }
             update_ui(scene, cfg, target);                  // step 4: UI cameras, cull, fills (WiderscreenModule.Ui.cs)
+            update_hook_timing(_settings?.dev_hook_timing.get() ?? 0);   // dev: the per-quad hooks' cost (review M1)
             WiderscreenState old = _state;
             WiderscreenState next = WsState.Build(old.Sequence, cfg, window, render, target, inp, _debounce.Applied, source);
             if (WsState.SameContent(old, next)) { return; }
