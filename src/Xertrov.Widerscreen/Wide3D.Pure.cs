@@ -21,10 +21,13 @@ internal static class Wide3DMath {
     public const float SIXTEEN_BY_NINE_F32 = 1.7777778f;
 
     /// <summary>The scene-target size when the policy is wide: the window (render.aspect = window) or the largest box
-    ///     of the custom aspect inside it (render.aspect = custom).</summary>
+    ///     of the custom aspect inside it (render.aspect = custom). A custom aspect wider than the window gives the
+    ///     window: the output copy can pillarbox a narrower target, but its letterbox branch ignores the slot (k = r x
+    ///     0.5625, f64 0x00b47c90), so a wider target would be drawn stretched past the window's top and bottom.</summary>
     public static SizeI WideTarget(WsConfig cfg, SizeI window) {
         if (window.IsEmpty) { return SizeI.Zero; }
-        return cfg.Aspect == AspectSetting.Custom ? Coordinates.FitAspect(window, cfg.CustomAspect).Size : window;
+        if (cfg.Aspect != AspectSetting.Custom || cfg.CustomAspect >= (double)window.W / window.H) { return window; }
+        return Coordinates.FitAspect(window, cfg.CustomAspect).Size;
     }
 
     /// <summary>W / H as the f32 the output copy compares with its aspect slot (f32(W) / f32(H), stored as f32, as

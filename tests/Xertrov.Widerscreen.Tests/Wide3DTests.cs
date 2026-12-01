@@ -14,6 +14,18 @@ public class Wide3DMathTests {
     }
 
     [Fact]
+    public void a_custom_aspect_wider_than_the_window_gives_the_window() {
+        // 32:9 in 2560x1080: a 2560x720 target would hit the copy's letterbox branch (k = r * 0.5625 = 1.333):
+        // drawn 1440 high at y -180. The window instead: the copy fills it.
+        var win = new SizeI(2560, 1080);
+        WsConfig c = cfg(2, 32, 9);
+        Assert.Equal(win, Wide3DMath.WideTarget(c, win));
+        Assert.Equal(new RectI(0, 0, 2560, 1080), Coordinates.OutputViewport(win, Wide3DMath.SlotAspect(c, win, PolicyKind.Wide)));
+        // what the unclamped target would have given
+        Assert.Equal(new RectI(0, -180, 2560, 1440), Coordinates.OutputViewport(win, Wide3DMath.Ratio(new SizeI(2560, 720))));
+    }
+
+    [Fact]
     public void camera_aspect_is_the_stock_formula_with_the_target_aspect() {
         float a = 4f / 3f;
         // stock: a * 3/4 * 16/9 with the f64 16/9 widened from f32
