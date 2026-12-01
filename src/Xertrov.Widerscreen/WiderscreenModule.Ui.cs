@@ -19,6 +19,11 @@
 //     are raised by 2B (runtime patch through VirtualProtect, original bytes checked), the original runs, then the
 //     records it appended (TOBtlSetDamageValue, i16 x at 0x0133f110 + 16 n) get B back and the actor fields are
 //     restored in a finally. Numbers past the old edges are drawn instead of culled.
+//     MsGetChrLimitBarFlag 0x00795250 (cdecl(u8 actor) -> flag; review M2): the enemy limit bar's own cull on P1's
+//     x (PS2 x = trunc(x / 3.75 + 256), dropped when above 0x200 unsigned: cmp ebx at 0x00795389). While it runs,
+//     P1 adds 3.75 B' UI units (B' = the side extent rounded up to a multiple of 4), the imm32 at 0x0079538b is
+//     raised by 2 B' (same patch rules as above), and the x it stores at +0xF54 gets B' back (a sentinel tells an
+//     early return, which stores nothing; -0x200 = behind stays).
 // fix.fills (default on; also needs fix.ui; applies only while active):
 //   Flat dims: DrawBlackBackGround 0x008db870 and TODrawAlphaBG 0x008f3a50 (cdecl) chain, then draw the same quads
 //     again over the side strips (-e..0 and 512..512+e PS2 units, e = 256 (k - 1)) with the same colour, alpha and
@@ -59,6 +64,8 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_CULL_COUNTER    = 0x39F7F8; // 0x0079f7f8: imm32 of cmp eax, 0x209 (3d 09 02 00 00 at 0x0079f7f7)
     private const nint OFF_CULL_POPUP      = 0x39F947; // 0x0079f947: imm32 of cmp ebx, 0x200 (81 fb 00 02 00 00 at 0x0079f945)
     private const nint OFF_G_BTL_CHR_TOP   = 0xD334D4; // 0x011334d4 g_BtlChrTop (pointer to 0x1f actors of 0xF90; Fahrenheit Globals.Battle.player_characters)
+    private const nint OFF_LIMIT_BAR_FLAG  = 0x395250; // 0x00795250 MsGetChrLimitBarFlag, cdecl(u8 actor) -> int flag
+    private const nint OFF_CULL_LIMIT_BAR  = 0x39538B; // 0x0079538b: imm32 of cmp ebx, 0x200 (81 fb 00 02 00 00 at 0x00795389, then ja)
     private const nint OFF_DMG_REC_COUNT   = 0xF3F108; // 0x0133f108 i16 TOBtlSetDamageValue record count
     private const nint OFF_DMG_REC_LIST    = 0xF3F110; // 0x0133f110 16-byte records, i16 x first
     private const nint OFF_TK_SCISSOR_ON   = 0x14716D0; // 0x018716d0 g_TkMenuScissorOn (i32; 1 = BeginScissor_XYUV clips to the box at 0x018716f8)
@@ -67,7 +74,7 @@ public sealed unsafe partial class WiderscreenModule {
     private const int SCENE_BLITZ = 0x0, SCENE_MINIMAP_TYPE = 0x74;
     private const int CAMERA_PROJ = 0x34;                   // the camera's projection matrix (row-major, row vectors)
     private const int CHR_SIZE = 0xF90, CHR_COUNT = 0x1F, CHR_SHOWN = 0x10;
-    private const int CHR_TARGET_X = 0xF3C, CHR_NUMBER_X = 0xF44, CHR_NUMBER_X_CLAMP = 0xF4C;
+    private const int CHR_TARGET_X = 0xF3C, CHR_NUMBER_X = 0xF44, CHR_NUMBER_X_CLAMP = 0xF4C, CHR_LIMIT_BAR_X = 0xF54;
 
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate int SceneIntFn(nint scene);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate float ProjectFn(nint scene, int* out_xy, nint p, int mode);
@@ -77,6 +84,7 @@ public sealed unsafe partial class WiderscreenModule {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void ShapeC2Fn(int shape, float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint c0, uint c1);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int IntFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int LimitBarFlagFn(byte actor);
 
     // ---- state ----
     private bool _ui_hooks;                                 // every fix.ui hook installed (fills need theirs too)
@@ -87,6 +95,10 @@ public sealed unsafe partial class WiderscreenModule {
     private int _cull_bias;                                 // PS2 units the damage-number cull is widened by each side
     private int _cull_applied;                              // the bias the immediates hold now (0 = original bytes)
     private bool _cull_patch_ok = true;                     // the original bytes matched at the first patch
+    private int _bar_bias;                                  // review M2: PS2 units the limit-bar cull is widened by
+    private int _bar_applied;                               // the bias its immediate holds now
+    private bool _bar_patch_ok = true;
+    private int _project_shift;                             // UI units h_project adds to x (inside MsGetChrLimitBarFlag)
     private float _ui_cam_written = Wide3DMath.SIXTEEN_BY_NINE_F32;  // the aspect last written to the UI cameras
     private SizeI _ui_target = SizeI.Zero;
     private bool _minimap_widened;                          // the minimap camera holds the target aspect + translation
@@ -99,7 +111,8 @@ public sealed unsafe partial class WiderscreenModule {
                  && at<SceneIntFn>(OFF_MM_X).hook(this, h_mm_x)
                  && at<SceneIntFn>(OFF_MM_Y).hook(this, h_mm_y)
                  && at<ProjectFn>(OFF_PROJECT_3D).hook(this, h_project)
-                 && at<VoidFn>(OFF_MS_NUMBER_DRAW).hook(this, h_number_draw);
+                 && at<VoidFn>(OFF_MS_NUMBER_DRAW).hook(this, h_number_draw)
+                 && at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).hook(this, h_limit_bar_flag);
         if (!_ui_hooks) { _logger.Error("could not queue the UI hooks; the UI stays stretched in wide scenes"); }
         _fill_hooks = at<VoidFn>(OFF_DRAW_BLACK_BG).hook(this, h_black_bg)
                    && at<AlphaBgFn>(OFF_DRAW_ALPHA_BG).hook(this, h_alpha_bg)
@@ -114,7 +127,8 @@ public sealed unsafe partial class WiderscreenModule {
           + (at<SceneIntFn>(OFF_MM_X).chain_from(h_mm_x).fnptr != null ? "" : " getMinimapViewportX 0x0065e3f0")
           + (at<SceneIntFn>(OFF_MM_Y).chain_from(h_mm_y).fnptr != null ? "" : " getMinimapViewportY 0x0065e560")
           + (at<ProjectFn>(OFF_PROJECT_3D).chain_from(h_project).fnptr != null ? "" : " Project3DPointOntoScreen 0x006526a0")
-          + (at<VoidFn>(OFF_MS_NUMBER_DRAW).chain_from(h_number_draw).fnptr != null ? "" : " MsNumberDrawProcess 0x0079f660");
+          + (at<VoidFn>(OFF_MS_NUMBER_DRAW).chain_from(h_number_draw).fnptr != null ? "" : " MsNumberDrawProcess 0x0079f660")
+          + (at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).chain_from(h_limit_bar_flag).fnptr != null ? "" : " MsGetChrLimitBarFlag 0x00795250");
         if (_ui_hooks && missing.Length != 0) {
             _ui_hooks = false;
             _logger.Error($"UI hooks not installed:{missing}; the UI stays stretched in wide scenes (fix.ui has no effect)");
@@ -140,6 +154,7 @@ public sealed unsafe partial class WiderscreenModule {
         _ui_k = k;
         _ui_target = target;
         _cull_bias = active ? NumberCull.Bias(k) : 0;
+        _bar_bias = active ? LimitBarCull.Bias(k) : 0;
         _ui_active = active;
         _fills_active = active && _fill_hooks && cfg.FixFills;
         if (scene != null) {
@@ -152,6 +167,7 @@ public sealed unsafe partial class WiderscreenModule {
             }
         }
         apply_cull_patch(_cull_bias);
+        apply_bar_patch(_bar_bias);
         update_esc_strips();
     }
 
@@ -207,6 +223,27 @@ public sealed unsafe partial class WiderscreenModule {
         _logger.Info($"damage-number cull: widened by {bias} PS2 units each side (imm counter {NumberCull.CounterImm(bias):X}, popup {NumberCull.PopupImm(bias):X})");
     }
 
+    /// <summary>Review M2: the limit-bar cull immediate for <paramref name="bias"/> (0 = the original), checked against
+    ///     what this mod last left there (the original at first) and the cmp ebx opcode bytes before every write.</summary>
+    private void apply_bar_patch(int bias) {
+        if (bias == _bar_applied || !_bar_patch_ok) { return; }
+        int* imm = FhUtil.ptr_at<int>(OFF_CULL_LIMIT_BAR);
+        if (*imm != LimitBarCull.Imm(_bar_applied) || *((byte*)imm - 2) != 0x81 || *((byte*)imm - 1) != 0xFB
+            || *((byte*)imm + 4) != 0x77) {
+            _bar_patch_ok = false;
+            _logger.Error($"enemy limit-bar cull at 0x00795389: unexpected bytes (imm {*imm:X}); not patched " +
+                          "(another mod changed it?); bars past the old edges stay hidden");
+            return;
+        }
+        if (!write_code_int(imm, LimitBarCull.Imm(bias))) {
+            _bar_patch_ok = false;
+            _logger.Error("enemy limit-bar cull: VirtualProtect failed; not patched");
+            return;
+        }
+        _bar_applied = bias;
+        _logger.Info($"enemy limit-bar cull: widened by {bias} PS2 units each side (imm {LimitBarCull.Imm(bias):X})");
+    }
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool VirtualProtect(nint address, nuint size, uint protect, out uint old_protect);
     [DllImport("kernel32.dll")] private static extern bool FlushInstructionCache(nint process, nint address, nuint size);
@@ -250,7 +287,7 @@ public sealed unsafe partial class WiderscreenModule {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private float h_project(nint scene, int* out_xy, nint p, int mode) {
         float inv_w = at<ProjectFn>(OFF_PROJECT_3D).chain_from(h_project).fnptr!(scene, out_xy, p, mode);
-        if (_ui_active && mode != 2 && out_xy != null) { out_xy[0] = UiMath.ProjectX(out_xy[0], _ui_k); }
+        if (_ui_active && mode != 2 && out_xy != null) { out_xy[0] = UiMath.ProjectX(out_xy[0], _ui_k) + _project_shift; }
         return inv_w;
     }
 
@@ -290,6 +327,26 @@ public sealed unsafe partial class WiderscreenModule {
             int after = Math.Clamp((int)*count, 0, 63);
             short* rec = (short*)FhUtil.ptr_at<byte>(OFF_DMG_REC_LIST);
             for (int n = before; n < after; n++) { rec[n * 8] = (short)(rec[n * 8] - bias); }
+        }
+    }
+
+    /// <summary>Review M2: MsGetChrLimitBarFlag with P1's x shifted right by the bias (only inside this call), its
+    ///     cull bound widened by 2 x bias, and the x it stores at +0xF54 moved back into the 0..512 frame.</summary>
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_limit_bar_flag(byte actor) {
+        LimitBarFlagFn orig = at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).chain_from(h_limit_bar_flag).fnptr!;
+        int bias = _ui_active && _bar_applied == _bar_bias ? _bar_bias : 0;
+        if (bias == 0 || actor >= CHR_COUNT) { return orig(actor); }
+        byte* top = *(byte**)FhUtil.ptr_at<nint>(OFF_G_BTL_CHR_TOP);
+        if (top == null) { return orig(actor); }
+        int* bar_x = (int*)(top + actor * CHR_SIZE + CHR_LIMIT_BAR_X);
+        int saved = *bar_x;
+        *bar_x = LimitBarCull.SENTINEL;
+        _project_shift = LimitBarCull.UiShift(bias);
+        try { return orig(actor); }
+        finally {
+            _project_shift = 0;
+            *bar_x = LimitBarCull.Unbias(*bar_x, saved, bias);
         }
     }
 

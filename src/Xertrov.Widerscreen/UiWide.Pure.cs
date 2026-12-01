@@ -135,6 +135,42 @@ internal static class NumberCull {
     public static int ClampX(int raw_x, int bias) => Math.Clamp(raw_x, CLAMP_LO - bias, CLAMP_HI + bias);
 }
 
+/// <summary>Review M2: the enemy limit bar's cull, widened. MsGetChrLimitBarFlag 0x00795250 projects the actor
+///     (P1, UI units about the centre), converts x to PS2 units (x / 3.75 + 256, truncated) and drops the bar when
+///     that x is above 0x200 unsigned (cmp ebx, 0x200 / ja at 0x00795389, imm32 at 0x0079538b; negative x too). While
+///     it runs, P1's x is shifted right by <see cref="UiShift"/> UI units (= <see cref="Bias"/> PS2 units), the bound
+///     grows by 2 x Bias, and the x it stores at +0xF54 gets the bias back.</summary>
+internal static class LimitBarCull {
+    /// <summary>The stock immediate at 0x0079538b.</summary>
+    public const int IMM = 0x200;
+    /// <summary>+0xF54 when the actor's point is behind the camera (the flag is 0, nothing drawn).</summary>
+    public const int BEHIND = -0x200;
+    /// <summary>A value MsGetChrLimitBarFlag never stores, put in +0xF54 before the call: still there afterwards means
+    ///     it returned early (no bar, or magic 0x130/0x254) and wrote nothing.</summary>
+    public const int SENTINEL = int.MinValue + 0x5A5A;
+
+    /// <summary>The bias in PS2 units: the side extent rounded up to a multiple of 4, so the UI shift (3.75 x bias) is
+    ///     a whole number of UI units and the truncated PS2 x moves by exactly the bias.</summary>
+    public static int Bias(double k) { int e = UiMath.SideExtentPs2Ceil(k); return (e + 3) / 4 * 4; }
+
+    /// <summary>The same in P1's UI units (1920 / 512 = 3.75 per PS2 unit).</summary>
+    public static int UiShift(int bias) => bias * 15 / 4;
+
+    public static int Imm(int bias) => IMM + 2 * bias;
+
+    /// <summary>The PS2 x the game computes from P1's x: trunc(x / 3.75 + 256) (0x0079532d..0x00795342; f32 maths,
+    ///     ftol truncates).</summary>
+    public static int Ps2X(int ui_x) => (int)(ui_x / 3.75f + 256.0);
+
+    /// <summary>The game's test: drawn when x is 0..imm (unsigned compare).</summary>
+    public static bool Drawn(int ps2_x, int imm) => (uint)ps2_x <= (uint)imm;
+
+    /// <summary>+0xF54 after the call: the sentinel -> <paramref name="saved"/> (nothing was written); behind (-0x200)
+    ///     stays; anything else gets the bias taken back off.</summary>
+    public static int Unbias(int after, int saved, int bias) =>
+        after == SENTINEL ? saved : after == BEHIND ? BEHIND : after - bias;
+}
+
 /// <summary>A Tk quad in PS2 units: x0, y0, x1, y1.</summary>
 internal readonly record struct Ps2Rect(float X0, float Y0, float X1, float Y1);
 

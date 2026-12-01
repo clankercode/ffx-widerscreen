@@ -256,6 +256,47 @@ public class MinimapContentTests {
     }
 }
 
+public class LimitBarCullTests {
+    [Fact]
+    public void bias_is_a_multiple_of_4_covering_the_side_extent() {
+        Assert.Equal(0, LimitBarCull.Bias(1.0));
+        Assert.Equal(88, LimitBarCull.Bias(4.0 / 3.0));             // extent 86 -> 88
+        Assert.Equal(256, LimitBarCull.Bias(2.0));
+        Assert.Equal(330, LimitBarCull.UiShift(88));                // 88 x 3.75
+        Assert.Equal(0x200, LimitBarCull.Imm(0));
+        Assert.Equal(0x200 + 512, LimitBarCull.Imm(256));
+    }
+
+    [Theory]
+    [InlineData(2.0, 700)]      // 32:9: P1 x 1400, in the right side strip (box half-width 960, window 1920)
+    [InlineData(2.0, -900)]     // left strip, near the window edge
+    [InlineData(2.0, 1500)]     // past the window edge: still culled
+    [InlineData(4.0 / 3.0, 1250)]
+    [InlineData(4.0 / 3.0, 0)]
+    public void bar_on_screen_in_the_wide_view_is_drawn_and_lands_where_it_did(double k, int ui_x_stock) {
+        int bias = LimitBarCull.Bias(k);
+        int wide_x = UiMath.ProjectX(ui_x_stock, k);              // P1 for every caller
+        int stock_ps2 = LimitBarCull.Ps2X(wide_x);
+        int shifted_ps2 = LimitBarCull.Ps2X(wide_x + LimitBarCull.UiShift(bias));
+        bool on_screen = Math.Abs(wide_x) <= 960 * k;
+        Assert.Equal(on_screen, LimitBarCull.Drawn(shifted_ps2, LimitBarCull.Imm(bias)));
+        Assert.InRange(LimitBarCull.Unbias(shifted_ps2, 0, bias) - stock_ps2, -1, 1);   // f32 rounding at most 1
+    }
+
+    [Fact]
+    public void stock_bound_culls_a_bar_in_the_side_strip() {
+        int wide_x = UiMath.ProjectX(700, 2.0);                    // x 1400: on screen, in the right strip
+        Assert.False(LimitBarCull.Drawn(LimitBarCull.Ps2X(wide_x), LimitBarCull.IMM));
+    }
+
+    [Fact]
+    public void unbias_keeps_behind_and_restores_untouched_fields() {
+        Assert.Equal(LimitBarCull.BEHIND, LimitBarCull.Unbias(LimitBarCull.BEHIND, 7, 88));
+        Assert.Equal(7, LimitBarCull.Unbias(LimitBarCull.SENTINEL, 7, 88));
+        Assert.Equal(300, LimitBarCull.Unbias(388, 7, 88));
+    }
+}
+
 public class GameSideAddressTests {
     private static string Ui() {
         string dir = AppContext.BaseDirectory;
@@ -267,6 +308,13 @@ public class GameSideAddressTests {
     public void battle_actor_table_is_the_pointer_MsGetChr_reads() {
         // MsGetChr 0x00794020: add eax, [0x011334d4] -> offset 0xD334D4 (a wrong 0x9334D4 left the P2 hook a no-op)
         Assert.Contains("OFF_G_BTL_CHR_TOP   = 0xD334D4", Ui());
+    }
+
+    [Fact]
+    public void limit_bar_hook_and_cull_immediate_offsets() {
+        string s = Ui();
+        Assert.Contains("OFF_LIMIT_BAR_FLAG  = 0x395250", s);    // 0x00795250 MsGetChrLimitBarFlag
+        Assert.Contains("OFF_CULL_LIMIT_BAR  = 0x39538B", s);    // 0x00795389 81 fb 00 02 00 00, imm32 at +2
     }
 
     [Fact]
