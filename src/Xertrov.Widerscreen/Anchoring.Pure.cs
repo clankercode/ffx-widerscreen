@@ -1,0 +1,155 @@
+// Pure maths behind step 5 (anchoring and ui.spread): each UI group's natural anchor, the spread extent, a placement
+// resolved into a vertex transform (in whole screen pixels, so a moved group keeps its pixels), the layout callbacks'
+// pipeline, and the minimap's anchored offsets. No Fahrenheit or game types.
+//
+// Facts (ff33 research/ffx/2026-12-02-widerscreen-step5.md, FFX.exe build 25501027; UEWASM lane ffx-uiwide for the
+// same game, aspect note 8.7):
+// - Tk vertices are written in a 1920 x 1080 UI space centred on the box (x -960..960, y -540..540, y grows downward:
+//   graphicDrawUIElement 0x0063eee0 writes PS2 y * 2.5961537 - 540). So a group moves by ADDING (dx, dy).
+// - The UI camera spans 1080 x aspect UI units across the target (half-height 540), so one UI unit is H / 1080 pixels
+//   and the target reaches (1080 x aspect - 1920) / 2 units past the box on each side.
+// - The field minimap's guide offset (rcbgGuideGetScreen 0x0091da30) runs 4/3 PS2 units per box unit: a box-unit shift
+//   of d UI units is d x 512 / 1920 x 4 / 3 guide units (aspect note 8.7, a live sweep: only 4/3 lines the panel up
+//   with the map).
+
+using Xertrov.Widerscreen.Api;
+
+namespace Xertrov.Widerscreen;
+
+/// <summary>Each group's natural anchor (census section 4, the browser build's layout: command and help left, the HP
+///     list and the turn order right, everything else centred).</summary>
+internal static class UiAnchors {
+    public static (Anchor X, VerticalAnchor Y) Natural(string id) => id switch {
+        UiGroups.BattleCommand or UiGroups.BattleCommandRight => (Anchor.Left, VerticalAnchor.Bottom),
+        UiGroups.BattlePartyHp => (Anchor.Right, VerticalAnchor.Bottom),
+        UiGroups.BattleTurnOrder => (Anchor.Right, VerticalAnchor.Top),
+        UiGroups.BattleHelp => (Anchor.Left, VerticalAnchor.Top),
+        UiGroups.BattleSimpleHelp => (Anchor.Centre, VerticalAnchor.Top),
+        UiGroups.BattleInfo => (Anchor.Centre, VerticalAnchor.Top),
+        _ => (Anchor.Centre, VerticalAnchor.Centre),
+    };
+
+    /// <summary>The field minimap's anchor from the game's own minimap type (scene +0x74: 1, 2 left; 3, 4 right).</summary>
+    public static Anchor Minimap(int type) => type switch {
+        1 or 2 => Anchor.Left,
+        3 or 4 => Anchor.Right,
+        _ => Anchor.Centre,
+    };
+
+    public static int Sign(Anchor a) => a switch { Anchor.Left => -1, Anchor.Right => 1, _ => 0 };
+    public static int Sign(VerticalAnchor a) => a switch { VerticalAnchor.Top => -1, VerticalAnchor.Bottom => 1, _ => 0 };
+}
+
+/// <summary>The ui.spread maths.</summary>
+internal static class SpreadMath {
+    public const float UI_W = 1920f, UI_H = 1080f;
+
+    /// <summary>The spread in force: 0 with ui.anchor = centre16x9, else the setting clamped to 0..1 (NaN: 0).</summary>
+    public static float Effective(WsConfig cfg) =>
+        cfg.AnchorMode == UiAnchorMode.Centre16x9 || !(cfg.UiSpread > 0f) ? 0f : Math.Min(cfg.UiSpread, 1f);
+
+    /// <summary>How far a target reaches past the centred 16:9 box, in UI units, each side: x (1080 a - 1920) / 2 for a
+    ///     wider target, y (1920 / a - 1080) / 2 for a taller one (a = W / H); 0 on the other axis and for 16:9.</summary>
+    public static (float X, float Y) Extent(SizeI target) {
+        if (target.IsEmpty) { return (0f, 0f); }
+        double a = (double)target.W / target.H;
+        return ((float)Math.Max(0.0, (UI_H * a - UI_W) / 2.0), (float)Math.Max(0.0, (UI_W / a - UI_H) / 2.0));
+    }
+
+    /// <summary>Screen pixels per UI unit in <paramref name="target"/> (the UI camera's half-height is 540).</summary>
+    public static float PixelsPerUnit(SizeI target) => target.IsEmpty ? 1f : target.H / UI_H;
+}
+
+/// <summary>A resolved placement: what the Tk writers do to each vertex of the group (x' = px + (x - px) s + dx, the
+///     same for y), in UI units. The shift is a whole number of screen pixels, so a moved group keeps its pixels.</summary>
+internal readonly record struct GroupShift(float Dx, float Dy, float Scale, float PivotX, float PivotY, bool Hidden) {
+    public static readonly GroupShift Identity = new(0f, 0f, 1f, 0f, 0f, false);
+
+    public bool IsIdentity => Dx == 0f && Dy == 0f && Scale == 1f && !Hidden;
+
+    public (float X, float Y) Apply(float x, float y) =>
+        Scale == 1f ? (x + Dx, y + Dy) : (PivotX + (x - PivotX) * Scale + Dx, PivotY + (y - PivotY) * Scale + Dy);
+
+    /// <summary>Resolves <paramref name="p"/> for extents <paramref name="ex"/>/<paramref name="ey"/> (UI units) at
+    ///     <paramref name="px_per_unit"/> screen pixels per unit.</summary>
+    public static GroupShift Resolve(UiPlacement p, float ex, float ey, float px_per_unit) {
+        if (p.Hidden) { return Identity with { Hidden = true }; }
+        float spread = float.IsFinite(p.Spread) ? p.Spread : 0f;
+        float raw_x = spread * UiAnchors.Sign(p.Anchor) * ex + (float.IsFinite(p.OffsetX) ? p.OffsetX : 0f);
+        float raw_y = spread * UiAnchors.Sign(p.VerticalAnchor) * ey + (float.IsFinite(p.OffsetY) ? p.OffsetY : 0f);
+        float s = float.IsFinite(p.Scale) && p.Scale > 0f ? p.Scale : 1f;
+        return new GroupShift(Snap(raw_x, px_per_unit), Snap(raw_y, px_per_unit), s,
+                              UiAnchors.Sign(p.Anchor) * SpreadMath.UI_W / 2f,
+                              UiAnchors.Sign(p.VerticalAnchor) * SpreadMath.UI_H / 2f, false);
+    }
+
+    /// <summary>A shift in UI units rounded to whole screen pixels (0 stays exactly 0).</summary>
+    public static float Snap(float units, float px_per_unit) {
+        if (units == 0f || !(px_per_unit > 0f)) { return units == 0f ? 0f : units; }
+        double px = Math.Round(units * (double)px_per_unit, MidpointRounding.AwayFromZero);
+        return px == 0.0 ? 0f : (float)(px / px_per_unit);
+    }
+}
+
+/// <summary>The registered layout callbacks, run in priority order (then registration order). Thread-safe to add and
+///     remove from any thread; <see cref="Run"/> reads an immutable snapshot.</summary>
+internal sealed class LayoutPipeline {
+    private readonly record struct Entry(int Priority, long Seq, UiLayoutCallback Callback);
+
+    private readonly object _lock = new();
+    private Entry[] _entries = [];
+    private long _seq;
+
+    public int Count => Volatile.Read(ref _entries).Length;
+
+    public IDisposable Add(UiLayoutCallback callback, int priority) {
+        ArgumentNullException.ThrowIfNull(callback);
+        Entry e;
+        lock (_lock) {
+            e = new Entry(priority, ++_seq, callback);
+            Volatile.Write(ref _entries, _entries.Append(e).OrderBy(x => x.Priority).ThenBy(x => x.Seq).ToArray());
+        }
+        return new Registration(this, e.Seq);
+    }
+
+    private void remove(long seq) {
+        lock (_lock) { Volatile.Write(ref _entries, _entries.Where(x => x.Seq != seq).ToArray()); }
+    }
+
+    /// <summary>Runs every callback over <paramref name="start"/>. A callback that throws or returns null is skipped
+    ///     (its error goes to <paramref name="on_error"/>); the placement so far carries on.</summary>
+    public UiPlacement Run(UiLayoutContext ctx, UiPlacement start, Action<Exception>? on_error = null) {
+        UiPlacement p = start;
+        foreach (Entry e in Volatile.Read(ref _entries)) {
+            try { p = e.Callback(ctx, p) ?? p; }
+            catch (Exception ex) { on_error?.Invoke(ex); }
+        }
+        return p;
+    }
+
+    private sealed class Registration(LayoutPipeline owner, long seq) : IDisposable {
+        private int _done;
+        public void Dispose() { if (Interlocked.Exchange(ref _done, 1) == 0) { owner.remove(seq); } }
+    }
+}
+
+/// <summary>The field minimap anchored: everything moves by the group's x shift (UI units).</summary>
+internal static class MinimapAnchor {
+    /// <summary>rcbgGuideGetScreen's x offset change (panel, grid, markers, fog): 4/3 PS2 units per box unit.</summary>
+    public static float GuideDx(float dx_ui) => dx_ui == 0f ? 0f : dx_ui * 512f / 1920f * 4f / 3f;
+
+    /// <summary>The scissor's (and a box viewport's) x change in pixels for a target <paramref name="target"/>.</summary>
+    public static int ScissorPx(float dx_ui, SizeI target) =>
+        dx_ui == 0f ? 0 : (int)Math.Round(dx_ui * SpreadMath.PixelsPerUnit(target), MidpointRounding.AwayFromZero);
+
+    /// <summary>The minimap camera's projection entry [2][0] (step 4's clip translation, MinimapContent) with the panel
+    ///     moved by <paramref name="dx_ui"/>: the content goes to the panel's new centre o' = o + dx / 960 (box NDC), which
+    ///     is o' / k in the wide target's NDC, from its fixed place o.</summary>
+    public static float ProjM20(int type, bool blitz, double k, float dx_ui) {
+        if (dx_ui == 0f) { return MinimapContent.ProjM20(type, blitz, k); }   // step 4's value, bit for bit
+        if (k <= 1.0) { return 0f; }
+        double o = MinimapContent.PanelNdc(type, blitz);
+        double o2 = o + dx_ui / 960.0;
+        return (float)-(o2 / k - o);
+    }
+}

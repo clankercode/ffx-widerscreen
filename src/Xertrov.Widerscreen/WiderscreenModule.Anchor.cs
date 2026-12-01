@@ -1,0 +1,400 @@
+// xertrov.widerscreen step 5: UI groups anchored to the screen edges by ui.spread, and the layout layer.
+// Pure maths: Anchoring.Pure.cs, Api/Layout.Pure.cs. Every address: ff33 research/ffx/2026-12-02-widerscreen-step5.md
+// (FFX.exe build 25501027, verified in Ghidra).
+//
+// Groups (the Tk path has no tags, so the caller marks them):
+//   Each group's placing function is hooked: push the group id, chain, pop in a finally. Nested groups take the
+//   innermost id; draws outside every hooked function have no group and are never moved. Battle HUD
+//   (TODrawBtlWindow 0x0089b360's calls): TOBtlDrawStatusWin 0x00896450 (battle.party_hp), TOBtlDrawCtbWindow
+//   0x008a0590 (battle.turn_order), TOBtlDrawHelpWin 0x008936d0 (battle.help), TOBtlDrawInfoWin 0x00893a30 and
+//   TOBtlDrawInfoWinMes 0x00895140 (battle.info), TOBtlDrawSimpleHelpMes 0x0089d9b0 (battle.simple_help),
+//   TODrawLimitBG 0x008a1ce0 and the Tidus/Lulu/Auron limit windows (battle.limit), TOBtlDrawLibraWindow 0x00895390
+//   (battle.scan), the nine battle-window draw callbacks TOBtlSetCallback 0x008a0de0 installs at w+0x90 (the indirect
+//   call 0x0089b48c: TODrawWaitBtlWinMain/Left/Right/Sub/Prepare/Summon/Weapon/Change/InputGil; battle.command), and
+//   TOSeqDraw 0x008ae2f0 inside TODrawBtlWindow (the command menu's TOSeq layers: battle.command; while a limit
+//   window is up, the four state words the dispatcher tests at 0x0089b38d, battle.limit). Messages: TODrawWindow
+//   0x00906bf0 and TODrawMessage 0x008b5dc0 (msg.window), TODrawSelectCursor 0x008b5fb0 (msg.choice). Menus:
+//   TkMenuDrawAll 0x008aa290 (menu.main). Fills: step 4's dim and menu-background hooks (menu.backdrop).
+// Shift: graphicDrawUIElement 0x0063eee0 and graphicFontDraw 0x00640660 are hooked; while their group has a
+//   non-identity placement, MenuManager_GetMenuVertexInfo 0x0067ba50 (thiscall; the record the quad goes into) notes
+//   the record header (+0x94) and its vertex count (+4) at the call, and after the writer returns the 4 vertices it
+//   appended (positions at header +0xc, 12 bytes each, UI units centred on the box, y down) get the group's
+//   transform. Identity placements (t = 0, ui.anchor centre16x9, fix.ui off, dependency-only, any 16:9 picture):
+//   the writers only chain, nothing is written.
+// Deferred draws: TOBtlSetCurPos 0x008999f0 queues hand cursors (4 slots at 0x0133f7b4, count i16 0x0133d6f0);
+//   each queued slot is tagged with the group current at queue time, and TOMakePktShapeCursor 0x008feb00, while
+//   TOBtlDrawCursors 0x008930f0 runs it for slot n, draws under slot n's tag.
+// Minimap (field.minimap; anchor from scene +0x74: 1/2 left, 3/4 right): rcbgGuideGetScreen 0x0091da30's x offset
+//   (panel, grid, markers, fog) moves by dx x 512/1920 x 4/3 guide units; the scissor x (step 4's getter hook) and
+//   the 3D content's clip translation move by the same dx.
+
+using Xertrov.Widerscreen.Api;
+
+namespace Xertrov.Widerscreen;
+
+public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
+    // ---- addresses (offsets = VA - 0x400000) ----
+    private const nint OFF_FONT_DRAW        = 0x240660; // 0x00640660 graphicFontDraw, cdecl(rec, name, x, y, slot)
+    private const nint OFF_MENU_VERTEX_INFO = 0x27BA50; // 0x0067ba50 MenuManager_GetMenuVertexInfo, thiscall(mgr; name, kind) ret 8
+    private const nint OFF_BTL_WINDOW       = 0x49B360; // 0x0089b360 TODrawBtlWindow, cdecl()
+    private const nint OFF_SEQ_DRAW         = 0x4AE2F0; // 0x008ae2f0 TOSeqDraw, cdecl(i, a, b)
+    private const nint OFF_SET_CUR_POS      = 0x4999F0; // 0x008999f0 TOBtlSetCurPos, cdecl(kind, x, y) (i16 each)
+    private const nint OFF_DRAW_CURSORS     = 0x4930F0; // 0x008930f0 TOBtlDrawCursors, cdecl()
+    private const nint OFF_SHAPE_CURSOR     = 0x4FEB00; // 0x008feb00 TOMakePktShapeCursor, cdecl(kind, x, y)
+    private const nint OFF_GUIDE_SCREEN     = 0x51DA30; // 0x0091da30 rcbgGuideGetScreen, cdecl(guide, &scale, &offset)
+    private const nint OFF_CUR_POS_COUNT    = 0xF3D6F0; // 0x0133d6f0 i16 queued cursor count
+    // TODrawBtlWindow's limit-window test (0x0089b38d / 0x0089b4e2): Auron, Lulu, Tidus i16 state words, Wakka's byte
+    private const nint OFF_LIMIT_AURON = 0xF3D6F4, OFF_LIMIT_LULU = 0xF3D708, OFF_LIMIT_TIDUS = 0xF3D734, OFF_LIMIT_WAKKA = 0xF3C93F;
+
+    private const int MAX_CURSORS = 4;
+    private const int NO_GROUP = -1;
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int Int0Fn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int Int1Fn(int a);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int Int2Fn(int a, int b);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int Int3Fn(int a, int b, int c);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void FontDrawFn(nint rec, nint name, float x, float y, int slot);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate nint VertexInfoFn(nint mgr, nint name, int kind);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void GuideScreenFn(nint guide, float* scale, float* offset);
+
+    /// <summary>One hooked placing function: which group it marks and its hook. Kept alive here (the delegates are
+    ///     what Fahrenheit's chain keys on).</summary>
+    private sealed record GroupHook(nint Off, string Va, string Name, string Group, Delegate Hook);
+
+    // ---- state (game thread unless noted) ----
+    private readonly int[] _group_stack = new int[32];
+    private int _group_depth;
+    private int _btl_window_depth;
+    private readonly int[] _cursor_tag = [NO_GROUP, NO_GROUP, NO_GROUP, NO_GROUP];
+    private int _cursor_draw = -1;                          // >= 0 while TOBtlDrawCursors runs: the next slot
+    // the writer capture: the record header and its count when GetMenuVertexInfo returned inside a writer
+    private bool _cap_armed;
+    private int* _cap_hdr;
+    private int _cap_before;
+    private volatile GroupShift[] _shifts = new GroupShift[UiGroups.All.Count];
+    private volatile UiPlacement[] _placements = Enumerable.Repeat(UiPlacement.Identity, UiGroups.All.Count).ToArray();
+    private volatile bool _any_shift;
+    private bool _anchor_hooks;
+    private readonly List<GroupHook> _group_hooks = [];
+    private readonly LayoutPipeline _layout = new();
+    private string _shift_key = "";
+    private volatile float _spread_in_force;
+    private float _minimap_dx;                              // UI units, field.minimap's x shift now
+    private float _minimap_dx_applied;                      // what the minimap camera's projection carries
+    private long _layout_errors;
+
+    // ---- IWiderscreenLayout ----
+    public float UiSpread => _spread_in_force;
+
+    public IDisposable RegisterLayout(UiLayoutCallback callback, int priority = 0) => _layout.Add(callback, priority);
+
+    public UiPlacement GetPlacement(string group_id) {
+        int i = UiGroups.IndexOf(group_id);
+        UiPlacement[] p = _placements;
+        return i < 0 || i >= p.Length ? UiPlacement.Identity : p[i];
+    }
+
+    private static int gid(string id) => UiGroups.IndexOf(id);
+
+    private void init_anchor() {
+        for (int i = 0; i < _shifts.Length; i++) { _shifts[i] = GroupShift.Identity; }
+        bool ok = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).hook(this, h_ui_element)
+               && at<FontDrawFn>(OFF_FONT_DRAW).hook(this, h_font_draw)
+               && at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).hook(this, h_vertex_info)
+               && at<Int0Fn>(OFF_BTL_WINDOW).hook(this, h_btl_window)
+               && at<Int3Fn>(OFF_SEQ_DRAW).hook(this, h_seq_draw)
+               && at<Int3Fn>(OFF_SET_CUR_POS).hook(this, h_set_cur_pos)
+               && at<Int0Fn>(OFF_DRAW_CURSORS).hook(this, h_draw_cursors)
+               && at<Int3Fn>(OFF_SHAPE_CURSOR).hook(this, h_shape_cursor)
+               && at<GuideScreenFn>(OFF_GUIDE_SCREEN).hook(this, h_guide_screen);
+        // the placing functions: every one cdecl; the delegates return eax as the original left it
+        add0(0x496450, "0x00896450", "TOBtlDrawStatusWin", UiGroups.BattlePartyHp);
+        add2(0x4A0590, "0x008a0590", "TOBtlDrawCtbWindow", UiGroups.BattleTurnOrder);
+        add0(0x4936D0, "0x008936d0", "TOBtlDrawHelpWin", UiGroups.BattleHelp);
+        add3(0x493A30, "0x00893a30", "TOBtlDrawInfoWin", UiGroups.BattleInfo);
+        add0(0x495140, "0x00895140", "TOBtlDrawInfoWinMes", UiGroups.BattleInfo);
+        add1(0x49D9B0, "0x0089d9b0", "TOBtlDrawSimpleHelpMes", UiGroups.BattleSimpleHelp);
+        add0(0x4A1CE0, "0x008a1ce0", "TODrawLimitBG", UiGroups.BattleLimit);
+        add0(0x497240, "0x00897240", "TOBtlDrawTidusLimitWindow", UiGroups.BattleLimit);
+        add0(0x495660, "0x00895660", "TOBtlDrawLuluLimitWindow", UiGroups.BattleLimit);
+        add0(0x492740, "0x00892740", "TOBtlDrawAuronLimitWindow", UiGroups.BattleLimit);
+        add0(0x495390, "0x00895390", "TOBtlDrawLibraWindow", UiGroups.BattleScan);
+        add1(0x4A49B0, "0x008a49b0", "TODrawWaitBtlWinMain", UiGroups.BattleCommand);
+        add1(0x4A3680, "0x008a3680", "TODrawWaitBtlWinLeft", UiGroups.BattleCommand);
+        add1(0x4A6A60, "0x008a6a60", "TODrawWaitBtlWinRight", UiGroups.BattleCommand);
+        add1(0x4A7520, "0x008a7520", "TODrawWaitBtlWinSub", UiGroups.BattleCommand);
+        add1(0x4A6870, "0x008a6870", "TODrawWaitBtlWinPrepare", UiGroups.BattleCommand);
+        add1(0x4A75F0, "0x008a75f0", "TODrawWaitBtlWinSummon", UiGroups.BattleCommand);
+        add1(0x4A7DC0, "0x008a7dc0", "TODrawWaitBtlWinWeapon", UiGroups.BattleCommand);
+        add1(0x4A2DA0, "0x008a2da0", "TODrawWaitBtlWinChange", UiGroups.BattleCommand);
+        add1(0x4A32B0, "0x008a32b0", "TODrawWaitBtlWinInputGil", UiGroups.BattleCommand);
+        add1(0x506BF0, "0x00906bf0", "TODrawWindow", UiGroups.MsgWindow);
+        add1(0x4B5DC0, "0x008b5dc0", "TODrawMessage", UiGroups.MsgWindow);
+        add1(0x4B5FB0, "0x008b5fb0", "TODrawSelectCursor", UiGroups.MsgChoice);
+        add0(0x4AA290, "0x008aa290", "TkMenuDrawAll", UiGroups.MenuMain);
+        foreach (GroupHook g in _group_hooks) {
+            ok &= g.Hook switch {
+                Int0Fn f => at<Int0Fn>(g.Off).hook(this, f),
+                Int1Fn f => at<Int1Fn>(g.Off).hook(this, f),
+                Int2Fn f => at<Int2Fn>(g.Off).hook(this, f),
+                Int3Fn f => at<Int3Fn>(g.Off).hook(this, f),
+                _ => false,
+            };
+        }
+        _anchor_hooks = ok;
+        if (!ok) { _logger.Error("could not queue the anchoring hooks; UI groups stay in the centred 16:9 box"); }
+    }
+
+    private void add0(nint off, string va, string name, string group) {
+        int g = gid(group); Int0Fn? self = null;
+        self = () => { push(g); try { return at<Int0Fn>(off).chain_from(self!).fnptr!(); } finally { pop(); } };
+        _group_hooks.Add(new GroupHook(off, va, name, group, self));
+    }
+
+    private void add1(nint off, string va, string name, string group) {
+        int g = gid(group); Int1Fn? self = null;
+        self = a => { push(g); try { return at<Int1Fn>(off).chain_from(self!).fnptr!(a); } finally { pop(); } };
+        _group_hooks.Add(new GroupHook(off, va, name, group, self));
+    }
+
+    private void add2(nint off, string va, string name, string group) {
+        int g = gid(group); Int2Fn? self = null;
+        self = (a, b) => { push(g); try { return at<Int2Fn>(off).chain_from(self!).fnptr!(a, b); } finally { pop(); } };
+        _group_hooks.Add(new GroupHook(off, va, name, group, self));
+    }
+
+    private void add3(nint off, string va, string name, string group) {
+        int g = gid(group); Int3Fn? self = null;
+        self = (a, b, c) => { push(g); try { return at<Int3Fn>(off).chain_from(self!).fnptr!(a, b, c); } finally { pop(); } };
+        _group_hooks.Add(new GroupHook(off, va, name, group, self));
+    }
+
+    private void check_anchor_hooks() {
+        if (!_anchor_hooks) { return; }
+        var missing = new StringBuilder();
+        void need(bool installed, string what) { if (!installed) { missing.Append(' ').Append(what); } }
+        need(at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(h_ui_element).fnptr != null, "graphicDrawUIElement 0x0063eee0");
+        need(at<FontDrawFn>(OFF_FONT_DRAW).chain_from(h_font_draw).fnptr != null, "graphicFontDraw 0x00640660");
+        need(at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(h_vertex_info).fnptr != null, "MenuManager_GetMenuVertexInfo 0x0067ba50");
+        need(at<Int0Fn>(OFF_BTL_WINDOW).chain_from(h_btl_window).fnptr != null, "TODrawBtlWindow 0x0089b360");
+        need(at<Int3Fn>(OFF_SEQ_DRAW).chain_from(h_seq_draw).fnptr != null, "TOSeqDraw 0x008ae2f0");
+        need(at<Int3Fn>(OFF_SET_CUR_POS).chain_from(h_set_cur_pos).fnptr != null, "TOBtlSetCurPos 0x008999f0");
+        need(at<Int0Fn>(OFF_DRAW_CURSORS).chain_from(h_draw_cursors).fnptr != null, "TOBtlDrawCursors 0x008930f0");
+        need(at<Int3Fn>(OFF_SHAPE_CURSOR).chain_from(h_shape_cursor).fnptr != null, "TOMakePktShapeCursor 0x008feb00");
+        need(at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr != null, "rcbgGuideGetScreen 0x0091da30");
+        foreach (GroupHook g in _group_hooks) {
+            bool installed = g.Hook switch {
+                Int0Fn f => at<Int0Fn>(g.Off).chain_from(f).fnptr != null,
+                Int1Fn f => at<Int1Fn>(g.Off).chain_from(f).fnptr != null,
+                Int2Fn f => at<Int2Fn>(g.Off).chain_from(f).fnptr != null,
+                Int3Fn f => at<Int3Fn>(g.Off).chain_from(f).fnptr != null,
+                _ => false,
+            };
+            need(installed, $"{g.Name} {g.Va}");
+        }
+        if (missing.Length == 0) { return; }
+        _anchor_hooks = false;
+        _logger.Error($"anchoring hooks not installed:{missing}; UI groups stay in the centred 16:9 box (ui.spread has no effect)");
+    }
+
+    // ---- group stack ----
+
+    private void push(int g) {
+        if (_group_depth < _group_stack.Length) { _group_stack[_group_depth] = g; }
+        _group_depth++;
+    }
+
+    private void pop() { if (_group_depth > 0) { _group_depth--; } }
+
+    private int current_group() {
+        int d = Math.Min(_group_depth, _group_stack.Length);
+        return d == 0 ? NO_GROUP : _group_stack[d - 1];
+    }
+
+    // ---- game thread: per update ----
+
+    /// <summary>Computes every group's placement and shift for this update (called from update_ui). Outside the
+    ///     active UI fix every shift is the identity and the writers only chain.</summary>
+    private void update_anchor(byte* scene, WsConfig cfg, SizeI target, bool active) {
+        float spread = active ? SpreadMath.Effective(cfg) : 0f;
+        _spread_in_force = spread;
+        (float ex, _) = active ? SpreadMath.Extent(target) : (0f, 0f);
+        float ey = 0f;                                      // vertical anchoring: step 5b
+        float ppu = SpreadMath.PixelsPerUnit(target);
+        int mm_type = scene == null ? 0 : *(int*)(scene + SCENE_MINIMAP_TYPE);
+        bool callbacks = _layout.Count > 0;
+        string key = $"{active}|{spread}|{ex}|{ppu}|{mm_type}|{cfg.AnchorMode}|{_anchor_hooks}";
+        if (!callbacks && key == _shift_key) { update_minimap_offset(scene); return; }
+        _shift_key = callbacks ? "" : key;
+
+        var layout = new ScreenLayout {
+            Render = _state.Render, Box16x9 = _state.Box16x9, UiRegion = _state.UiRegion, AnchorMode = cfg.AnchorMode,
+        };
+        int n = UiGroups.All.Count;
+        var shifts = new GroupShift[n];
+        var placements = new UiPlacement[n];
+        bool any = false;
+        for (int i = 0; i < n; i++) {
+            string id = UiGroups.All[i];
+            (Anchor ax, VerticalAnchor ay) = id == UiGroups.FieldMinimap
+                ? (UiAnchors.Minimap(mm_type), VerticalAnchor.Centre)
+                : UiAnchors.Natural(id);
+            UiPlacement p = new() { Anchor = ax, VerticalAnchor = ay, Spread = spread };
+            if (callbacks && active) {
+                var ctx = new UiLayoutContext { GroupId = id, Layout = layout, ExtentX = ex, ExtentY = ey, Spread = spread };
+                p = _layout.Run(ctx, p, e => {
+                    if (_layout_errors++ < 20) { _logger.Error($"a layout callback threw for {id}: {e.Message}"); }
+                });
+            }
+            placements[i] = p;
+            GroupShift s = active && _anchor_hooks ? GroupShift.Resolve(p, ex, ey, ppu) : GroupShift.Identity;
+            shifts[i] = s;
+            any |= !s.IsIdentity && id != UiGroups.FieldMinimap;
+        }
+        _placements = placements;
+        _shifts = shifts;
+        _any_shift = any;
+        GroupShift mm = shifts[gid(UiGroups.FieldMinimap)];
+        _minimap_dx = mm.Hidden ? 0f : mm.Dx;
+        if (key != _logged_anchor_key) {
+            _logged_anchor_key = key;
+            _logger.Info($"ui anchoring: spread {spread:0.###} (setting {cfg.UiSpread:0.###}, anchor {cfg.AnchorMode}), extent {ex:0.#} UI units; " +
+                         $"command {shifts[gid(UiGroups.BattleCommand)].Dx:0.#}, party_hp {shifts[gid(UiGroups.BattlePartyHp)].Dx:0.#}, " +
+                         $"minimap (type {mm_type}) {_minimap_dx:0.#}" + (callbacks ? $"; {_layout.Count} layout callback(s)" : ""));
+        }
+        update_minimap_offset(scene);
+    }
+
+    private string _logged_anchor_key = "";
+
+    /// <summary>Keeps the minimap content's clip translation in step with the minimap's x shift: rewritten at once when
+    ///     the shift changed (setCameraAspectRatio rewrites it on every camera set too, via apply_minimap_offset).</summary>
+    private void update_minimap_offset(byte* scene) {
+        if (scene == null || _minimap_dx == _minimap_dx_applied) { return; }
+        apply_minimap_offset(scene);
+    }
+
+    // ---- the Tk writers ----
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_ui_element(float* quad, nint name, int ps2, int kind, int vkind) {
+        DrawUiElementFn orig = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(h_ui_element).fnptr!;
+        int g = _any_shift ? current_group() : NO_GROUP;
+        if (g == NO_GROUP || _shifts[g].IsIdentity) { orig(quad, name, ps2, kind, vkind); return; }
+        begin_capture(out bool armed, out int* hdr, out int before);
+        try { orig(quad, name, ps2, kind, vkind); }
+        finally { end_capture(g, armed, hdr, before); }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_font_draw(nint rec, nint name, float x, float y, int slot) {
+        FontDrawFn orig = at<FontDrawFn>(OFF_FONT_DRAW).chain_from(h_font_draw).fnptr!;
+        int g = _any_shift ? current_group() : NO_GROUP;
+        if (g == NO_GROUP || _shifts[g].IsIdentity) { orig(rec, name, x, y, slot); return; }
+        begin_capture(out bool armed, out int* hdr, out int before);
+        try { orig(rec, name, x, y, slot); }
+        finally { end_capture(g, armed, hdr, before); }
+    }
+
+    /// <summary>Arms the capture for one writer call, saving an outer writer's capture (a writer can nest through
+    ///     RemapButtonIcon).</summary>
+    private void begin_capture(out bool armed, out int* hdr, out int before) {
+        armed = _cap_armed; hdr = _cap_hdr; before = _cap_before;
+        _cap_armed = true; _cap_hdr = null; _cap_before = 0;
+    }
+
+    /// <summary>After the writer: if it took a record and appended exactly one quad, moves those 4 vertices.</summary>
+    private void end_capture(int g, bool outer_armed, int* outer_hdr, int outer_before) {
+        int* h = _cap_hdr;
+        int b = _cap_before;
+        _cap_armed = outer_armed; _cap_hdr = outer_hdr; _cap_before = outer_before;
+        if (h == null || h[1] != b + 4 || b < 0) { return; }
+        GroupShift s = _shifts[g];
+        float* v = (float*)h[3] + b * 3;                    // header +0xc: positions, float3 each
+        if (v == null) { return; }
+        if (s.Hidden) {
+            for (int k = 0; k < 4; k++) { v[k * 3] = 0f; v[k * 3 + 1] = 0f; }
+            return;
+        }
+        for (int k = 0; k < 4; k++) {
+            (float x, float y) = s.Apply(v[k * 3], v[k * 3 + 1]);
+            v[k * 3] = x; v[k * 3 + 1] = y;
+        }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private nint h_vertex_info(nint mgr, nint name, int kind) {
+        nint rec = at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(h_vertex_info).fnptr!(mgr, name, kind);
+        if (_cap_armed && (nuint)rec > 0x10000) {
+            int* hdr = *(int**)((byte*)rec + 0x94);
+            if (hdr != null) { _cap_hdr = hdr; _cap_before = hdr[1]; }
+        }
+        return rec;
+    }
+
+    // ---- battle: the dispatcher, TOSeq layers, deferred cursors ----
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_btl_window() {
+        _btl_window_depth++;
+        try { return at<Int0Fn>(OFF_BTL_WINDOW).chain_from(h_btl_window).fnptr!(); }
+        finally { _btl_window_depth--; }
+    }
+
+    private static bool limit_window_up() =>
+        *FhUtil.ptr_at<short>(OFF_LIMIT_AURON) != 0 || *FhUtil.ptr_at<short>(OFF_LIMIT_LULU) != 0
+        || *FhUtil.ptr_at<short>(OFF_LIMIT_TIDUS) != 0 || *FhUtil.ptr_at<byte>(OFF_LIMIT_WAKKA) != 0;
+
+    /// <summary>TOSeqDraw called by the battle dispatcher itself (no group pushed yet): the command menu's TOSeq layers
+    ///     (battle.command), or with a limit window up the Overdrive layers (battle.limit, centred). Elsewhere (the Wakka
+    ///     limit window's own call, menus) it keeps the caller's group.</summary>
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_seq_draw(int i, int a, int b) {
+        Int3Fn orig = at<Int3Fn>(OFF_SEQ_DRAW).chain_from(h_seq_draw).fnptr!;
+        if (_btl_window_depth == 0 || _group_depth != 0) { return orig(i, a, b); }
+        push(gid(limit_window_up() ? UiGroups.BattleLimit : UiGroups.BattleCommand));
+        try { return orig(i, a, b); }
+        finally { pop(); }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_set_cur_pos(int kind, int x, int y) {
+        short* count = FhUtil.ptr_at<short>(OFF_CUR_POS_COUNT);
+        int before = *count;
+        int r = at<Int3Fn>(OFF_SET_CUR_POS).chain_from(h_set_cur_pos).fnptr!(kind, x, y);
+        if (*count == before + 1 && before >= 0 && before < MAX_CURSORS) { _cursor_tag[before] = current_group(); }
+        return r;
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_draw_cursors() {
+        int was = _cursor_draw;
+        _cursor_draw = 0;
+        try { return at<Int0Fn>(OFF_DRAW_CURSORS).chain_from(h_draw_cursors).fnptr!(); }
+        finally {
+            _cursor_draw = was;
+            for (int i = 0; i < MAX_CURSORS; i++) { _cursor_tag[i] = NO_GROUP; }
+        }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_shape_cursor(int kind, int x, int y) {
+        Int3Fn orig = at<Int3Fn>(OFF_SHAPE_CURSOR).chain_from(h_shape_cursor).fnptr!;
+        if (_cursor_draw < 0) { return orig(kind, x, y); }
+        int slot = _cursor_draw++;
+        int g = slot < MAX_CURSORS ? _cursor_tag[slot] : NO_GROUP;
+        if (g == NO_GROUP) { return orig(kind, x, y); }
+        push(g);
+        try { return orig(kind, x, y); }
+        finally { pop(); }
+    }
+
+    // ---- field minimap ----
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_guide_screen(nint guide, float* scale, float* offset) {
+        at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr!(guide, scale, offset);
+        float dx = _minimap_dx;
+        if (dx != 0f && offset != null) { offset[0] += MinimapAnchor.GuideDx(dx); }
+    }
+}

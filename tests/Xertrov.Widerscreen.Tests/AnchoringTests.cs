@@ -1,0 +1,250 @@
+using Xunit;
+using Xertrov.Widerscreen;
+using Xertrov.Widerscreen.Api;
+
+namespace Xertrov.Widerscreen.Tests;
+
+public class SpreadMathTests {
+    private static WsConfig cfg(float spread = 1f, int anchor = 0) =>
+        WsConfig.From(0, 0, 0, 1, 21, 9, anchor, true, false, ui_spread: spread);
+
+    [Fact]
+    public void spread_defaults_to_one_and_clamps() {
+        Assert.Equal(1f, WsConfig.Default.UiSpread);
+        Assert.Equal(1f, cfg().UiSpread);
+        Assert.Equal(0f, cfg(-3f).UiSpread);
+        Assert.Equal(1f, cfg(7f).UiSpread);
+        Assert.Equal(1f, cfg(float.NaN).UiSpread);
+        Assert.Equal(0.5f, cfg(0.5f).UiSpread);
+    }
+
+    [Fact]
+    public void centre16x9_means_t_zero() {
+        Assert.Equal(1f, SpreadMath.Effective(cfg(1f, 0)));
+        Assert.Equal(0f, SpreadMath.Effective(cfg(1f, 1)));
+        Assert.Equal(0.25f, SpreadMath.Effective(cfg(0.25f, 0)));
+    }
+
+    [Theory]
+    [InlineData(2560, 1080, 320.0, 0.0)]      // 21:9 (64:27): (2560 - 1920) / 2
+    [InlineData(5120, 1440, 960.0, 0.0)]      // 32:9: (1080 * 32/9 - 1920) / 2 = 960
+    [InlineData(1920, 1080, 0.0, 0.0)]
+    [InlineData(1440, 1080, 0.0, 180.0)]      // 4:3: (1920 / (4/3) - 1080) / 2 = 180
+    [InlineData(1080, 1080, 0.0, 420.0)]      // 1:1: (1920 - 1080) / 2 = 420
+    public void extent_in_ui_units(int w, int h, double ex, double ey) {
+        (float x, float y) = SpreadMath.Extent(new SizeI(w, h));
+        Assert.Equal(ex, x, 3);
+        Assert.Equal(ey, y, 3);
+    }
+
+    [Fact]
+    public void extent_of_an_empty_target_is_zero() => Assert.Equal((0f, 0f), SpreadMath.Extent(SizeI.Zero));
+}
+
+public class UiAnchorsTests {
+    [Fact]
+    public void battle_layout_matches_the_browser_build() {
+        Assert.Equal(Anchor.Left, UiAnchors.Natural(UiGroups.BattleCommand).X);
+        Assert.Equal(Anchor.Left, UiAnchors.Natural(UiGroups.BattleCommandRight).X);
+        Assert.Equal(Anchor.Left, UiAnchors.Natural(UiGroups.BattleHelp).X);
+        Assert.Equal(Anchor.Right, UiAnchors.Natural(UiGroups.BattlePartyHp).X);
+        Assert.Equal(Anchor.Right, UiAnchors.Natural(UiGroups.BattleTurnOrder).X);
+        foreach (string id in new[] { UiGroups.BattleInfo, UiGroups.BattleSimpleHelp, UiGroups.BattleLimit,
+                                      UiGroups.BattleScan, UiGroups.MsgWindow, UiGroups.MsgChoice, UiGroups.MenuMain,
+                                      UiGroups.MenuBackdrop, UiGroups.Other }) {
+            Assert.Equal(Anchor.Centre, UiAnchors.Natural(id).X);
+        }
+    }
+
+    [Theory]
+    [InlineData(1, Anchor.Left)]
+    [InlineData(2, Anchor.Left)]
+    [InlineData(3, Anchor.Right)]
+    [InlineData(4, Anchor.Right)]
+    [InlineData(0, Anchor.Centre)]
+    [InlineData(7, Anchor.Centre)]
+    public void minimap_anchor_follows_its_type(int type, Anchor want) => Assert.Equal(want, UiAnchors.Minimap(type));
+
+    [Fact]
+    public void every_group_id_is_known_and_indexed() {
+        Assert.Equal(31, UiGroups.All.Count);
+        for (int i = 0; i < UiGroups.All.Count; i++) { Assert.Equal(i, UiGroups.IndexOf(UiGroups.All[i])); }
+        Assert.Equal(-1, UiGroups.IndexOf("nope"));
+        Assert.True(UiGroups.IsKnown(UiGroups.BattleInfo));
+        Assert.Equal(UiGroups.All.Count, UiGroups.All.Distinct().Count());
+    }
+}
+
+public class GroupShiftTests {
+    private const float PPU_1080 = 1f;        // 1080 px high: one UI unit per pixel
+    private const float PPU_1440 = 1440f / 1080f;
+
+    [Fact]
+    public void identity_at_t_zero_and_for_centre() {
+        Assert.True(GroupShift.Resolve(new UiPlacement { Anchor = Anchor.Left, Spread = 0f }, 320f, 0f, PPU_1080).IsIdentity);
+        Assert.True(GroupShift.Resolve(new UiPlacement { Anchor = Anchor.Centre, Spread = 1f }, 320f, 0f, PPU_1080).IsIdentity);
+        Assert.True(GroupShift.Resolve(UiPlacement.Identity, 960f, 0f, PPU_1440).IsIdentity);
+        // dx exactly 0.0f, not -0.0f (no write path depends on the sign, but identity must compare equal)
+        GroupShift s = GroupShift.Resolve(new UiPlacement { Anchor = Anchor.Left, Spread = 0f }, 320f, 0f, PPU_1080);
+        Assert.Equal(0f, s.Dx);
+        Assert.False(float.IsNegative(s.Dx));
+    }
+
+    [Fact]
+    public void full_spread_moves_to_the_edges() {
+        GroupShift l = GroupShift.Resolve(new UiPlacement { Anchor = Anchor.Left, Spread = 1f }, 320f, 0f, PPU_1080);
+        GroupShift r = GroupShift.Resolve(new UiPlacement { Anchor = Anchor.Right, Spread = 1f }, 320f, 0f, PPU_1080);
+        Assert.Equal(-320f, l.Dx);
+        Assert.Equal(320f, r.Dx);
+        Assert.Equal(0f, l.Dy);
+        Assert.Equal((-960f + -320f, 10f), l.Apply(-960f, 10f));   // the box's left edge lands on the window's
+    }
+
+    [Fact]
+    public void shifts_are_whole_screen_pixels() {
+        // 32:9 at 1440 high: e = 960 units = 1280 px; half of it 640 px exactly
+        GroupShift h = GroupShift.Resolve(new UiPlacement { Anchor = Anchor.Right, Spread = 0.5f }, 960f, 0f, PPU_1440);
+        Assert.Equal(640.0, h.Dx * PPU_1440, 3);
+        // an odd spread still lands on a whole pixel
+        GroupShift o = GroupShift.Resolve(new UiPlacement { Anchor = Anchor.Right, Spread = 0.333f }, 960f, 0f, PPU_1440);
+        double px = o.Dx * PPU_1440;
+        Assert.Equal(Math.Round(px), px, 3);
+    }
+
+    [Fact]
+    public void vertical_shift_adds_dy_downward() {
+        GroupShift b = GroupShift.Resolve(new UiPlacement { VerticalAnchor = VerticalAnchor.Bottom, Spread = 1f }, 0f, 180f, PPU_1080);
+        GroupShift t = GroupShift.Resolve(new UiPlacement { VerticalAnchor = VerticalAnchor.Top, Spread = 1f }, 0f, 180f, PPU_1080);
+        Assert.Equal(180f, b.Dy);                           // Tk y grows downward: bottom groups ADD
+        Assert.Equal(-180f, t.Dy);
+        Assert.Equal((0f, 540f + 180f), b.Apply(0f, 540f));
+    }
+
+    [Fact]
+    public void offsets_add_and_scale_is_uniform_about_the_anchored_edge() {
+        var p = new UiPlacement { Anchor = Anchor.Left, Spread = 1f, OffsetX = 10f, OffsetY = -5f, Scale = 0.5f };
+        GroupShift s = GroupShift.Resolve(p, 320f, 0f, PPU_1080);
+        Assert.Equal(-310f, s.Dx);
+        Assert.Equal(-5f, s.Dy);
+        (float x0, float y0) = s.Apply(-960f, 0f);          // the left edge stays on the edge (+ shift)
+        Assert.Equal(-960f - 310f, x0);
+        Assert.Equal(-5f, y0);
+        (float x1, float y1) = s.Apply(-860f, 100f);        // 100 units in becomes 50, both axes
+        Assert.Equal(-960f + 50f - 310f, x1);
+        Assert.Equal(50f - 5f, y1);
+    }
+
+    [Fact]
+    public void bad_values_fall_back() {
+        GroupShift s = GroupShift.Resolve(new UiPlacement { Anchor = Anchor.Left, Spread = float.NaN, Scale = -2f, OffsetX = float.PositiveInfinity },
+                                          320f, 0f, PPU_1080);
+        Assert.True(s.IsIdentity);
+        Assert.True(GroupShift.Resolve(new UiPlacement { Hidden = true }, 0f, 0f, 1f).Hidden);
+    }
+
+    [Fact]
+    public void the_spread_lerps_linearly() {
+        float at(float t) => GroupShift.Resolve(new UiPlacement { Anchor = Anchor.Right, Spread = t }, 320f, 0f, PPU_1080).Dx;
+        Assert.Equal(0f, at(0f));
+        Assert.Equal(160f, at(0.5f));
+        Assert.Equal(320f, at(1f));
+    }
+}
+
+public class LayoutPipelineTests {
+    private static readonly UiLayoutContext CTX = new() {
+        GroupId = UiGroups.BattlePartyHp,
+        Layout = new ScreenLayout { Render = new SizeI(2560, 1080), Box16x9 = new RectI(320, 0, 1920, 1080), UiRegion = new RectI(0, 0, 2560, 1080) },
+        ExtentX = 320f, Spread = 1f,
+    };
+
+    [Fact]
+    public void runs_in_priority_then_registration_order() {
+        var p = new LayoutPipeline();
+        var order = new List<string>();
+        p.Add((c, cur) => { order.Add("b0"); return cur with { OffsetX = cur.OffsetX + 1 }; }, 0);
+        p.Add((c, cur) => { order.Add("a-5"); return cur with { OffsetX = cur.OffsetX * 10 + 2 }; }, -5);
+        p.Add((c, cur) => { order.Add("c0"); return cur with { OffsetX = cur.OffsetX + 100 }; }, 0);
+        UiPlacement r = p.Run(CTX, new UiPlacement { OffsetX = 3 });
+        Assert.Equal(new[] { "a-5", "b0", "c0" }, order);
+        Assert.Equal(3 * 10 + 2 + 1 + 100, r.OffsetX);
+    }
+
+    [Fact]
+    public void dispose_unregisters_and_errors_are_skipped() {
+        var p = new LayoutPipeline();
+        IDisposable d = p.Add((c, cur) => cur with { Anchor = Anchor.Left }, 0);
+        var errors = new List<Exception>();
+        p.Add((c, cur) => throw new InvalidOperationException("boom"), 1);
+        p.Add((c, cur) => null!, 2);
+        UiPlacement r = p.Run(CTX, new UiPlacement { Anchor = Anchor.Right }, errors.Add);
+        Assert.Equal(Anchor.Left, r.Anchor);
+        Assert.Single(errors);
+        d.Dispose();
+        d.Dispose();                                         // twice is fine
+        Assert.Equal(2, p.Count);
+        Assert.Equal(Anchor.Right, p.Run(CTX, new UiPlacement { Anchor = Anchor.Right }).Anchor);
+    }
+
+    [Fact]
+    public void a_callback_can_pin_hide_and_rescale() {
+        var p = new LayoutPipeline();
+        p.Add((c, cur) => c.GroupId == UiGroups.BattlePartyHp ? cur with { Anchor = Anchor.Left, Scale = 0.8f } : cur, 0);
+        UiPlacement r = p.Run(CTX, new UiPlacement { Anchor = Anchor.Right, Spread = 1f });
+        GroupShift s = GroupShift.Resolve(r, CTX.ExtentX, 0f, 1f);
+        Assert.Equal(-320f, s.Dx);
+        Assert.Equal(0.8f, s.Scale);
+        p.Add((c, cur) => cur with { Hidden = true }, 1);
+        Assert.True(GroupShift.Resolve(p.Run(CTX, UiPlacement.Identity), 320f, 0f, 1f).Hidden);
+    }
+
+    [Fact]
+    public void placement_defaults_are_the_identity() {
+        var p = new UiPlacement();
+        Assert.Equal(Anchor.Centre, p.Anchor);
+        Assert.Equal(VerticalAnchor.Centre, p.VerticalAnchor);
+        Assert.Equal(0f, p.Spread);
+        Assert.Equal(1f, p.Scale);
+        Assert.False(p.Hidden);
+        Assert.Equal(UiPlacement.Identity, p);
+    }
+}
+
+public class MinimapAnchorTests {
+    [Fact]
+    public void guide_units_are_four_thirds_ps2_per_box_unit() {
+        Assert.Equal(0f, MinimapAnchor.GuideDx(0f));
+        Assert.Equal(-320f * 512f / 1920f * 4f / 3f, MinimapAnchor.GuideDx(-320f), 4);
+    }
+
+    [Fact]
+    public void scissor_moves_by_the_same_pixels() {
+        Assert.Equal(0, MinimapAnchor.ScissorPx(0f, new SizeI(2560, 1080)));
+        Assert.Equal(-320, MinimapAnchor.ScissorPx(-320f, new SizeI(2560, 1080)));
+        Assert.Equal(1280, MinimapAnchor.ScissorPx(960f, new SizeI(5120, 1440)));
+    }
+
+    [Theory]
+    [InlineData(1, 2560, 1080)]
+    [InlineData(3, 2560, 1080)]
+    [InlineData(1, 5120, 1440)]
+    [InlineData(4, 5120, 1440)]
+    public void zero_shift_is_step4s_value_bit_for_bit(int type, int w, int h) {
+        double k = (double)Wide3DMath.Ratio(new SizeI(w, h)) / Coordinates.GameSixteenByNine;
+        Assert.Equal(BitConverter.SingleToInt32Bits(MinimapContent.ProjM20(type, false, k)),
+                     BitConverter.SingleToInt32Bits(MinimapAnchor.ProjM20(type, false, k, 0f)));
+    }
+
+    [Fact]
+    public void content_follows_the_panel_to_the_edge() {
+        // left type at 21:9, full spread: the panel's centre goes to o + dx/960 (box NDC) = (o + dx/960)/k (wide NDC)
+        double k = 4.0 / 3.0;
+        double o = MinimapContent.PanelNdc(1, false);
+        float m = MinimapAnchor.ProjM20(1, false, k, -320f);
+        // the content sits at o (wide NDC) plus the clip translation -m
+        Assert.Equal((o - 320.0 / 960.0) / k, o - m, 5);
+        // at the full left spread the panel's left edge (39/512 of the box) lands 39/512 of the box from the window edge
+        double panel_left_box = 39.0 / 256.0 - 1.0 - 320.0 / 960.0;      // box NDC
+        Assert.Equal(-1.0 + 39.0 / 256.0 / k, panel_left_box / k, 5);
+    }
+}

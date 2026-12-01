@@ -1,0 +1,82 @@
+// The layout layer (design section 5, API 1.2): every UI group's placement is computed by widerscreen (its natural
+// anchor, moved toward the screen edge by the ui.spread setting) and then passed through the layout callbacks other
+// mods register, in priority order. A callback may move a group, rescale it uniformly, pin it to another edge, change
+// its spread or hide it. Plain data only, so consumers and tests compile without the game. Additive only: the records
+// here have no positional constructor or Deconstruct; new members are optional init-only properties.
+
+namespace Xertrov.Widerscreen.Api;
+
+/// <summary>Where a UI group sits vertically on a screen taller than 16:9 (used from step 5b; on a wide screen the
+///     vertical extent is 0, so it changes nothing yet).</summary>
+public enum VerticalAnchor {
+    Top = 0,
+    Centre = 1,
+    Bottom = 2,
+}
+
+/// <summary>A UI group's placement. The group is laid out by the game in the centred 16:9 box (1920 x 1080 UI units);
+///     the placement moves it by <c>Spread x anchor x extent + Offset</c> per axis (anchor -1 left/top, 0 centre, +1
+///     right/bottom; the extent is how far the screen reaches past the box on that side, see
+///     <see cref="UiLayoutContext.ExtentX"/>), after scaling it by <see cref="Scale"/> about the anchored edge of the
+///     box (the left edge's middle for <see cref="Anchor.Left"/>, the box centre for centre, ...).</summary>
+/// <remarks>Build it with an object initializer or <c>with</c>; members a consumer does not set keep their defaults
+///     (centre, spread 0, no offset, scale 1, shown): the identity.</remarks>
+public sealed record UiPlacement {
+    /// <summary>Horizontal anchor.</summary>
+    public Anchor Anchor { get; init; } = Anchor.Centre;
+    /// <summary>Vertical anchor (taller windows, step 5b).</summary>
+    public VerticalAnchor VerticalAnchor { get; init; } = VerticalAnchor.Centre;
+    /// <summary>How far toward the anchored edge the group moves, 0 (stays in the 16:9 box) to 1 (at the edge). The
+    ///     default placement carries the <c>ui.spread</c> setting (0 with <c>ui.anchor = centre16x9</c>).</summary>
+    public float Spread { get; init; }
+    /// <summary>An extra shift in UI units (1920 across the 16:9 box), x to the right.</summary>
+    public float OffsetX { get; init; }
+    /// <summary>An extra shift in UI units (1080 down the 16:9 box), y downward.</summary>
+    public float OffsetY { get; init; }
+    /// <summary>A uniform scale about the anchored edge of the box. 1 = the game's size. Never stretches: x and y
+    ///     take the same factor.</summary>
+    public float Scale { get; init; } = 1f;
+    /// <summary>Whether the group is hidden (its quads are collapsed, nothing is drawn).</summary>
+    public bool Hidden { get; init; }
+
+    /// <summary>The identity: the group exactly where the game draws it.</summary>
+    public static readonly UiPlacement Identity = new();
+}
+
+/// <summary>What a layout callback is told about the group it is placing.</summary>
+/// <remarks>Additive only: read it by property.</remarks>
+public sealed record UiLayoutContext {
+    /// <summary>The group id (<see cref="UiGroups"/>).</summary>
+    public required string GroupId { get; init; }
+    /// <summary>The screen layout in force (render size, 16:9 box, UI region, anchor mode).</summary>
+    public required ScreenLayout Layout { get; init; }
+    /// <summary>How far the UI region reaches past the 16:9 box on each side, in UI units: (1080 x aspect - 1920) / 2
+    ///     while the UI is widened (0 otherwise). 0 in a 16:9 picture, in dependency-only mode and with fix.ui off.</summary>
+    public float ExtentX { get; init; }
+    /// <summary>The same above and below the box: (1920 / aspect - 1080) / 2 in a taller window (step 5b; 0 until then).</summary>
+    public float ExtentY { get; init; }
+    /// <summary>The ui.spread setting in force (0 with ui.anchor = centre16x9).</summary>
+    public float Spread { get; init; }
+}
+
+/// <summary>A layout callback: gets the placement so far (widerscreen's default, then each earlier callback's result)
+///     and returns the placement to use. Return <paramref name="current"/> to leave the group alone. Runs on the game
+///     thread once per game update per group; keep it cheap and never throw (a callback that throws is skipped and
+///     logged).</summary>
+public delegate UiPlacement UiLayoutCallback(UiLayoutContext context, UiPlacement current);
+
+/// <summary>The layout layer of the live widerscreen module (API 1.2). The module implements this interface next to
+///     <see cref="IWiderscreen"/>; check <see cref="IWiderscreen.ApiMinor"/> &gt;= 2 before casting.</summary>
+public interface IWiderscreenLayout {
+    /// <summary>The ui.spread in force (0 with ui.anchor = centre16x9, or while the UI is not widened).</summary>
+    float UiSpread { get; }
+
+    /// <summary>Registers a layout callback. Lower <paramref name="priority"/> runs first; equal priorities run in
+    ///     registration order. Widerscreen's own placement is computed before every callback. Dispose the result to
+    ///     unregister. Takes effect at the next game update.</summary>
+    IDisposable RegisterLayout(UiLayoutCallback callback, int priority = 0);
+
+    /// <summary>The placement in force for <paramref name="group_id"/> after every callback (the identity for an
+    ///     unknown id or before the first game update).</summary>
+    UiPlacement GetPlacement(string group_id);
+}

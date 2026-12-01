@@ -29,6 +29,7 @@
 //       0x005bc3f0 then graphicResize 0x00642cd0 (PhyreScene_resize: target, post-process targets, effects), the
 //       order PApplication_frame uses for its own resize; then the camera is set again with the last frustum aspect.
 // - Unstretched UI (fix group "ui", step 4): WiderscreenModule.Ui.cs.
+// - UI anchoring, ui.spread and the layout layer (step 5, part of fix group "ui"): WiderscreenModule.Anchor.cs.
 // - State readout: every game update reads the window, back buffer and scene-target sizes and the policy inputs,
 //   publishes an immutable WiderscreenState when anything changed, logs one line, and raises the API events.
 // - Hook check (review M1): Fahrenheit alpha12 only queues hooks at init and installs them after every module's init
@@ -60,6 +61,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         public readonly FhSettingNumber<int> aspect_w      = new("render.aspect_w", 21, WsConfig.ASPECT_PART_MIN, WsConfig.ASPECT_PART_MAX, 1);
         public readonly FhSettingNumber<int> aspect_h      = new("render.aspect_h", 9, WsConfig.ASPECT_PART_MIN, WsConfig.ASPECT_PART_MAX, 1);
         public readonly FhSettingNumber<int> anchor        = new("ui.anchor", 0, 0, 1, 1);
+        public readonly FhSettingNumber<float> spread      = new("ui.spread", 1f, 0f, 1f, 0.05f);
         public readonly FhSettingToggle      fix_resolution = new("fix.resolution", true);
         public readonly FhSettingToggle      fix_wide3d     = new("fix.wide3d", true);
         public readonly FhSettingToggle      fix_ui         = new("fix.ui", true);
@@ -67,13 +69,13 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         public readonly FhSettingToggle      readout_imgui  = new("readout.imgui", false);
 
         protected override IEnumerable<FhSetting> get() =>
-            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, fix_resolution, fix_wide3d, fix_ui,
-             fix_fills, readout_imgui];
+            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread, fix_resolution, fix_wide3d,
+             fix_ui, fix_fills, readout_imgui];
 
         public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
                                                 aspect_w.get(), aspect_h.get(), anchor.get(),
                                                 fix_resolution.get(), readout_imgui.get(), fix_wide3d.get(),
-                                                fix_ui.get(), fix_fills.get());
+                                                fix_ui.get(), fix_fills.get(), spread.get());
     }
 
     // ---- game addresses (offsets = VA - 0x400000) ----
@@ -169,7 +171,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _cfg = _start_cfg = _settings?.read() ?? WsConfig.Default;
         _logger.Info($"xertrov.widerscreen {mod_context.Manifest.Version} (API {ApiVersion.Text}): mode {WsState.Name(_cfg.Mode)}, " +
                      $"render {(_cfg.RenderWidth == 0 && _cfg.RenderHeight == 0 ? "game" : $"{_cfg.RenderWidth}x{_cfg.RenderHeight}")}, " +
-                     $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, " +
+                     $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, spread {_cfg.UiSpread:0.###}, " +
                      $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
 
         // hook() only queues here (alpha12); a failed install shows up in check_hooks on the first update.
@@ -474,7 +476,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
     private void log_config_change(WsConfig old, WsConfig cfg) {
         _logger.Info($"settings changed: mode {WsState.Name(cfg.Mode)}, render {cfg.RenderWidth}x{cfg.RenderHeight}, " +
-                     $"aspect {WsState.Name(cfg.Aspect)} ({cfg.AspectW}:{cfg.AspectH}), anchor {cfg.AnchorMode}, " +
+                     $"aspect {WsState.Name(cfg.Aspect)} ({cfg.AspectW}:{cfg.AspectH}), anchor {cfg.AnchorMode}, spread {cfg.UiSpread:0.###}, " +
                      $"fix.resolution {cfg.FixResolution}, fix.wide3d {cfg.FixWide3D}, fix.ui {cfg.FixUi}, fix.fills {cfg.FixFills}, " +
                      $"readout.imgui {cfg.ReadoutImgui}");
         if (old.Mode != cfg.Mode || old.RenderWidth != cfg.RenderWidth || old.RenderHeight != cfg.RenderHeight

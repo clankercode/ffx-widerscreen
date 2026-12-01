@@ -105,6 +105,7 @@ public sealed unsafe partial class WiderscreenModule {
                    && at<VoidFn>(OFF_DRAW_MENU_BG).hook(this, h_menu_bg)
                    && at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).hook(this, h_menu_bgc2);
         if (!_fill_hooks) { _logger.Error("could not queue the fill hooks; full-screen fills stay inside the 16:9 box"); }
+        init_anchor();                                      // step 5 (WiderscreenModule.Anchor.cs)
     }
 
     private void check_ui_hooks() {
@@ -127,6 +128,7 @@ public sealed unsafe partial class WiderscreenModule {
             _fill_hooks = false;
             _logger.Error($"fill hooks not installed:{fills}; full-screen fills stay inside the 16:9 box");
         }
+        check_anchor_hooks();
     }
 
     // ---- game thread: per update ----
@@ -142,6 +144,7 @@ public sealed unsafe partial class WiderscreenModule {
         _ui_active = active;
         _fills_active = active && _fill_hooks && cfg.FixFills;
         if (scene != null) { set_ui_cameras(scene, UiMath.CameraAspect(active, target)); }
+        update_anchor(scene, cfg, target, active);          // step 5: group shifts (WiderscreenModule.Anchor.cs)
         apply_cull_patch(_cull_bias);
         update_esc_strips();
     }
@@ -159,15 +162,18 @@ public sealed unsafe partial class WiderscreenModule {
         _ui_cam_written = aspect;
     }
 
-    /// <summary>The minimap content's clip translation (UiWide.Pure.cs MinimapContent): projection entry [2][0] of
-    ///     the minimap camera, written right after its projection is rebuilt (widen_cameras, every camera set). The
+    /// <summary>The minimap content's clip translation (UiWide.Pure.cs MinimapContent; step 5 adds the anchored
+    ///     shift, Anchoring.Pure.cs MinimapAnchor): projection entry [2][0] of the minimap camera, written right after
+    ///     its projection is rebuilt (widen_cameras, every camera set) and when the shift changes (update_anchor). The
     ///     rebuild itself puts 0 back, so nothing needs undoing when the fix stops.</summary>
     private void apply_minimap_offset(byte* scene) {
+        float dx = _minimap_dx;
+        _minimap_dx_applied = dx;
         if (!_ui_active) { return; }
         byte* cam = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
         if (cam == null) { return; }
         *(float*)(cam + CAMERA_PROJ + 8 * 4) =
-            MinimapContent.ProjM20(*(int*)(scene + SCENE_MINIMAP_TYPE), *(byte*)(scene + SCENE_BLITZ) != 0, _ui_k);
+            MinimapAnchor.ProjM20(*(int*)(scene + SCENE_MINIMAP_TYPE), *(byte*)(scene + SCENE_BLITZ) != 0, _ui_k, dx);
     }
 
     /// <summary>Writes the two cull immediates for <paramref name="bias"/> (0 = the original values). Before every
@@ -222,7 +228,8 @@ public sealed unsafe partial class WiderscreenModule {
     private int h_mm_x(nint scene) {
         if (!_ui_active || scene == 0) { return at<SceneIntFn>(OFF_MM_X).chain_from(h_mm_x).fnptr!(scene); }
         (int w, int left) = MinimapScissor.Box(_ui_target);
-        return MinimapScissor.X(w, left, *(int*)(scene + SCENE_MINIMAP_TYPE), *(byte*)(scene + SCENE_BLITZ) != 0);
+        return MinimapScissor.X(w, left, *(int*)(scene + SCENE_MINIMAP_TYPE), *(byte*)(scene + SCENE_BLITZ) != 0)
+             + MinimapAnchor.ScissorPx(_minimap_dx, _ui_target);   // step 5: the anchored shift (0 at t = 0)
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
@@ -292,6 +299,11 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_black_bg() {
+        push(gid(UiGroups.MenuBackdrop));
+        try { black_bg(); } finally { pop(); }
+    }
+
+    private void black_bg() {
         at<VoidFn>(OFF_DRAW_BLACK_BG).chain_from(h_black_bg).fnptr!();
         float e = fill_extent();
         if (e <= 0) { return; }
@@ -305,6 +317,11 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_alpha_bg(byte alpha) {
+        push(gid(UiGroups.MenuBackdrop));
+        try { alpha_bg(alpha); } finally { pop(); }
+    }
+
+    private void alpha_bg(byte alpha) {
         at<AlphaBgFn>(OFF_DRAW_ALPHA_BG).chain_from(h_alpha_bg).fnptr!(alpha);
         float e = fill_extent();
         if (e <= 0) { return; }
@@ -337,14 +354,22 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_menu_bg() {
-        at<VoidFn>(OFF_DRAW_MENU_BG).chain_from(h_menu_bg).fnptr!();
-        draw_menu_sides(0x80808080u, 0x80808080u);
+        push(gid(UiGroups.MenuBackdrop));
+        try {
+            at<VoidFn>(OFF_DRAW_MENU_BG).chain_from(h_menu_bg).fnptr!();
+            draw_menu_sides(0x80808080u, 0x80808080u);
+        }
+        finally { pop(); }
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_menu_bgc2(uint c0, uint c1) {
-        at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).chain_from(h_menu_bgc2).fnptr!(c0, c1);
-        draw_menu_sides(c0 & 0xFF000000u, c1 & 0xFF000000u);
+        push(gid(UiGroups.MenuBackdrop));
+        try {
+            at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).chain_from(h_menu_bgc2).fnptr!(c0, c1);
+            draw_menu_sides(c0 & 0xFF000000u, c1 & 0xFF000000u);
+        }
+        finally { pop(); }
     }
 
     /// <summary>The blurred side fill for the menu art. <paramref name="c0"/>/<paramref name="c1"/> are the colours

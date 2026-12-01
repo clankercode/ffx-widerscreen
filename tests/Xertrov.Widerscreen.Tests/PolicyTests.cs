@@ -209,9 +209,11 @@ public class StateTests {
 
 public class ApiTests {
     [Fact]
-    public void twenty_nine_unique_group_ids() {
-        Assert.Equal(29, UiGroups.All.Count);
-        Assert.Equal(29, UiGroups.All.Distinct(StringComparer.Ordinal).Count());
+    public void thirty_one_unique_group_ids() {
+        // 29 in API 1.0; battle.info and battle.simple_help added in 1.2, at the end (indices are stable)
+        Assert.Equal(31, UiGroups.All.Count);
+        Assert.Equal(31, UiGroups.All.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(UiGroups.Other, UiGroups.All[28]);
         Assert.All(UiGroups.All, id => Assert.Matches("^[a-z0-9_]+(\\.[a-z0-9_]+)?$", id));
         Assert.True(UiGroups.IsKnown("battle.party_hp"));
         Assert.False(UiGroups.IsKnown("battle.PARTY_HP"));

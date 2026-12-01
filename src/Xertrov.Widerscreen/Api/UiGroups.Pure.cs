@@ -1,5 +1,5 @@
 // Stable UI group ids (census section 4, research/ffx/2026-12-02-widerscreen-census.md in ff33). The layout layer
-// that places these groups comes in a later step; the ids are public from v1.0 so consumers can key on them now.
+// (Layout.Pure.cs, API 1.2) places them; the ids are public from v1.0 so consumers can key on them.
 // An id is permanent once released. New groups may be added in later minor versions; none is ever renamed.
 
 namespace Xertrov.Widerscreen.Api;
@@ -15,7 +15,7 @@ public static class UiGroups {
     public const string BattlePartyHp = "battle.party_hp";
     /// <summary>CTB turn-order list, top right. Natural anchor: right.</summary>
     public const string BattleTurnOrder = "battle.turn_order";
-    /// <summary>Help/info bar, top centre. Natural anchor: centre.</summary>
+    /// <summary>The battle help band at the top. Natural anchor: left (with the command window; API 1.2, was centre).</summary>
     public const string BattleHelp = "battle.help";
     /// <summary>Scan/Sensor window. Natural anchor: centre.</summary>
     public const string BattleScan = "battle.scan";
@@ -74,6 +74,13 @@ public static class UiGroups {
     /// <summary>Everything on the Tk path that no other group claims (identity fallback).</summary>
     public const string Other = "ui.other";
 
+    // added in API 1.2 (step 5: the battle help band, the info window and the simple help line anchor differently)
+    /// <summary>The battle info window (the target's HP and element lamps under the help band). Natural anchor: centre.
+    ///     API 1.2.</summary>
+    public const string BattleInfo = "battle.info";
+    /// <summary>The battle's simple help line (a one-line plate centred at the top). Natural anchor: centre. API 1.2.</summary>
+    public const string BattleSimpleHelp = "battle.simple_help";
+
     /// <summary>Every group id, in census order.</summary>
     public static IReadOnlyList<string> All { get; } = [
         BattleCommand, BattleCommandRight, BattlePartyHp, BattleTurnOrder, BattleHelp, BattleScan, BattleLimit,
@@ -82,7 +89,14 @@ public static class UiGroups {
         MsgWindow, MsgChoice, MsgMovieText,
         MenuMain, MenuHelpBar, MenuShop, MenuCustomize, MenuNameEntry, MenuSphereGrid, MenuWorldMap, MenuBackdrop,
         Title, IggyMenu, FmvSkipPrompt, EventSprites, Other,
+        BattleInfo, BattleSimpleHelp,
     ];
+
+    /// <summary>The index of <paramref name="id"/> in <see cref="All"/>, or -1.</summary>
+    public static int IndexOf(string id) {
+        for (int i = 0; i < All.Count; i++) { if (string.Equals(All[i], id, StringComparison.Ordinal)) { return i; } }
+        return -1;
+    }
 
     /// <summary>Whether <paramref name="id"/> is one of <see cref="All"/>.</summary>
     public static bool IsKnown(string id) => All.Contains(id, StringComparer.Ordinal);
