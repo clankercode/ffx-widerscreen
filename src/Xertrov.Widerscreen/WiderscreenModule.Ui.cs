@@ -63,7 +63,6 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_IS_ESC_MENU     = 0x23DA80; // 0x0063da80 graphicIsEscMenuActive, cdecl() -> int
     private const nint OFF_CULL_COUNTER    = 0x39F7F8; // 0x0079f7f8: imm32 of cmp eax, 0x209 (3d 09 02 00 00 at 0x0079f7f7)
     private const nint OFF_CULL_POPUP      = 0x39F947; // 0x0079f947: imm32 of cmp ebx, 0x200 (81 fb 00 02 00 00 at 0x0079f945)
-    private const nint OFF_G_BTL_CHR_TOP   = 0xD334D4; // 0x011334d4 g_BtlChrTop (pointer to 0x1f actors of 0xF90; Fahrenheit Globals.Battle.player_characters)
     private const nint OFF_LIMIT_BAR_FLAG  = 0x395250; // 0x00795250 MsGetChrLimitBarFlag, cdecl(u8 actor) -> int flag
     private const nint OFF_CULL_LIMIT_BAR  = 0x39538B; // 0x0079538b: imm32 of cmp ebx, 0x200 (81 fb 00 02 00 00 at 0x00795389, then ja)
     private const nint OFF_DMG_REC_COUNT   = 0xF3F108; // 0x0133f108 i16 TOBtlSetDamageValue record count
@@ -295,7 +294,7 @@ public sealed unsafe partial class WiderscreenModule {
     private void h_number_draw() {
         VoidFn orig = at<VoidFn>(OFF_MS_NUMBER_DRAW).chain_from(h_number_draw).fnptr!;
         int bias = _ui_active && _cull_applied == _cull_bias ? _cull_bias : 0;
-        byte* top = bias == 0 ? null : *(byte**)FhUtil.ptr_at<nint>(OFF_G_BTL_CHR_TOP);
+        byte* top = bias == 0 ? null : chr_top();
         if (top == null) { orig(); return; }
         short* count = FhUtil.ptr_at<short>(OFF_DMG_REC_COUNT);
         int before = Math.Clamp((int)*count, 0, 63);
@@ -337,7 +336,7 @@ public sealed unsafe partial class WiderscreenModule {
         LimitBarFlagFn orig = at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).chain_from(h_limit_bar_flag).fnptr!;
         int bias = _ui_active && _bar_applied == _bar_bias ? _bar_bias : 0;
         if (bias == 0 || actor >= CHR_COUNT) { return orig(actor); }
-        byte* top = *(byte**)FhUtil.ptr_at<nint>(OFF_G_BTL_CHR_TOP);
+        byte* top = chr_top();
         if (top == null) { return orig(actor); }
         int* bar_x = (int*)(top + actor * CHR_SIZE + CHR_LIMIT_BAR_X);
         int saved = *bar_x;
@@ -349,6 +348,10 @@ public sealed unsafe partial class WiderscreenModule {
             *bar_x = LimitBarCull.Unbias(*bar_x, saved, bias);
         }
     }
+
+    /// <summary>The battle actor table (0x1f actors of 0xF90): Fahrenheit's Globals.Battle.player_characters, the
+    ///     pointer at 0x011334d4 that MsGetChr 0x00794020 reads (review L6).</summary>
+    private static byte* chr_top() => (byte*)Fahrenheit.FFX.Globals.Battle.player_characters;
 
     // ---- flat dims ----
 

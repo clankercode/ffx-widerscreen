@@ -306,8 +306,11 @@ public class GameSideAddressTests {
 
     [Fact]
     public void battle_actor_table_is_the_pointer_MsGetChr_reads() {
-        // MsGetChr 0x00794020: add eax, [0x011334d4] -> offset 0xD334D4 (a wrong 0x9334D4 left the P2 hook a no-op)
-        Assert.Contains("OFF_G_BTL_CHR_TOP   = 0xD334D4", Ui());
+        // MsGetChr 0x00794020: add eax, [0x011334d4]; Fahrenheit alpha12's Globals.Battle.player_characters reads the
+        // same pointer (get_at<nint>(0xD334D4)). A hand offset 0x9334D4 once left the P2 hook a no-op (review L6).
+        string s = Ui();
+        Assert.Contains("Fahrenheit.FFX.Globals.Battle.player_characters", s);
+        Assert.DoesNotContain("0x9334D4", s);
     }
 
     [Fact]
