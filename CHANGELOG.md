@@ -34,4 +34,5 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   size outside the display's modes, such as 5120x1440), the game itself could exit with 0xC0000409 as the title
   loaded. Its Video page selected entry -1 of the mode list and formatted the junk before the list into a 12-byte
   buffer. The page now selects the listed size nearest your resolution; GameSetting.ini and the render size are not
-  changed. This is a crash guard, not a look change, so it also runs in dependency-only mode.
+  changed. When no listed size is safe to show (a display that reports no modes), the Resolution row lists only your
+  current size for that session. This is a crash guard, not a look change, so it also runs in dependency-only mode.

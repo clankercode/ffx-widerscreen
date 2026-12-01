@@ -71,17 +71,44 @@ public class VideoPageTests {
     }
 
     [Fact]
-    public void an_empty_list_has_nothing_to_select() {
+    public void an_empty_list_has_nothing_safe_to_select() {
+        // the game allocates the list even for 0 modes and formats list[-1] anyway: -1 means "give the page a stand-in"
         Assert.Equal(-1, VideoPage.GuardIndex(-1, [], 5120, 1440));
-        Assert.False(VideoPage.IsValid(0, 0));
+        Assert.Equal(-1, VideoPage.SafeIndex(-1, [], 5120, 1440));
+        Assert.Equal(-1, VideoPage.SafeIndex(0, [], 5120, 1440));
+    }
+
+    [Fact]
+    public void a_list_with_an_unformattable_entry_is_not_safe() {
+        // an unfilled list from a failed re-enumeration (0xCDCDCDCD, deduplicated to one entry), and one bad entry
+        // among good ones: the page formats every entry into a 10-byte slot, so neither is safe whatever is selected
+        int cd = unchecked((int)0xCDCDCDCD);
+        Assert.Equal(-1, VideoPage.SafeIndex(0, [new(cd, cd)], 5120, 1440));
+        Assert.Equal(-1, VideoPage.SafeIndex(0, [new(1920, 1080), new(cd, cd)], 1920, 1080));
+        Assert.Equal(-1, VideoPage.SafeIndex(0, [new(1920, 1080), new(10000, 1080)], 1920, 1080));
+    }
+
+    [Fact]
+    public void a_safe_list_gets_the_guarded_index() {
+        Assert.Equal(I_1920x1200, VideoPage.SafeIndex(-1, Live, 5120, 1440));
+        Assert.Equal(I_1920x800, VideoPage.SafeIndex(I_1920x800, Live, 5120, 1440));
+        Assert.Equal(I_1920x1080, VideoPage.SafeIndex(Live.Length, Live, 1920, 1080));
+    }
+
+    [Fact]
+    public void the_stand_in_is_the_resolution_and_always_fits() {
+        Assert.Equal(new ModeSize(5120, 1440), VideoPage.StandIn(5120, 1440));
+        Assert.Equal(new ModeSize(9999, 0), VideoPage.StandIn(65535, -1));
+        Assert.True(VideoPage.Fits(VideoPage.StandIn(int.MaxValue, int.MinValue)));
     }
 
     [Fact]
     public void every_listed_mode_fits_the_games_buffer() {
-        foreach (ModeSize m in Live) { Assert.True(VideoPage.Text(m).Length <= VideoPage.TEXT_MAX, VideoPage.Text(m)); }
-        // the largest size the mod can render at still fits (the guard only ever selects listed modes, but a display
-        // that lists 8192x8192 must not overrun either)
-        Assert.True(VideoPage.Text(new(WsConfig.SIZE_MAX, WsConfig.SIZE_MAX)).Length <= VideoPage.TEXT_MAX);
+        foreach (ModeSize m in Live) { Assert.True(VideoPage.Fits(m), VideoPage.Text(m)); }
+        // the largest size the mod can render at still fits a 10-byte slot (9 characters)
+        Assert.True(VideoPage.Fits(new(WsConfig.SIZE_MAX, WsConfig.SIZE_MAX)));
+        Assert.False(VideoPage.Fits(new(10000, 1000)));
+        Assert.True(VideoPage.SLOT_TEXT_MAX < VideoPage.TEXT_MAX);
     }
 
     [Fact]

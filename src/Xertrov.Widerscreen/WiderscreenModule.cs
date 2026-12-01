@@ -45,8 +45,11 @@
 //   loads. Before the original runs, an out-of-range index is set to the listed mode nearest the Resolution
 //   (VideoPage.Pure.cs). Only the page's initial selection changes: g_Settings, GameSetting.ini and the render size
 //   are untouched, and FFEscMenu_applyVideoSettings 0x006ff290 changes the resolution only when the player picks a
-//   different entry. This is a crash guard, not a look change, so it runs in every mode including dependency-only;
-//   fix.videopage (default on) turns it off. ff33 research/ffx/2026-12-02-widerscreen-crash409.md.
+//   different entry. The page tests only +0xdc != 0, never the count, and the list is allocated even
+//   for 0 modes: with no mode safe to format (none, or an entry too long for the game's buffers), the page gets a
+//   one-entry stand-in list (the game's Resolution) for the call, and the game's list and count are put back after.
+//   This is a crash guard, not a look change, so it runs in every mode including dependency-only; fix.videopage
+//   (default on) turns it off. ff33 research/ffx/2026-12-02-widerscreen-crash409.md.
 //
 // In dependency-only mode (and for wide 3D, with fix.wide3d off) the hooks only chain: nothing is changed (except the
 // Video-page crash guard above, which runs in every mode). Every address: ff33
@@ -268,35 +271,78 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     }
 
     /// <summary>Video-page crash guard (header, VideoPage.Pure.cs): before the page is built, an out-of-range selected
-    ///     index becomes the listed mode nearest the game's Resolution. Runs in every mode; fix.videopage turns it off.</summary>
+    ///     index becomes the listed mode nearest the game's Resolution, or, with nothing safe to format, the page gets a
+    ///     one-entry stand-in list for this call. Runs in every mode; fix.videopage turns it off.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_video_page_init(nint menu) {
+        byte* m = (byte*)menu;
+        byte* stand_in = stackalloc byte[MODE_ENTRY];   // read by the original only; it copies the text it formats
+        nint game_list = 0;
+        int game_count = 0;
         try {
-            if (_cfg.FixVideoPage && menu != 0) { guard_video_page((byte*)menu); }
+            if (_cfg.FixVideoPage && menu != 0 && guard_video_page(m, stand_in)) {
+                game_list = *(nint*)(m + MENU_MODE_LIST);
+                game_count = *(int*)(m + MENU_MODE_COUNT);
+                *(nint*)(m + MENU_MODE_LIST) = (nint)stand_in;
+                *(int*)(m + MENU_MODE_COUNT) = 1;
+                *(int*)(m + MENU_MODE_SELECTED) = 0;
+            }
         }
         catch (Exception e) { _logger.Error($"video page guard: {e.Message}"); }
-        at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).chain_from(h_video_page_init).fnptr!(menu);
+        try {
+            at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).chain_from(h_video_page_init).fnptr!(menu);
+        }
+        finally {
+            // the stand-in was for this call only: the game gets its own list and count back (it frees the list on a
+            // rebuild). The index stays 0: Flash knows one entry, so the page always hands back 0, and
+            // FFEscMenu_applyVideoSettings 0x006ff290 reads the list only when that differs from +0xd8.
+            if (game_list != 0) {
+                *(nint*)(m + MENU_MODE_LIST) = game_list;
+                *(int*)(m + MENU_MODE_COUNT) = game_count;
+            }
+        }
     }
 
-    private void guard_video_page(byte* menu) {
+    /// <summary>Makes the page's Resolution row safe before the original runs: fixes an out-of-range index in place, or
+    ///     returns true after writing a one-entry stand-in (the game's Resolution) to <paramref name="stand_in"/> when
+    ///     no entry is safe to format; the caller swaps it in for the call.</summary>
+    private bool guard_video_page(byte* menu, byte* stand_in) {
         int count = *(int*)(menu + MENU_MODE_COUNT);
         int selected = *(int*)(menu + MENU_MODE_SELECTED);
         byte* list = *(byte**)(menu + MENU_MODE_LIST);
-        // the game formats list[selected] only when the list exists; an empty list is never formatted
-        if (list == null || count <= 0 || VideoPage.IsValid(selected, count)) { return; }
-        var modes = new ModeSize[count];
-        for (int i = 0; i < count; i++) {
+        // the original tests only +0xdc != 0 (JZ 0x006fcfcf), never the count, and FFEscMenu_buildResolutionList
+        // allocates the list even for 0 modes: an empty list with index -1 would still format list[-1]. A null list is
+        // skipped by the game itself.
+        if (list == null) { return false; }
+        var modes = new ModeSize[Math.Max(count, 0)];
+        for (int i = 0; i < modes.Length; i++) {
             byte* e = list + (nint)i * MODE_ENTRY;
             modes[i] = new ModeSize(*(int*)e, *(int*)(e + 4));
         }
         byte* settings = settings_ptr();
         (int w, int h) = settings != null ? VideoPage.SplitResolution(*(int*)(settings + SETTINGS_RES_H)) : (0, 0);
-        int pick = VideoPage.GuardIndex(selected, modes, w, h);
-        if (pick < 0) { return; }
+        int pick = VideoPage.SafeIndex(selected, modes, w, h);
+        if (pick < 0) {
+            // nothing safe to format: no modes, or an entry whose text overruns the game's buffers (the unfilled
+            // 0xCDCDCDCD list of a failed re-enumeration). Hiding the list (+0xdc = 0) would skip the row, but then the
+            // page hands back an index the game's empty list does not have, and applyVideoSettings would write
+            // list[index] (heap junk) into the Resolution. A one-entry list of the current Resolution shows the real
+            // size, and every apply compares 0 with 0 and writes nothing.
+            ModeSize s = VideoPage.StandIn(w, h);
+            new Span<byte>(stand_in, MODE_ENTRY).Clear();
+            *(int*)stand_in = s.Width;
+            *(int*)(stand_in + 4) = s.Height;
+            _logger.Warning($"video page: no display mode is safe to show ({count} modes, selected index {selected}); the " +
+                            $"Resolution row lists only {VideoPage.Text(s)} to avoid the game's 0xC0000409 crash. The " +
+                            "Resolution can't be changed on the page this session (GameSetting.ini still can)");
+            return true;
+        }
+        if (pick == selected) { return false; }
         *(int*)(menu + MENU_MODE_SELECTED) = pick;
         _logger.Info($"video page: the game's Resolution {w}x{h} is not one of the {count} display modes (selected index " +
                      $"{selected}); the page selects {modes[pick].Width}x{modes[pick].Height} instead (the game's own " +
                      "out-of-range read, a 0xC0000409 crash; GameSetting.ini and the render size are unchanged)");
+        return false;
     }
 
     /// <summary>Review M1: once, on the first game update (after Fahrenheit installed the hooks), logs an error for each
