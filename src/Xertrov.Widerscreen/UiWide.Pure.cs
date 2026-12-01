@@ -192,40 +192,16 @@ internal static class Fills {
     public static (Ps2Rect Left, Ps2Rect Right) Sides(float e, float y0, float y1) =>
         (new Ps2Rect(-e, y0, 0f, y1), new Ps2Rect(UiMath.PS2_W, y0, UiMath.PS2_W + e, y1));
 
-    // ---- blurred side fill for textured menu backgrounds ----
+    // ---- the menu background beside the page (MenuBg.Pure.cs): the art sheet, taps, darkening ----
 
     /// <summary>The menu art's sheet coordinates (TODrawMenuBG: u 0..1920 of 2048, v 0..1024 of 1024).</summary>
     public const float ART_U = 1920f, ART_V = 1024f;
-    /// <summary>The outer band of the art that carries no UI (90 px of 1280 in the 720p captures = 135 texels).</summary>
-    public const float BAND_U = 135f;
-    /// <summary>Blur taps (texel offsets, u and v): a 3 x 3 grid, step <see cref="BLUR_STEP"/> texels, a box blur of
-    ///     about 3 steps square before the band is stretched over the strip (which smears it further in x).</summary>
-    public const float BLUR_STEP = 18f;
     /// <summary>The darkening of the side fill as a black quad's alpha (Tk byte): measured live (Triangle menu,
     ///     2560x1080) as strips x 0.70 of the undarkened fill, the "Blurred" mockup's 0.7. Since review L2 it is folded
     ///     into the taps' colour (<see cref="TAP_RGB"/>) so it never darkens what lies under a fading fill.</summary>
     public const int DARKEN_ALPHA = 0x26;
     /// <summary>The taps' rgb byte: 0x80 (the art at its own brightness) x (1 - DARKEN_ALPHA / 0x80) = 0x5A.</summary>
     public const int TAP_RGB = 0x80 - DARKEN_ALPHA;
-
-    /// <summary>One draw of the blurred side fill: the strip rect, the art rect sampled (texels), and the tap's
-    ///     alpha byte at full art (0x80 / i for tap i of n: a running mean; see TapAlpha for a fading art).</summary>
-    internal readonly record struct Tap(Ps2Rect Dst, float U0, float V0, float U1, float V1, int Colour);
-
-    /// <summary>The taps for one side: the band (texels <paramref name="u0"/>..<paramref name="u1"/>, inset by one
-    ///     step so no tap reads outside the art) stretched over <paramref name="dst"/>, at 9 offsets.</summary>
-    public static Tap[] BlurTaps(Ps2Rect dst, float u0, float u1) {
-        var taps = new Tap[9];
-        int i = 0;
-        for (int dy = -1; dy <= 1; dy++) {
-            for (int dx = -1; dx <= 1; dx++) {
-                float du = dx * BLUR_STEP, dv = dy * BLUR_STEP;
-                int colour = TapAlpha(i, 9, 1.0);
-                taps[i++] = new Tap(dst, u0 + du, BLUR_STEP + dv, u1 + du, ART_V - BLUR_STEP + dv, colour);
-            }
-        }
-        return taps;
-    }
 
     /// <summary>Review L2: the alpha byte of tap <paramref name="i"/> (0-based) of <paramref name="n"/> when the art
     ///     draws at <paramref name="fade"/> (0..1). Weight w = f / (n - (n - j) f) for j = i + 1, so the strip ends as
@@ -249,10 +225,6 @@ internal static class Fills {
 
     /// <summary>A Tk colour word (r, g, b, a bytes from the low end) with every channel = <paramref name="c"/>.</summary>
     public static uint Grey(int c) { uint b = (uint)Math.Clamp(c, 0, 255); return b | b << 8 | b << 16 | b << 24; }
-
-    /// <summary>The art band for the left side (the art's outer left band) and the right side.</summary>
-    public static (float U0, float U1) LeftBand => (BLUR_STEP, BLUR_STEP + BAND_U);
-    public static (float U0, float U1) RightBand => (ART_U - BLUR_STEP - BAND_U, ART_U - BLUR_STEP);
 
     // ---- Esc (Iggy) backdrop ----
 

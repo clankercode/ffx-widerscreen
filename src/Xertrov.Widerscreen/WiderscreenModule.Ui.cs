@@ -68,7 +68,6 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_DRAW_MENU_BG    = 0x4F5C10; // 0x008f5c10 TODrawMenuBG, cdecl()
     private const nint OFF_DRAW_MENU_BGC2  = 0x4F5C60; // 0x008f5c60 TODrawMenuBGC2, cdecl(c0, c1)
     private const nint OFF_DRAW_UI_ELEMENT = 0x23EEE0; // 0x0063eee0 graphicDrawUIElement, cdecl(quad, name, ps2, kind, vkind)
-    private const nint OFF_SHAPE_XYWHUVC2  = 0x503EE0; // 0x00903ee0 TOMkpShapeXYWHUVC2, cdecl(shape, x, y, w, h, u0, v0, u1, v1, c0, c1)
     private const nint OFF_GET_ABMAP       = 0x241060; // 0x00641060 graphicGetAbmap, cdecl() -> 1 while the grid is up
     private const nint OFF_IS_ESC_MENU     = 0x23DA80; // 0x0063da80 graphicIsEscMenuActive, cdecl() -> int
     private const nint OFF_CULL_COUNTER    = 0x39F7F8; // 0x0079f7f8: imm32 of cmp eax, 0x209 (3d 09 02 00 00 at 0x0079f7f7)
@@ -93,7 +92,6 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_DREAM_TEX_DIRT  = 0x859EBC; // 0x00c59ebc g_DreamMapTextureNames[3] (dirt01..03)
     private const nint OFF_DREAM_TEX_NOISE = 0x859EC8; // 0x00c59ec8 Noise.dds name
     private const nint OFF_DREAM_TEX_VIGN  = 0x859ECC; // 0x00c59ecc Vignette.dds name
-    private const nint OFF_TK_SCISSOR_ON   = 0x14716D0; // 0x018716d0 g_TkMenuScissorOn (i32; 1 = BeginScissor_XYUV clips to the box at 0x018716f8)
 
     private const int SCENE_UI_CAMERA = 0xA84, SCENE_VFX2D_CAMERA = 0x4FC;  // embedded PCameraOrthographic
     private const int SCENE_BLITZ = 0x0, SCENE_MINIMAP_TYPE = 0x74;
@@ -106,8 +104,6 @@ public sealed unsafe partial class WiderscreenModule {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void AlphaBgFn(byte alpha);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void MenuBgC2Fn(uint c0, uint c1);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void DrawUiElementFn(float* quad, nint name, int ps2, int kind, int vkind);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate void ShapeC2Fn(int shape, float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint c0, uint c1);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int IntFn();
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int LimitBarFlagFn(byte actor);
 
@@ -487,33 +483,61 @@ public sealed unsafe partial class WiderscreenModule {
         finally { pop(); }
     }
 
-    /// <summary>The blurred side fill for the menu art. <paramref name="c0"/>/<paramref name="c1"/> are the colours
-    ///     the game drew the art with; while the art fades (C2 alphas below 0x80) the taps' weights make the strips
-    ///     fade with it (review L2).</summary>
+    private const nint OFF_SHAPE_TEX_NAME = 0x4AC8C0;       // 0x008ac8c0 TOGetShapTextureName, cdecl(sheet) -> texture name
+    private const int MENU_ART_SHEET = 0x3E82;              // TODrawMenuBG's shape -2: sheet 0x3e82, 2048 x 1024 texels
+    private const float MENU_SHEET_W = 2048f, MENU_SHEET_H = 1024f;
+    private volatile MenuBgLook _menubg = MenuBgLook.Default;
+
+    /// <summary>The menu background's look (dev settings, read each update so it applies live).</summary>
+    internal sealed record MenuBgLook(float Blur, MenuBgTransform Transform) {
+        public static readonly MenuBgLook Default = new(MenuBg.DEFAULT_BLUR, MenuBgTransform.Identity);
+    }
+
+    /// <summary>The menu background beside the centred page (Max 2026-12-02): the art again, scaled uniformly by k so it
+    ///     fills the width, centred and cropped, with the dev transform on top, blurred (a 3 x 3 tap box of
+    ///     fills.menubg.blur texels) and darkened, clipped to the side strips so the page is never drawn over.
+    ///     <paramref name="c0"/>/<paramref name="c1"/> are the colours the game drew the art with; while it fades (alphas
+    ///     below 0x80) the taps' weights fade the sides with it (step 4 review L2).</summary>
     private void draw_menu_sides(uint c0, uint c1) {
         float e = fill_extent();
         if (e <= 0) { return; }
         double fade = Fills.Fade(c0, c1);
         if (fade <= 0) { return; }
-        // the Tk menu scissor (box 0,0..512,416 while a menu page draws) would clip the strips to nothing: off for
-        // these draws only, back in finally
-        int* scissor = FhUtil.ptr_at<int>(OFF_TK_SCISSOR_ON);
-        int scissor_was = *scissor;
         try {
-            *scissor = 0;
-            ShapeC2Fn shape = at<ShapeC2Fn>(OFF_SHAPE_XYWHUVC2).fnptr!;
-            (Ps2Rect l, Ps2Rect r) = Fills.Sides(e, 0f, UiMath.PS2_H);
-            foreach ((Ps2Rect dst, (float U0, float U1) band) in new[] { (l, Fills.LeftBand), (r, Fills.RightBand) }) {
-                Fills.Tap[] taps = Fills.BlurTaps(dst, band.U0, band.U1);
-                for (int i = 0; i < taps.Length; i++) {
-                    Fills.Tap t = taps[i];
-                    uint c = Fills.TapColour(Fills.TapAlpha(i, taps.Length, fade));
-                    shape(-2, t.Dst.X0, t.Dst.Y0, t.Dst.X1 - t.Dst.X0, t.Dst.Y1 - t.Dst.Y0, t.U0, t.V0, t.U1, t.V1, c, c);
+            MenuBgLook look = _menubg;
+            (float Du, float Dv)[] taps = MenuBg.TapOffsets(look.Blur);
+            float inset = Math.Min(look.Blur, MenuBg.MAX_BLUR);
+            List<BgVertex[]> pieces = MenuBg.Pieces(MenuBg.FillScale(_ui_k, 1.0), look.Transform, e * 3.75f,
+                                                    Fills.ART_U, Fills.ART_V, Math.Max(inset, 0f));
+            if (pieces.Count == 0) { return; }
+            nint tex = at<Int1Fn>(OFF_SHAPE_TEX_NAME).fnptr!(MENU_ART_SHEET);
+            float* q = stackalloc float[0x98 / 4];
+            for (int i = 0; i < taps.Length; i++) {
+                uint c = Fills.TapColour(Fills.TapAlpha(i, taps.Length, fade));
+                foreach (BgVertex[] poly in pieces) {
+                    foreach ((BgVertex a, BgVertex b, BgVertex cc, BgVertex d) in MenuBg.FanQuads(poly)) {
+                        new Span<byte>(q, 0x98).Clear();
+                        put_corner(q, 0x00, a, taps[i], c);
+                        put_corner(q, 0x20, b, taps[i], c);
+                        put_corner(q, 0x40, cc, taps[i], c);
+                        put_corner(q, 0x60, d, taps[i], c);
+                        ((int*)q)[0x20] = 1000;
+                        at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).fnptr!(q, tex, 1, 4, 0);
+                    }
                 }
             }
         }
         catch (Exception ex) { _logger.Error($"menu_bg sides: {ex.Message}"); fills_failed(); }
-        finally { *scissor = scissor_was; }
+    }
+
+    /// <summary>One corner of a kind-4 record at byte offset <paramref name="at"/>: x, y (PS2 units), u, v (sheet
+    ///     fractions; the writer flips v) and the colour's r, g, b, a bytes as ints.</summary>
+    private static void put_corner(float* q, int at, BgVertex v, (float Du, float Dv) tap, uint c) {
+        float* p = (float*)((byte*)q + at);
+        p[0] = v.X; p[1] = v.Y;
+        p[2] = (v.U + tap.Du) / MENU_SHEET_W; p[3] = (v.V + tap.Dv) / MENU_SHEET_H;
+        int* col = (int*)(p + 4);
+        col[0] = (int)(c & 0xFF); col[1] = (int)(c >> 8 & 0xFF); col[2] = (int)(c >> 16 & 0xFF); col[3] = (int)(c >> 24);
     }
 
     // ---- flashback / dream filter (review L4) ----

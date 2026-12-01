@@ -91,10 +91,22 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         public readonly FhSettingToggle      fix_videopage  = new("fix.videopage", true);
         public readonly FhSettingToggle      readout_imgui  = new("readout.imgui", false);
         public readonly FhSettingNumber<int> dev_hook_timing = new("dev.hook_timing", 0, 0, 2, 1);
+        // the menu background's look (dev, applies live): blur step in texels, and a transform over the fill scaling
+        public readonly FhSettingNumber<float> menubg_blur    = new("fills.menubg.blur", MenuBg.DEFAULT_BLUR, 0f, MenuBg.MAX_BLUR, 1f);
+        public readonly FhSettingNumber<float> menubg_scale_x = new("fills.menubg.scale_x", 1f, 0.25f, 4f, 0.05f);
+        public readonly FhSettingNumber<float> menubg_scale_y = new("fills.menubg.scale_y", 1f, 0.25f, 4f, 0.05f);
+        public readonly FhSettingNumber<float> menubg_rotate  = new("fills.menubg.rotate", 0f, -180f, 180f, 1f);
+        public readonly FhSettingNumber<float> menubg_offset_x = new("fills.menubg.offset_x", 0f, -1920f, 1920f, 10f);
+        public readonly FhSettingNumber<float> menubg_offset_y = new("fills.menubg.offset_y", 0f, -1080f, 1080f, 10f);
+
+        public MenuBgLook menubg() => new(float.IsFinite(menubg_blur.get()) ? Math.Clamp(menubg_blur.get(), 0f, MenuBg.MAX_BLUR) : MenuBg.DEFAULT_BLUR,
+            new MenuBgTransform(menubg_scale_x.get(), menubg_scale_y.get(), menubg_rotate.get(), menubg_offset_x.get(),
+                                menubg_offset_y.get()).Sane());
 
         protected override IEnumerable<FhSetting> get() =>
             [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread_auto, spread_21x9, spread_32x9, spread, dev_hook_timing, fix_resolution,
-             fix_wide3d, fix_ui, fix_fills, fix_videopage, readout_imgui];
+             fix_wide3d, fix_ui, fix_fills, fix_videopage, readout_imgui, menubg_blur, menubg_scale_x, menubg_scale_y,
+             menubg_rotate, menubg_offset_x, menubg_offset_y];
 
         public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
                                                 aspect_w.get(), aspect_h.get(), anchor.get(),
@@ -566,6 +578,11 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             }
             update_ui(scene, cfg, target);                  // step 4: UI cameras, cull, fills (WiderscreenModule.Ui.cs)
             update_hook_timing(_settings?.dev_hook_timing.get() ?? 0);   // dev: the per-quad hooks' cost (review M1)
+            MenuBgLook look = _settings?.menubg() ?? MenuBgLook.Default;
+            if (look != _menubg) {
+                _menubg = look;
+                _logger.Info($"menu background: blur {look.Blur:0.#} texels, transform {look.Transform}");
+            }
             WiderscreenState old = _state;
             WiderscreenState next = WsState.Build(old.Sequence, cfg, window, render, target, inp, _debounce.Applied, source);
             if (WsState.SameContent(old, next)) { return; }
