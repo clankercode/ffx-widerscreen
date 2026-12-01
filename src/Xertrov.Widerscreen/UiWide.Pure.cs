@@ -1,0 +1,185 @@
+// Pure maths behind the unstretched UI (step 4, fix group "ui"): the UI cameras' aspect, the minimap scissor in the
+// centred 16:9 box, the 3D-anchored UI (projected points and the damage-number cull), and the full-screen fills
+// (flat dims widened with matched side quads, textured menu backgrounds with a blurred side fill, the Esc backdrop
+// strips). No Fahrenheit or game types.
+//
+// Facts (ff33 research/ffx/2026-12-02-widerscreen-step4.md, FFX.exe build 25501027, verified in Ghidra unless noted):
+// - UI cameras: PCameraOrthographic objects embedded in the scene at +0xa84 (Tk UI) and +0x4fc (2D VFX); aspect +0x150,
+//   half-height +0x154 (540), projection rebuilt by vtable slot 1. PhyreScene_initScene 0x0065f450 sets both to f32
+//   16/9 (0x00b41cf0) once (0x0065f7ab, 0x0065f946). With aspect = the target's, the 1920x1080 UI box keeps its size
+//   and lands centred (ortho width = 2 x 540 x aspect).
+// - Minimap scissor getters, thiscall(scene), reading the live scene target's width W (+0x1c) and height (+0x20):
+//   Size 0x0065e320 = trunc(f32(W*104) * 0.0625 * 9 / 416) (blitzball, scene byte 0 set: trunc(W * 120.25 * 0.0625 *
+//   9 / 416)); X 0x0065e3f0 = trunc(f32(W) * base / 512), base 39 (types 1, 2), 377 (3, 4; 368.75 in blitzball), else 0;
+//   Y 0x0065e560 = trunc(f32(W) * (96, blitzball 111) / 512); Top 0x0065e4a0 uses the height and calls Size directly.
+// - PhyreScene_Project3DPointOntoScreen 0x006526a0, modes 0/1: out.x = trunc(960 * ndc_x), out.y = trunc(-540 *
+//   ndc_y) (1920x1080 units about the centre; disassembly 0x0065286d..0x006528bc).
+// - MsNumberDrawProcess 0x0079f660: counters drawn when (x + 9) <= 0x209 unsigned (cmp imm32 at 0x0079f7f8), popups
+//   when x + w >= 0 and x <= 0x200 (cmp imm32 at 0x0079f947); x from actor +0xF3C, +0xF44 or the clamped +0xF4C
+//   (MsCalcCursorPos 0x0079f380 clamps +0xF44 to 0x1b..0x1e5 into +0xF4C).
+// - Flat dims: DrawBlackBackGround 0x008db870 one quad (0,0)-(512,416) black alpha 0x80; TODrawAlphaBG 0x008f3a50 four
+//   bands x 0..512: y 40..120 (alpha a -> 0), 296..376 (0 -> a), 0..40 and 376..416 (a), kind 2.
+// - Menu backgrounds: TODrawMenuBG 0x008f5c10 = TOMkpShapeXYWHUV(-2, 0, 0, 512, 416, 0, 0, 1920, 1024) (sheet 0x3e82,
+//   u /2048, v /1024); TODrawMenuBGC2 0x008f5c60 the same through TOMkpShapeXYWHUVC2 with colours c0, c1 & 0xff000000.
+
+using Xertrov.Widerscreen.Api;
+
+namespace Xertrov.Widerscreen;
+
+internal static class UiMath {
+    /// <summary>The PS2 screen the Tk path draws in.</summary>
+    public const float PS2_W = 512f, PS2_H = 416f;
+
+    /// <summary>Whether the UI fix applies: mode full, fix.ui on, the applied policy wide and the scene target wider
+    ///     than 16:9. Otherwise every UI change is undone (stock).</summary>
+    public static bool Active(WsConfig cfg, bool wide, SizeI target) =>
+        cfg.Mode == WiderscreenMode.Full && cfg.FixUi && wide && Coordinates.WiderThan16x9(target);
+
+    /// <summary>The UI cameras' aspect: the target's (f32 W / H) while active, else the game's own f32 16/9.</summary>
+    public static float CameraAspect(bool active, SizeI target) =>
+        active ? Wide3DMath.Ratio(target) : Wide3DMath.SIXTEEN_BY_NINE_F32;
+
+    /// <summary>How much wider than the 16:9 box the target is (target aspect / 16:9); 1 when not active.</summary>
+    public static double Widen(bool active, SizeI target) =>
+        active ? (double)Wide3DMath.Ratio(target) / Coordinates.GameSixteenByNine : 1.0;
+
+    /// <summary>The extra width at each side of the centred box, in PS2 units: 256 (k - 1). 80 at 21:9 (2560x1080),
+    ///     256 at 32:9.</summary>
+    public static float SideExtentPs2(double k) => k <= 1.0 ? 0f : (float)(256.0 * (k - 1.0));
+
+    /// <summary>The same in whole PS2 units, rounded up so a widened fill always reaches the window edge.</summary>
+    public static int SideExtentPs2Ceil(double k) => (int)Math.Ceiling(SideExtentPs2(k) - 1e-4);
+
+    /// <summary>Project3DPointOntoScreen's x (1920x1080 units about the centre) for a Hor+ camera with the UI box
+    ///     centred: the game maps NDC x to 960 units, the wide view needs 960 k.</summary>
+    public static int ProjectX(int x, double k) => k == 1.0 ? x : (int)Math.Round(x * k, MidpointRounding.AwayFromZero);
+}
+
+/// <summary>The minimap scissor getters computed for the centred 16:9 box instead of the whole target.</summary>
+internal static class MinimapScissor {
+    /// <summary>The 16:9 box's width and left edge inside a target, in pixels: the game's own fit (largest 16:9),
+    ///     centred, left rounded down. A target that is not wider than 16:9 gives (W, 0): stock.</summary>
+    public static (int W, int Left) Box(SizeI target) {
+        if (!Coordinates.WiderThan16x9(target)) { return (target.W, 0); }
+        SizeI s = Coordinates.Fit16x9(target);
+        return (s.W, (target.W - s.W) / 2);
+    }
+
+    /// <summary>PhyreScene_getMinimapViewportSize 0x0065e320 with box width <paramref name="w"/>.</summary>
+    public static int Size(int w, bool blitz) {
+        if (blitz) { return (int)((double)(uint)w * 120.25 * 0.0625 * 9.0 / 416.0); }
+        float f = (float)(w * 0x68);
+        return (int)((double)f * 0.0625 * 9.0 / 416.0);
+    }
+
+    /// <summary>The base x (PS2 units) for a minimap type (scene +0x74).</summary>
+    public static float XBase(int type, bool blitz) => type switch {
+        1 or 2 => 39f,
+        3 or 4 => blitz ? 368.75f : 377f,
+        _ => 0f,
+    };
+
+    /// <summary>PhyreScene_getMinimapViewportX 0x0065e3f0 with box width <paramref name="w"/>, moved by the box's
+    ///     left edge.</summary>
+    public static int X(int w, int left, int type, bool blitz) =>
+        (int)((double)(float)w * XBase(type, blitz) * 0.001953125) + left;
+
+    /// <summary>PhyreScene_getMinimapViewportY 0x0065e560 with box width <paramref name="w"/> (the game takes this
+    ///     y from the width too).</summary>
+    public static int Y(int w, bool blitz) => (int)((double)(float)w * (blitz ? 111f : 96f) * 0.001953125);
+}
+
+/// <summary>The damage-number cull, widened: actors' x are biased by <c>Bias</c> before MsNumberDrawProcess runs and
+///     the records it appends are moved back by the same amount; the two upper bounds grow by 2 x Bias.</summary>
+internal static class NumberCull {
+    /// <summary>The stock immediates at 0x0079f7f8 (counters, unsigned x + 9) and 0x0079f947 (popups, signed x).</summary>
+    public const int COUNTER_IMM = 0x209, POPUP_IMM = 0x200;
+    /// <summary>MsCalcCursorPos's clamp of the popup base x (+0xF44 -> +0xF4C).</summary>
+    public const int CLAMP_LO = 0x1b, CLAMP_HI = 0x1e5;
+    /// <summary>+0xF3C reads this when the actor's target point is behind the camera.</summary>
+    public const int BEHIND = -0x200;
+
+    /// <summary>The bias (PS2 units) for a widen factor: the side extent, whole units.</summary>
+    public static int Bias(double k) => UiMath.SideExtentPs2Ceil(k);
+
+    public static int CounterImm(int bias) => COUNTER_IMM + 2 * bias;
+    public static int PopupImm(int bias) => POPUP_IMM + 2 * bias;
+
+    /// <summary>The clamped popup base x for a wider screen: the game's clamp moved out by the bias each side.</summary>
+    public static int ClampX(int raw_x, int bias) => Math.Clamp(raw_x, CLAMP_LO - bias, CLAMP_HI + bias);
+}
+
+/// <summary>A Tk quad in PS2 units: x0, y0, x1, y1.</summary>
+internal readonly record struct Ps2Rect(float X0, float Y0, float X1, float Y1);
+
+/// <summary>One band of a flat dim: y0..y1 and the alpha bytes of the record's two colours (colour 0 at +0x10, colour
+///     1 at +0x30), as the original writes them.</summary>
+internal readonly record struct DimBand(float Y0, float Y1, int Alpha0, int Alpha1);
+
+internal static class Fills {
+    /// <summary>TODrawAlphaBG's four bands for alpha <paramref name="a"/>, in its draw order (colour 0 / colour 1
+    ///     alpha: a / 0, 0 / a, a / a, a / a; drawn with kind 2, a vertical gradient).</summary>
+    public static DimBand[] AlphaBgBands(int a) => [
+        new(40f, 120f, a, 0),
+        new(296f, 376f, 0, a),
+        new(0f, 40f, a, a),
+        new(376f, 416f, a, a),
+    ];
+
+    /// <summary>The two side strips of a full-width quad: left (-e .. 0) and right (512 .. 512 + e).</summary>
+    public static (Ps2Rect Left, Ps2Rect Right) Sides(float e, float y0, float y1) =>
+        (new Ps2Rect(-e, y0, 0f, y1), new Ps2Rect(UiMath.PS2_W, y0, UiMath.PS2_W + e, y1));
+
+    // ---- blurred side fill for textured menu backgrounds ----
+
+    /// <summary>The menu art's sheet coordinates (TODrawMenuBG: u 0..1920 of 2048, v 0..1024 of 1024).</summary>
+    public const float ART_U = 1920f, ART_V = 1024f;
+    /// <summary>The outer band of the art that carries no UI (90 px of 1280 in the 720p captures = 135 texels).</summary>
+    public const float BAND_U = 135f;
+    /// <summary>Blur taps (texel offsets, u and v): a 3 x 3 grid, step <see cref="BLUR_STEP"/> texels, a box blur of
+    ///     about 3 steps square before the band is stretched over the strip (which smears it further in x).</summary>
+    public const float BLUR_STEP = 18f;
+    /// <summary>The darkening of the side fill: a black NoTexture quad at this alpha (Tk byte) over the blurred art.
+    ///     Calibrated live against DrawBlackBackGround (step 4 research note).</summary>
+    public const int DARKEN_ALPHA = 0x26;
+
+    /// <summary>One draw of the blurred side fill: the strip rect, the art rect sampled (texels), and the colour
+    ///     byte for every channel (premultiplied: the menu blend is ONE, INV_SRC_ALPHA, so colour = alpha = 0x80 w
+    ///     lays the tap over the running mean with weight w; tap i of n has w = 1/i).</summary>
+    internal readonly record struct Tap(Ps2Rect Dst, float U0, float V0, float U1, float V1, int Colour);
+
+    /// <summary>The taps for one side: the band (texels <paramref name="u0"/>..<paramref name="u1"/>, inset by one
+    ///     step so no tap reads outside the art) stretched over <paramref name="dst"/>, at 9 offsets.</summary>
+    public static Tap[] BlurTaps(Ps2Rect dst, float u0, float u1) {
+        var taps = new Tap[9];
+        int i = 0;
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                float du = dx * BLUR_STEP, dv = dy * BLUR_STEP;
+                int colour = (int)Math.Round(0x80 / (double)(i + 1));
+                taps[i++] = new Tap(dst, u0 + du, BLUR_STEP + dv, u1 + du, ART_V - BLUR_STEP + dv, colour);
+            }
+        }
+        return taps;
+    }
+
+    /// <summary>A Tk colour word (r, g, b, a bytes from the low end) with every channel = <paramref name="c"/>.</summary>
+    public static uint Grey(int c) { uint b = (uint)Math.Clamp(c, 0, 255); return b | b << 8 | b << 16 | b << 24; }
+
+    /// <summary>The art band for the left side (the art's outer left band) and the right side.</summary>
+    public static (float U0, float U1) LeftBand => (BLUR_STEP, BLUR_STEP + BAND_U);
+    public static (float U0, float U1) RightBand => (ART_U - BLUR_STEP - BAND_U, ART_U - BLUR_STEP);
+
+    // ---- Esc (Iggy) backdrop ----
+
+    /// <summary>The Esc backdrop as measured at the Iggy box edge (ffx-uiwide; re-measured natively in step 4): plain
+    ///     black at alpha 0.75.</summary>
+    public const float ESC_DIM_ALPHA = 0.75f;
+
+    /// <summary>The window strips beside the Iggy rect (window pixels): left and right; empty when the rect fills the
+    ///     window.</summary>
+    public static (RectI Left, RectI Right) EscStrips(SizeI window, RectI iggy) {
+        if (window.IsEmpty || iggy.W <= 0 || iggy.W >= window.W) { return (RectI.Empty, RectI.Empty); }
+        return (new RectI(0, 0, iggy.X, window.H), new RectI(iggy.Right, 0, window.W - iggy.Right, window.H));
+    }
+}
