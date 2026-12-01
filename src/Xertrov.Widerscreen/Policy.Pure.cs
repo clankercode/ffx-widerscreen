@@ -105,10 +105,22 @@ internal static class WsState {
     public static WiderscreenState Build(long seq, WsConfig cfg, SizeI window, SizeI render, SizeI target,
                                          PolicyInputs inp, bool wide3d_available, ResolutionSource source) {
         PolicyDecision d = PolicyDecision.Decide(cfg, render, inp, wide3d_available);
-        return new WiderscreenState(seq, cfg.Mode, cfg.Aspect, cfg.AnchorMode, window, render, target,
-                                    Coordinates.Box16x9(render), UiRegion(cfg, render, d.Kind), d.Kind, d.Reason,
-                                    inp.Scene, source);
+        return new WiderscreenState {
+            Sequence = seq, Mode = cfg.Mode, Aspect = cfg.Aspect, AnchorMode = cfg.AnchorMode,
+            Window = window, Render = render, SceneTarget = target,
+            Box16x9 = Coordinates.Box16x9(render), OutputViewport = Coordinates.OutputViewport(window),
+            UiRegion = UiRegion(cfg, render, d.Kind), Policy = d.Kind, Reason = d.Reason, Scene = inp.Scene,
+            ResolutionSource = source,
+        };
     }
+
+    /// <summary>Where the render size comes from (review L4): <see cref="ResolutionSource.Game"/> when no override is
+    ///     asked for, <see cref="ResolutionSource.Override"/> only while the window is the size asked for, else
+    ///     <see cref="ResolutionSource.OverrideNotApplied"/> (a hook missing, or the window resized since).</summary>
+    public static ResolutionSource Source(SizeI requested, SizeI window) =>
+        requested.IsEmpty ? ResolutionSource.Game
+        : window == requested ? ResolutionSource.Override
+        : ResolutionSource.OverrideNotApplied;
 
     /// <summary>Whether two snapshots differ in anything but the sequence number.</summary>
     public static bool SameContent(WiderscreenState a, WiderscreenState b) => a with { Sequence = 0 } == b with { Sequence = 0 };
@@ -139,9 +151,13 @@ internal static class WsState {
     /// <summary>One readout line: what is drawn, how big, and why.</summary>
     public static string Readout(WiderscreenState s, WsConfig cfg) {
         string aspect = cfg.Aspect == AspectSetting.Custom ? $"custom {cfg.AspectW}:{cfg.AspectH}" : Name(cfg.Aspect);
-        string src = s.ResolutionSource == ResolutionSource.Override ? "override" : "game";
+        string src = s.ResolutionSource switch {
+            ResolutionSource.Override => "override",
+            ResolutionSource.OverrideNotApplied => "override NOT applied",
+            _ => "game",
+        };
         return $"widerscreen: render {s.Render} ({src}), window {s.Window}, scene target {s.SceneTarget}, " +
-               $"box {s.Box16x9}, policy {Name(s.Policy)} ({Name(s.Reason)}), scene {Name(s.Scene)}, " +
+               $"box {s.Box16x9}, output {s.OutputViewport}, policy {Name(s.Policy)} ({Name(s.Reason)}), scene {Name(s.Scene)}, " +
                $"mode {Name(s.Mode)}, aspect {aspect}";
     }
 }

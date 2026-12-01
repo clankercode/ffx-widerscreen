@@ -10,6 +10,11 @@
 //   graphicUiRemapX/Y 0x006447c0/0x00644800 (x * 512 / 1280, y * 416 / 720) and graphicUiRemapX2/Y2
 //   0x006447e0/0x00644820 (x * 512 / 1920, y * 416 / 1080). Verified (decompile).
 // - In stock 16:9 the UI box (1920x1080) covers the scene target, which the output copy places centred in the window.
+// - The output copy's viewport is not the box: PostProcessManager_setNon16By9Viewport 0x00698750 redoes the fit in its
+//   own float maths on the window size (application +0x26c/+0x270) and truncates x and width (or y and height)
+//   separately, so it can be 1 px narrower than the scene target (2000x900: 1599 wide, 3440x1440: 2559) or 1 px further
+//   left (2999x1000: x 610). Ported from the disassembly 0x0069877b..0x006988d1: inferred where the x87's extended
+//   precision could round differently from doubles; the 2000x900 bars match the step-2 capture.
 
 namespace Xertrov.Widerscreen.Api;
 
@@ -42,6 +47,30 @@ public static class Coordinates {
         SizeI s = Fit16x9(render);
         if (s.IsEmpty) { return RectI.Empty; }
         return new RectI((render.W - s.W) / 2, (render.H - s.H) / 2, s.W, s.H);
+    }
+
+    /// <summary>f32 at 0x00c34154 (bytes 39 8e e3 3f): 16/9, the output copy's compare.</summary>
+    private const float OutputSixteenByNine = 16f / 9f;
+
+    /// <summary>The rectangle the game's output copy draws the scene target into, in window pixels
+    ///     (PostProcessManager_setNon16By9Viewport 0x00698750). Ratio r = f32(W) / f32(H) as f32. If r equals the f32
+    ///     16/9: the whole window. Wider: k = f32(16/9 / r), x = trunc((1 - k) * W * 0.5), width = trunc(k * W), full
+    ///     height. Narrower: k = f32(r * 0.5625), y = trunc((1 - k) * H * 0.5), height = trunc(k * H), full width.
+    ///     Empty in, empty out.</summary>
+    public static RectI OutputViewport(SizeI window) {
+        if (window.IsEmpty) { return RectI.Empty; }
+        float wf = window.W, hf = window.H;
+        float r = wf / hf;
+        if (r == OutputSixteenByNine) { return new RectI(0, 0, window.W, window.H); }
+        if (OutputSixteenByNine < r) {
+            float k = (float)((double)OutputSixteenByNine * (1.0 / r));
+            int x = (int)((1.0 - k) * wf * 0.5);
+            return new RectI(x, 0, (int)((double)k * wf), window.H);
+        } else {
+            float k = (float)((double)r * 0.5625);
+            int y = (int)((1.0 - k) * hf * 0.5);
+            return new RectI(0, y, window.W, (int)((double)k * hf));
+        }
     }
 
     /// <summary>The largest box of aspect <paramref name="aspect"/> (width / height) inside <paramref name="render"/>, centred.
@@ -84,6 +113,9 @@ public static class Coordinates {
     public static PointF Convert(PointF p, UiSpace from, UiSpace to) {
         if (from == UiSpace.Screen || to == UiSpace.Screen) {
             throw new ArgumentException("Convert maps between UI spaces; use ToScreen/FromScreen for screen pixels.");
+        }
+        if (!Enum.IsDefined(from) || !Enum.IsDefined(to)) {
+            throw new ArgumentOutOfRangeException(Enum.IsDefined(from) ? nameof(to) : nameof(from), "not a UiSpace value");
         }
         if (from == to) { return p; }
         SizeI a = SpaceSize(from), b = SpaceSize(to);

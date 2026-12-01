@@ -9,8 +9,16 @@
 namespace Xertrov.Widerscreen.Api;
 
 /// <summary>A state change: the snapshot before and after.</summary>
-public sealed record StateChange(WiderscreenState Old, WiderscreenState New) {
-    /// <summary>The render size changed.</summary>
+/// <remarks>Additive only, like <see cref="WiderscreenState"/>: read it by property; later minor versions may add
+///     properties (e.g. why the change happened).</remarks>
+public sealed record StateChange {
+    /// <summary>The snapshot before the change.</summary>
+    public required WiderscreenState Old { get; init; }
+    /// <summary>The snapshot after the change (the one <see cref="IWiderscreen.State"/> now returns).</summary>
+    public required WiderscreenState New { get; init; }
+
+    /// <summary>The window, render or scene-target size changed (the scene target also changes on a wide/pillarbox
+    ///     flip).</summary>
     public bool Resized => Old.Render != New.Render || Old.Window != New.Window || Old.SceneTarget != New.SceneTarget;
     /// <summary>The policy or its reason changed.</summary>
     public bool PolicyChanged => Old.Policy != New.Policy || Old.Reason != New.Reason;

@@ -1,5 +1,8 @@
 // Public API data types (design section 5). Plain data only: no Fahrenheit or game types, so consumer mods and the
-// tests compile against them without the game. Additive changes only within a major version (see ApiVersion).
+// tests compile against them without the game. Additive changes only within a major version (see ApiVersion): new
+// enum values, new init-only properties, new types; nothing is removed, renamed, retyped or reordered. The records
+// that may grow (WiderscreenState, ScreenLayout, StateChange) have no positional constructor or Deconstruct. SizeI,
+// RectI and PointF are complete geometric values and stay positional; they never gain a field.
 
 namespace Xertrov.Widerscreen.Api;
 
@@ -123,48 +126,70 @@ public enum SceneKind {
 public enum ResolutionSource {
     /// <summary>The game's own Resolution setting (GameSetting.ini); widerscreen did not change it.</summary>
     Game = 0,
-    /// <summary>Widerscreen's render.width/render.height override.</summary>
+    /// <summary>Widerscreen's render.width/render.height override: the window is the size they ask for.</summary>
     Override = 1,
+    /// <summary>render.width/render.height ask for a size, but the window is not that size: a resolution hook was not
+    ///     installed or did not run, or something resized the window since (the log says which).</summary>
+    OverrideNotApplied = 2,
 }
 
 /// <summary>A snapshot of widerscreen's view of the screen. Immutable; a new one is published on every change.</summary>
-/// <param name="Sequence">Increases by one with every published change.</param>
-/// <param name="Mode">The mode setting in force.</param>
-/// <param name="Aspect">The render.aspect setting in force.</param>
-/// <param name="AnchorMode">The ui.anchor setting in force.</param>
-/// <param name="Window">The game's window size (application +0x26c/+0x270: the client area the game renders for).</param>
-/// <param name="Render">The swap chain's back buffer size (the render size).</param>
-/// <param name="SceneTarget">The 3D scene's render-target size (scene +0x10dd0/+0x10dd4); in stock 16:9 this is the box.</param>
-/// <param name="Box16x9">The centred 16:9 box inside <paramref name="Render"/>, in screen pixels.</param>
-/// <param name="UiRegion">The part of the screen the UI may use, in screen pixels (the box when pillarboxed, the whole render size when wide).</param>
-/// <param name="Policy">What the 3D view does now.</param>
-/// <param name="Reason">Why.</param>
-/// <param name="Scene">The scene kind.</param>
-/// <param name="ResolutionSource">Whether the render size is the game's or widerscreen's.</param>
-public sealed record WiderscreenState(
-    long Sequence,
-    WiderscreenMode Mode,
-    AspectSetting Aspect,
-    UiAnchorMode AnchorMode,
-    SizeI Window,
-    SizeI Render,
-    SizeI SceneTarget,
-    RectI Box16x9,
-    RectI UiRegion,
-    PolicyKind Policy,
-    PolicyReason Reason,
-    SceneKind Scene,
-    ResolutionSource ResolutionSource) {
+/// <remarks>Additive only: later minor versions add properties, never remove, rename or retype one. Build one with an
+///     object initializer (or <c>with</c>) and read it by property; it has no positional constructor or
+///     <c>Deconstruct</c>, so a consumer compiled against 1.0 keeps loading when 1.x adds a member. A property a
+///     consumer does not set keeps its default (0 / the first enum value / empty).</remarks>
+public sealed record WiderscreenState {
+    /// <summary>Increases by one with every published change.</summary>
+    public long Sequence { get; init; }
+    /// <summary>The mode setting in force.</summary>
+    public WiderscreenMode Mode { get; init; }
+    /// <summary>The render.aspect setting in force.</summary>
+    public AspectSetting Aspect { get; init; }
+    /// <summary>The ui.anchor setting in force.</summary>
+    public UiAnchorMode AnchorMode { get; init; }
+    /// <summary>The game's window size (application +0x26c/+0x270: the client area the game renders for).</summary>
+    public SizeI Window { get; init; }
+    /// <summary>The swap chain's back buffer size (the render size).</summary>
+    public SizeI Render { get; init; }
+    /// <summary>The 3D scene's render-target size (scene +0x10dd0/+0x10dd4); in stock 16:9 this is the box.</summary>
+    public SizeI SceneTarget { get; init; }
+    /// <summary>The centred 16:9 box inside <see cref="Render"/>, in screen pixels: the scene target's size, centred
+    ///     (see <see cref="Coordinates.Box16x9"/>). The UI spaces map onto this box.</summary>
+    public RectI Box16x9 { get; init; }
+    /// <summary>The rectangle the game's output copy draws the scene target into, in screen pixels: its own f32 maths
+    ///     on the window size (<see cref="Coordinates.OutputViewport"/>), which can be 1 px narrower than
+    ///     <see cref="Box16x9"/> or 1 px further left. Compare pixels against this, not the box.</summary>
+    public RectI OutputViewport { get; init; }
+    /// <summary>The part of the screen the UI may use, in screen pixels (the box when pillarboxed, the whole render
+    ///     size when wide).</summary>
+    public RectI UiRegion { get; init; }
+    /// <summary>What the 3D view does now.</summary>
+    public PolicyKind Policy { get; init; }
+    /// <summary>Why.</summary>
+    public PolicyReason Reason { get; init; }
+    /// <summary>The scene kind.</summary>
+    public SceneKind Scene { get; init; }
+    /// <summary>Whether the render size is the game's or widerscreen's.</summary>
+    public ResolutionSource ResolutionSource { get; init; }
 
-    /// <summary>The state before the game has a window.</summary>
-    public static readonly WiderscreenState Initial = new(
-        0, WiderscreenMode.Full, AspectSetting.SixteenByNine, UiAnchorMode.Edges,
-        SizeI.Zero, SizeI.Zero, SizeI.Zero, RectI.Empty, RectI.Empty,
-        PolicyKind.Pillarbox16x9, PolicyReason.Unknown, SceneKind.Unknown, ResolutionSource.Game);
+    /// <summary>The state before the game has a window: every property at its default (empty sizes, pillarbox,
+    ///     reason unknown, resolution from the game).</summary>
+    public static readonly WiderscreenState Initial = new();
 
     /// <summary>The screen layout the coordinate helpers take.</summary>
-    public ScreenLayout Layout => new(Render, Box16x9, UiRegion, AnchorMode);
+    public ScreenLayout Layout => new() { Render = Render, Box16x9 = Box16x9, UiRegion = UiRegion, AnchorMode = AnchorMode };
 }
 
 /// <summary>Everything the coordinate helpers need: the render size, the 16:9 box, the UI region and the anchor mode.</summary>
-public readonly record struct ScreenLayout(SizeI Render, RectI Box16x9, RectI UiRegion, UiAnchorMode AnchorMode);
+/// <remarks>Additive only, like <see cref="WiderscreenState"/>: build it with an object initializer, never positionally.
+///     A member added later is optional, so an initializer written against 1.0 still compiles and loads.</remarks>
+public readonly record struct ScreenLayout {
+    /// <summary>The swap chain's size in pixels.</summary>
+    public required SizeI Render { get; init; }
+    /// <summary>The centred 16:9 box the UI spaces map onto (<see cref="Coordinates.Box16x9"/>).</summary>
+    public required RectI Box16x9 { get; init; }
+    /// <summary>The part of the screen the UI may use (anchored groups move to its edges).</summary>
+    public required RectI UiRegion { get; init; }
+    /// <summary>The ui.anchor setting (default <see cref="UiAnchorMode.Edges"/>).</summary>
+    public UiAnchorMode AnchorMode { get; init; }
+}
