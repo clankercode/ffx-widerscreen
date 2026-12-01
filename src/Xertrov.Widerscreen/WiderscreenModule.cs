@@ -87,7 +87,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     // ---- state ----
     private readonly WiderscreenSettings? _settings;
     private readonly string? _settings_error;
-    private WsConfig _cfg = WsConfig.Default;              // game thread; read once in init, then per update
+    private volatile WsConfig _cfg = WsConfig.Default;     // game thread writes (init, then per update); render thread reads
     private WsConfig _start_cfg = WsConfig.Default;        // the config the window was created with
     private SizeI _override = SizeI.Zero;                  // the size createWindow applied; zero = none
     private volatile WiderscreenState _state = WiderscreenState.Initial;
@@ -301,7 +301,8 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     // ---- render thread: optional ImGui line ----
 
     public override void render_imgui() {
-        if (!_cfg.ReadoutImgui) { return; }
+        // dependency-only: nothing on screen, not even the readout (the log line still records every change)
+        if (!_cfg.ReadoutImgui || _cfg.Mode == WiderscreenMode.DependencyOnly) { return; }
         string line = _readout;
         if (line.Length == 0) { return; }
         long q7 = Interlocked.Read(ref _remap_calls);

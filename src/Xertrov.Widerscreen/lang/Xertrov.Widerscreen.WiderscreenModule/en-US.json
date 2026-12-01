@@ -18,5 +18,5 @@
     "fix.resolution.name": "Fix: resolution override",
     "fix.resolution.desc": "Use the render width and height above instead of the game's Resolution setting. Applies at the next start.",
     "readout.imgui.name": "Show the policy readout",
-    "readout.imgui.desc": "A line at the bottom left with the render size, the 16:9 box and the current wide/pillarbox policy and its reason."
+    "readout.imgui.desc": "A line at the bottom left with the render size, the 16:9 box and the current wide/pillarbox policy and its reason. Not drawn in dependency-only mode."
 }
