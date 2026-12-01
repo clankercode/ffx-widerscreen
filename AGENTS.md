@@ -1,0 +1,26 @@
+# xertrov.widerscreen
+
+A standalone Fahrenheit mod for FINAL FANTASY X HD Remaster (Steam build 25501027, Fahrenheit alpha12). It renders
+at any size, shows 3D scenes Hor+, and moves the UI to the screen edges without stretching it. The design, steps and
+acceptance criteria are in the brief: `/data/projects/ff33/docs/brief/ultrawide/brief.md`.
+
+## Where things live
+
+This repo holds the mod's code, its tests and the player docs (README, settings, load order, known limits).
+Everything about the game itself lives in ff33 (`/data/projects/ff33`), which links back here as `mod/widerscreen`:
+
+- Game facts you find (addresses, which code reads which constant, per-scene results, culling, HUD placement) go in
+  `ff33/research/ffx/yyyy-mm-dd-slug.md`, with an address and a confidence for each fact. The UEWASM wide1 lane reads
+  and writes the same notes.
+- Symbols, the Ghidra MCP, reference clones, launch scripts and the test instance rules come from ff33 too. Read
+  `ff33/AGENTS.md` for its toolchain, `tmc` instance and achievement-block rules. They apply here.
+
+## Rules
+
+- The mod ID `xertrov.widerscreen` is permanent. Keep it as the assembly name, the manifest ID and the settings
+  namespace.
+- The mod stands alone. It references only Fahrenheit, never an ff33 project, and it works beside `ff33.control` and
+  the fps-unlock fork.
+- Ship code only. Game files and extracted assets stay in the player's install.
+- Git is local only. Commit messages carry no AI attribution or co-author lines.
+- Lane work goes in a worktree: `git worktree add /data/ff33-wt/widerscreen -b lane/widerscreen`.
