@@ -15,7 +15,6 @@
 //   own hooks there (alpha12: loaded first; alpha13: loaded last, CallConvMemberFunction) are unaffected either way.
 // - State readout: every game update reads the window, back buffer and scene-target sizes and the policy inputs,
 //   publishes an immutable WiderscreenState when anything changed, logs one line, and raises the API events.
-// - Census open question 7: a call counter on FUN_00644850 (graphicUiElementRemap setter, no static callers).
 //
 // In dependency-only mode the hooks only chain: nothing is changed. Every address: ff33
 // research/ffx/2026-12-02-widerscreen-step2.md (FFX.exe build 25501027, verified in Ghidra).
@@ -55,7 +54,6 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     private const nint OFF_CREATE_WINDOW     = 0x226CB0; // 0x00626cb0 thiscall(window, title suffix) ret 4 -> 0 / <0
     private const nint OFF_APPLY_SCREEN_MODE = 0x22BF00; // 0x0062bf00 cdecl()
     private const nint OFF_SET_DISPLAY_MODE  = 0x18DF00; // 0x0058df00 thiscall(renderer, w, h) ret 8 -> 0 / 0x13
-    private const nint OFF_UI_ELEMENT_REMAP  = 0x244850; // 0x00644850 cdecl, 9 dwords (census U7, open question 7)
 
     private const nint OFF_G_APPLICATION  = 0x8C9CD8;  // 0x00cc9cd8 g_PhyreApplication (pointer)
     private const nint OFF_G_SETTINGS     = 0x1EFB504; // 0x022fb504 g_Settings (pointer)
@@ -79,8 +77,6 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate int CreateWindowFn(nint window, nint suffix);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void ApplyScreenModeFn();
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate int SetDisplayModeFn(nint renderer, int w, int h);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate void UiElementRemapFn(uint a1, uint a2, uint a3, uint a4, uint a5, uint a6, uint a7, uint a8, uint a9);
 
     private static FhCallHandle<T> at<T>(nint off) where T : Delegate => new(new FhCallLocation("FFX.exe", off));
 
@@ -94,7 +90,6 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     private volatile string _readout = "";
     private long _seq;
     private bool _update_failed;
-    private long _remap_calls;
     private string _pp_sizes = "";
 
     public WiderscreenModule() {
@@ -123,9 +118,6 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
                && at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).hook(this, h_apply_screen_mode)
                && at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).hook(this, h_set_display_mode);
         if (!ok) { _logger.Error("could not hook the resolution functions; the resolution override is off"); }
-        if (!at<UiElementRemapFn>(OFF_UI_ELEMENT_REMAP).hook(this, h_ui_element_remap)) {
-            _logger.Warning("could not hook FUN_00644850 (call counter only)");
-        }
         FhApi.Events.Common.GameLoop.PreUpdate.subscribe(_ => on_update());
         return ok;
     }
@@ -189,17 +181,6 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
             w = _override.W; h = _override.H;
         }
         return at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!(renderer, w, h);
-    }
-
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    private void h_ui_element_remap(uint a1, uint a2, uint a3, uint a4, uint a5, uint a6, uint a7, uint a8, uint a9) {
-        long n = Interlocked.Increment(ref _remap_calls);
-        if (n == 1 || n == 10 || n == 100 || n == 1000 || n % 100000 == 0) {
-            _logger.Info($"census Q7: FUN_00644850 called ({n} so far); args {a1:X8} {a2:X8} {a3:X8} {a4:X8} " +
-                         $"{BitConverter.UInt32BitsToSingle(a5)} {BitConverter.UInt32BitsToSingle(a6)} " +
-                         $"{BitConverter.UInt32BitsToSingle(a7)} {BitConverter.UInt32BitsToSingle(a8)} {a9:X8}");
-        }
-        at<UiElementRemapFn>(OFF_UI_ELEMENT_REMAP).chain_from(h_ui_element_remap).fnptr!(a1, a2, a3, a4, a5, a6, a7, a8, a9);
     }
 
     // ---- game thread: readout ----
@@ -305,8 +286,6 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
         if (!_cfg.ReadoutImgui || _cfg.Mode == WiderscreenMode.DependencyOnly) { return; }
         string line = _readout;
         if (line.Length == 0) { return; }
-        long q7 = Interlocked.Read(ref _remap_calls);
-        if (q7 > 0) { line += $" | Q7 calls {q7}"; }
         ImDrawListPtr dl = ImGui.GetForegroundDrawList();
         Vector2 size = ImGui.CalcTextSize(line);
         Vector2 disp = ImGui.GetIO().DisplaySize;
