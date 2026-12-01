@@ -1,0 +1,46 @@
+# A tag v<version> (e.g. v0.2.0) builds Release, runs the tests, packages the mod as a player drops it into
+# Fahrenheit's mods/ folder, and publishes a GitHub Release whose notes are that version's CHANGELOG.md section.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Version from the tag
+        id: ver
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: Check the csproj version matches the tag
+        run: |
+          csproj_version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/Xertrov.Widerscreen/Xertrov.Widerscreen.csproj)
+          if [ "$csproj_version" != "${{ steps.ver.outputs.version }}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} but the csproj Version is $csproj_version"; exit 1
+          fi
+      - name: Release notes from CHANGELOG.md
+        run: scripts/changelog-section.sh "${{ steps.ver.outputs.version }}" > release-notes.md
+      - name: Restore
+        run: dotnet restore Xertrov.Widerscreen.slnx
+      - name: Build (Release)
+        run: dotnet build Xertrov.Widerscreen.slnx -c Release --no-restore -warnaserror
+      - name: Test
+        run: dotnet test tests/Xertrov.Widerscreen.Tests/Xertrov.Widerscreen.Tests.csproj -c Release --no-build
+      - name: Package
+        run: scripts/package.sh "${{ steps.ver.outputs.version }}"
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "${{ steps.ver.outputs.version }}" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" artifacts/package/*.zip \
+            --title "Widerscreen ${{ steps.ver.outputs.version }}" --notes-file release-notes.md $pre
