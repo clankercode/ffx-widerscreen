@@ -443,7 +443,12 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _minimap_widened = false;                           // the original just stored the stock aspect
         if (!_wide || scene == 0) { return; }
         try { widen_cameras((byte*)scene, a); }
-        catch (Exception e) { _logger.Error($"set_camera_aspect: {e.Message}"); }
+        catch (Exception e) {
+            // step 4 re-review L3: latch, or update_ui would reapply (and log) every update
+            if (!_camera_failed) { _logger.Error($"set_camera_aspect: {e.Message} (the minimap camera stays stock until the next camera set)"); }
+            _camera_failed = true;
+            _minimap_widened = ui_active_now((byte*)scene, new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H)));
+        }
     }
 
     private void widen_cameras(byte* scene, float a) {
@@ -457,11 +462,13 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         // (decided here from the same inputs as update_ui, so it never lags an update); otherwise the stock value
         // the chained original stored (step 3 review M4).
         bool ui = ui_active_now(scene, target);
-        if (ui) {
-            byte* mm = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
-            float stock = mm == null ? aspect : *(float*)(mm + CAMERA_ASPECT);
-            set_camera_aspect(mm, MinimapContent.CameraAspect(ui, stock, aspect));
-            apply_minimap_offset(scene, target);
+        // step 4 re-review L1: the pure function decides (stock = what the chained original just stored)
+        byte* mm = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
+        if (mm != null) {
+            float stock = *(float*)(mm + CAMERA_ASPECT);
+            float want = MinimapContent.CameraAspect(ui, stock, aspect);
+            if (want != stock) { set_camera_aspect(mm, want); }
+            if (ui) { apply_minimap_offset(scene, target); }
         }
         _minimap_widened = ui;
     }
@@ -576,15 +583,19 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                 // the hook above): the cameras still have the old aspect until the game next sets them
                 reapply_camera(scene);
             }
-            update_ui(scene, cfg, target);                  // step 4: UI cameras, cull, fills (WiderscreenModule.Ui.cs)
+            WiderscreenState old = _state;
+            WiderscreenState next = WsState.Build(old.Sequence, cfg, window, render, target, inp, _debounce.Applied, source);
+            // review L2: the layout callbacks see this update's layout, not the last published one
+            var layout = new ScreenLayout {
+                Render = next.Render, Box16x9 = next.Box16x9, UiRegion = next.UiRegion, AnchorMode = cfg.AnchorMode,
+            };
+            update_ui(scene, cfg, target, layout);          // step 4: UI cameras, cull, fills (WiderscreenModule.Ui.cs)
             update_hook_timing(_settings?.dev_hook_timing.get() ?? 0);   // dev: the per-quad hooks' cost (review M1)
             MenuBgLook look = _settings?.menubg() ?? MenuBgLook.Default;
             if (look != _menubg) {
                 _menubg = look;
                 _logger.Info($"menu background: blur {look.Blur:0.#} texels, transform {look.Transform}");
             }
-            WiderscreenState old = _state;
-            WiderscreenState next = WsState.Build(old.Sequence, cfg, window, render, target, inp, _debounce.Applied, source);
             if (WsState.SameContent(old, next)) { return; }
             next = next with { Sequence = ++_seq };
             _state = next;

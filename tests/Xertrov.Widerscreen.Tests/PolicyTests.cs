@@ -209,10 +209,10 @@ public class StateTests {
 
 public class ApiTests {
     [Fact]
-    public void thirty_two_unique_group_ids() {
+    public void thirty_six_unique_group_ids() {
         // 29 in API 1.0; battle.info, battle.simple_help, system.autosave_icon added in 1.2, at the end (indices are stable)
-        Assert.Equal(32, UiGroups.All.Count);
-        Assert.Equal(32, UiGroups.All.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(36, UiGroups.All.Count);
+        Assert.Equal(36, UiGroups.All.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(UiGroups.Other, UiGroups.All[28]);
         Assert.All(UiGroups.All, id => Assert.Matches("^[a-z0-9_]+(\\.[a-z0-9_]+)?$", id));
         Assert.True(UiGroups.IsKnown("battle.party_hp"));

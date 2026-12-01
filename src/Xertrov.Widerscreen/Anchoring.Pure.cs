@@ -28,13 +28,16 @@ internal static class UiAnchors {
         UiGroups.BattleSimpleHelp => (Anchor.Centre, VerticalAnchor.Top),
         UiGroups.BattleInfo => (Anchor.Centre, VerticalAnchor.Top),
         UiGroups.SystemAutosaveIcon => (Anchor.Right, VerticalAnchor.Bottom),
+        UiGroups.BlitzPlates => (Anchor.Right, VerticalAnchor.Top),
+        UiGroups.BlitzScore => (Anchor.Right, VerticalAnchor.Bottom),
+        UiGroups.BlitzNarration => (Anchor.Left, VerticalAnchor.Bottom),
+        UiGroups.BlitzChoices => (Anchor.Left, VerticalAnchor.Top),
         _ => (Anchor.Centre, VerticalAnchor.Centre),
     };
 
     /// <summary>The field minimap's anchor from the game's own minimap type (scene +0x74: 1, 2 left; 3, 4 right). In
-    ///     blitzball (scene byte +0x0 set) it stays centred: the panel sits on top of the TIME/score box and next to the
-    ///     player plates, which the blitz code draws outside every hooked group, so it moves only with them (open).</summary>
-    public static Anchor Minimap(int type, bool blitz = false) => blitz ? Anchor.Centre : type switch {
+    ///     blitzball it is type 3/4 (right) and moves with the TIME/score box (blitz.score, right).</summary>
+    public static Anchor Minimap(int type) => type switch {
         1 or 2 => Anchor.Left,
         3 or 4 => Anchor.Right,
         _ => Anchor.Centre,
@@ -42,6 +45,35 @@ internal static class UiAnchors {
 
     public static int Sign(Anchor a) => a switch { Anchor.Left => -1, Anchor.Right => 1, _ => 0 };
     public static int Sign(VerticalAnchor a) => a switch { VerticalAnchor.Top => -1, VerticalAnchor.Bottom => 1, _ => 0 };
+}
+
+/// <summary>The blitzball match HUD (ff33 research/ffx/2026-12-02-widerscreen-blitzhud.md, event script bltz0000):
+///     event sprites by slot, and the TO windows by index while g_AtelEventBltzFlag 0x01327100 is set.</summary>
+internal static class BlitzHud {
+    /// <summary>The plate sprites' slot bases (bars, plate parts, digit columns): rows 0..6 at base + row.</summary>
+    private static readonly int[] PLATE_BASES = [0, 9, 17, 24, 31, 38, 45, 52, 59, 66, 73, 80, 87, 94, 101, 108];
+
+    /// <summary>The group of event sprite <paramref name="slot"/> in blitzball: the plates, the TIME/score box (team
+    ///     logo 8, TIME 115, score and clock digits 116..123), or none.</summary>
+    public static string? SpriteGroup(int slot) {
+        if (slot == 8 || slot is >= 115 and <= 123) { return UiGroups.BlitzScore; }
+        foreach (int b in PLATE_BASES) { if (slot >= b && slot <= b + 6) { return UiGroups.BlitzPlates; } }
+        return null;
+    }
+
+    /// <summary>The group of TO message window <paramref name="window"/> in blitzball (its left edge
+    ///     <paramref name="x0"/> in PS2 units): 4 and 5 the plate names, 6 the narration, 0 a top-left list (choices)
+    ///     or, centred, the Movement/Forfeit prompt and the halftime lines (null: the caller's own group).</summary>
+    public static string? WindowGroup(int window, float x0) => window switch {
+        4 or 5 => UiGroups.BlitzPlates,
+        6 => UiGroups.BlitzNarration,
+        0 when x0 < CHOICE_LEFT_MAX => UiGroups.BlitzChoices,
+        _ => null,
+    };
+
+    /// <summary>Window 0's left edge below this (PS2 units) is a top-left list (script x 35, clamped to 38.4; the
+    ///     Formation list at 180): the centred prompts sit at 256 - w/2, well right of it for their widths.</summary>
+    public const float CHOICE_LEFT_MAX = 200f;
 }
 
 /// <summary>Which groups widerscreen places, and what each can do (review M2).</summary>
@@ -57,7 +89,9 @@ internal static class UiGroupSupport {
             or UiGroups.BattleHelp or UiGroups.BattleInfo or UiGroups.BattleSimpleHelp or UiGroups.BattleLimit
             or UiGroups.BattleScan or UiGroups.MsgWindow or UiGroups.MsgChoice or UiGroups.MsgMovieText
             or UiGroups.MenuMain => Caps.All,
-        UiGroups.FieldMinimap or UiGroups.SystemAutosaveIcon => Caps.Offset,
+        UiGroups.BlitzNarration or UiGroups.BlitzChoices => Caps.All,
+        // plates mix Tk names and event sprites (offset only), so the pair takes offsets only and stays together
+        UiGroups.FieldMinimap or UiGroups.SystemAutosaveIcon or UiGroups.BlitzPlates or UiGroups.BlitzScore => Caps.Offset,
         _ => Caps.None,
     };
 
@@ -171,15 +205,22 @@ internal sealed class LayoutPipeline {
     }
 
     /// <summary>Runs every callback over <paramref name="start"/>. A callback that throws or returns null is skipped
-    ///     (its error goes to <paramref name="on_error"/>); the placement so far carries on.</summary>
-    public UiPlacement Run(UiLayoutContext ctx, UiPlacement start, Action<Exception>? on_error = null) {
+    ///     (its error goes to <paramref name="on_error"/> with the registration's number); the placement so far carries
+    ///     on.</summary>
+    public UiPlacement Run(UiLayoutContext ctx, UiPlacement start, Action<long, Exception>? on_error = null) {
         UiPlacement p = start;
         foreach (Entry e in Volatile.Read(ref _entries)) {
             try { p = e.Callback(ctx, p) ?? p; }
-            catch (Exception ex) { on_error?.Invoke(ex); }
+            catch (Exception ex) { on_error?.Invoke(e.Seq, ex); }
         }
         return p;
     }
+
+    /// <summary>Review L1: whether an error from registration <paramref name="seq"/> should be logged: the first one
+    ///     of each registration only (a callback runs once per group per update).</summary>
+    public bool FirstError(long seq) { lock (_logged) { return _logged.Add(seq); } }
+
+    private readonly HashSet<long> _logged = [];
 
     private sealed class Registration(LayoutPipeline owner, long seq) : IDisposable {
         private int _done;

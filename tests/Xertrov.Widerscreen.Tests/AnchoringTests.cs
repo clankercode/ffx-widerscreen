@@ -107,15 +107,10 @@ public class UiAnchorsTests {
     [InlineData(7, Anchor.Centre)]
     public void minimap_anchor_follows_its_type(int type, Anchor want) => Assert.Equal(want, UiAnchors.Minimap(type));
 
-    [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    [InlineData(4)]
-    public void minimap_stays_centred_in_blitzball(int type) => Assert.Equal(Anchor.Centre, UiAnchors.Minimap(type, blitz: true));
 
     [Fact]
     public void every_group_id_is_known_and_indexed() {
-        Assert.Equal(32, UiGroups.All.Count);
+        Assert.Equal(36, UiGroups.All.Count);
         for (int i = 0; i < UiGroups.All.Count; i++) { Assert.Equal(i, UiGroups.IndexOf(UiGroups.All[i])); }
         Assert.Equal(-1, UiGroups.IndexOf("nope"));
         Assert.True(UiGroups.IsKnown(UiGroups.BattleInfo));
@@ -222,12 +217,16 @@ public class LayoutPipelineTests {
     public void dispose_unregisters_and_errors_are_skipped() {
         var p = new LayoutPipeline();
         IDisposable d = p.Add((c, cur) => cur with { Anchor = Anchor.Left }, 0);
-        var errors = new List<Exception>();
+        var errors = new List<(long Seq, Exception E)>();
         p.Add((c, cur) => throw new InvalidOperationException("boom"), 1);
         p.Add((c, cur) => null!, 2);
-        UiPlacement r = p.Run(CTX, new UiPlacement { Anchor = Anchor.Right }, errors.Add);
+        UiPlacement r = p.Run(CTX, new UiPlacement { Anchor = Anchor.Right }, (seq, e) => errors.Add((seq, e)));
         Assert.Equal(Anchor.Left, r.Anchor);
         Assert.Single(errors);
+        // review L1: each registration's errors are logged once; another registration's first error still is
+        Assert.True(p.FirstError(errors[0].Seq));
+        Assert.False(p.FirstError(errors[0].Seq));
+        Assert.True(p.FirstError(errors[0].Seq + 1));
         d.Dispose();
         d.Dispose();                                         // twice is fine
         Assert.Equal(2, p.Count);
@@ -321,6 +320,7 @@ public class GroupSupportTests {
             UiGroups.BattleHelp, UiGroups.BattleInfo, UiGroups.BattleSimpleHelp, UiGroups.BattleLimit, UiGroups.BattleScan,
             UiGroups.MsgWindow, UiGroups.MsgChoice, UiGroups.MsgMovieText, UiGroups.MenuMain,
             UiGroups.FieldMinimap, UiGroups.SystemAutosaveIcon,
+            UiGroups.BlitzPlates, UiGroups.BlitzScore, UiGroups.BlitzNarration, UiGroups.BlitzChoices,
         ];
         foreach (string id in UiGroups.All) { Assert.Equal(placed.Contains(id), UiGroupSupport.IsPlaced(id)); }
         Assert.False(UiGroupSupport.IsPlaced(UiGroups.MenuBackdrop));   // L8: fills are never a group's
@@ -346,6 +346,8 @@ public class GroupSupportTests {
     [Theory]
     [InlineData(UiGroups.FieldMinimap)]
     [InlineData(UiGroups.SystemAutosaveIcon)]
+    [InlineData(UiGroups.BlitzPlates)]
+    [InlineData(UiGroups.BlitzScore)]
     public void offset_only_groups_drop_scale_and_hide(string id) {
         var want = new UiPlacement { Anchor = Anchor.Right, Spread = 1f, OffsetX = 12f, Scale = 2f, Hidden = true };
         UiPlacement got = UiGroupSupport.Applied(id, want);
@@ -360,4 +362,38 @@ public class GroupSupportTests {
     [Fact]
     public void subtitles_anchor_centre_bottom() =>
         Assert.Equal((Anchor.Centre, VerticalAnchor.Bottom), UiAnchors.Natural(UiGroups.MsgMovieText));
+}
+
+public class BlitzHudTests {
+    [Fact]
+    public void anchors_follow_the_re_note() {
+        Assert.Equal((Anchor.Right, VerticalAnchor.Top), UiAnchors.Natural(UiGroups.BlitzPlates));
+        Assert.Equal((Anchor.Right, VerticalAnchor.Bottom), UiAnchors.Natural(UiGroups.BlitzScore));
+        Assert.Equal((Anchor.Left, VerticalAnchor.Bottom), UiAnchors.Natural(UiGroups.BlitzNarration));
+        Assert.Equal((Anchor.Left, VerticalAnchor.Top), UiAnchors.Natural(UiGroups.BlitzChoices));
+        Assert.Equal(Anchor.Right, UiAnchors.Minimap(3));             // the blitz minimap (type 3) follows the box right
+    }
+
+    [Theory]
+    [InlineData(8, UiGroups.BlitzScore)]                // team logo
+    [InlineData(115, UiGroups.BlitzScore)]              // TIME
+    [InlineData(123, UiGroups.BlitzScore)]              // clock digit
+    [InlineData(0, UiGroups.BlitzPlates)]               // row 0 bar
+    [InlineData(6, UiGroups.BlitzPlates)]               // row 6 bar
+    [InlineData(9, UiGroups.BlitzPlates)]               // short bar, row 0
+    [InlineData(114, UiGroups.BlitzPlates)]             // digit column 4, row 6
+    [InlineData(7, null)]
+    [InlineData(124, null)]
+    [InlineData(127, null)]
+    public void sprite_slots_map_to_groups(int slot, string? want) => Assert.Equal(want, BlitzHud.SpriteGroup(slot));
+
+    [Theory]
+    [InlineData(4, 300f, UiGroups.BlitzPlates)]
+    [InlineData(5, 300f, UiGroups.BlitzPlates)]
+    [InlineData(6, 38.4f, UiGroups.BlitzNarration)]
+    [InlineData(0, 38.4f, UiGroups.BlitzChoices)]       // the Breakthrough / Action lists at (35, 30), clamped
+    [InlineData(0, 180f, UiGroups.BlitzChoices)]        // Formation
+    [InlineData(0, 230f, null)]                         // a centred prompt (Movement, Forfeit, halftime)
+    [InlineData(1, 38.4f, null)]
+    public void windows_map_to_groups(int window, float x0, string? want) => Assert.Equal(want, BlitzHud.WindowGroup(window, x0));
 }

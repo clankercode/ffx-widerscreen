@@ -123,7 +123,8 @@ public sealed unsafe partial class WiderscreenModule {
     private int _project_shift;                             // UI units h_project adds to x (inside MsGetChrLimitBarFlag)
     private float _ui_cam_written = Wide3DMath.SIXTEEN_BY_NINE_F32;  // the aspect last written to the UI cameras
     private SizeI _ui_target = SizeI.Zero;
-    private bool _minimap_widened;                          // the minimap camera holds the target aspect + translation
+    private bool _minimap_widened;
+    private bool _camera_failed;                            // widen_cameras threw once (logged once; step 4 re-review L3)                          // the minimap camera holds the target aspect + translation
     private readonly int[] _num_saved = new int[CHR_COUNT * 3];
     private volatile bool _esc_strips;                      // the render thread draws the Esc strips
     private RectI _esc_rect = RectI.Empty;
@@ -174,7 +175,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     /// <summary>Applies the UI state for this update: whether the fix is active, the cameras' aspect, the cull patch
     ///     and the Esc strips. Called from on_update after the policy step.</summary>
-    private void update_ui(byte* scene, WsConfig cfg, SizeI target) {
+    private void update_ui(byte* scene, WsConfig cfg, SizeI target, ScreenLayout layout) {
         bool active = _ui_hooks && scene != null && UiMath.Active(cfg, _wide, target);
         double k = UiMath.Widen(active, target);
         _ui_k = k;
@@ -192,7 +193,7 @@ public sealed unsafe partial class WiderscreenModule {
                 reapply_camera(scene);
             }
         }
-        update_anchor(scene, cfg, target, active);          // step 5: group shifts (WiderscreenModule.Anchor.cs)
+        update_anchor(scene, cfg, target, active, layout);  // step 5: group shifts (WiderscreenModule.Anchor.cs)
         apply_cull_patch(_cull_bias);
         apply_bar_patch(_bar_bias);
         if (!_fills_active) { set_dream_alphas(false); }   // the game's own draws back whenever the fills stop

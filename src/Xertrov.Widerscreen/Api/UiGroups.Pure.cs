@@ -86,6 +86,19 @@ public static class UiGroups {
     /// <summary>The autosave chocobo (an Iggy movie, chocobo.swf). Natural anchor: right (bottom). API 1.2.</summary>
     public const string SystemAutosaveIcon = "system.autosave_icon";
 
+    // added in API 1.2 (step 5 fix round: the blitzball match HUD, driven by the bltz event scripts)
+    /// <summary>Blitzball player plates (bars and digits, and the name windows over them). Natural anchor: right
+    ///     (top). API 1.2.</summary>
+    public const string BlitzPlates = "blitz.plates";
+    /// <summary>Blitzball TIME and score box (and the minimap above it follows the field minimap's anchor, right).
+    ///     Natural anchor: right (bottom). API 1.2.</summary>
+    public const string BlitzScore = "blitz.score";
+    /// <summary>Blitzball narration lines ("... tackles hard!"). Natural anchor: left (bottom). API 1.2.</summary>
+    public const string BlitzNarration = "blitz.narration";
+    /// <summary>Blitzball command and tech lists (top left; the centred Movement and Forfeit prompts stay
+    ///     <see cref="MsgWindow"/>). Natural anchor: left (top). API 1.2.</summary>
+    public const string BlitzChoices = "blitz.choices";
+
     /// <summary>Every group id, in census order.</summary>
     public static IReadOnlyList<string> All { get; } = [
         BattleCommand, BattleCommandRight, BattlePartyHp, BattleTurnOrder, BattleHelp, BattleScan, BattleLimit,
@@ -95,6 +108,7 @@ public static class UiGroups {
         MenuMain, MenuHelpBar, MenuShop, MenuCustomize, MenuNameEntry, MenuSphereGrid, MenuWorldMap, MenuBackdrop,
         Title, IggyMenu, FmvSkipPrompt, EventSprites, Other,
         BattleInfo, BattleSimpleHelp, SystemAutosaveIcon,
+        BlitzPlates, BlitzScore, BlitzNarration, BlitzChoices,
     ];
 
     /// <summary>The index of <paramref name="id"/> in <see cref="All"/>, or -1.</summary>
