@@ -25,5 +25,24 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 - Wide 3D (Hor+): with `render.aspect` = window (or custom) and a window wider than 16:9, real-time 3D scenes
   (fields, battles, event scenes) fill the window with the same vertical view as 16:9. Pre-rendered rooms, movies,
   the sphere grid and loading screens stay pillarboxed 16:9, and the Esc menus stay a centred 16:9 rectangle. The
-  switch `fix.wide3d` (default on) turns it off. The 2D UI is not widened yet and looks stretched in wide scenes.
+  switch `fix.wide3d` (default on) turns it off.
 - Public API v1.1: policy reason `Wide3DFixOff`.
+- Unstretched UI (`fix.ui`, default on): in a wide 3D scene the 2D UI keeps its 16:9 size and shape, centred. The
+  field minimap's panel, map and markers stay together in the centred box. Target cursors and other UI pinned to 3D
+  points (damage numbers, enemy limit bars) follow their actors across the whole wide view, and damage numbers and
+  limit bars past the old 16:9 edges are drawn instead of hidden. With `fix.ui` off the UI is stretched as before
+  and the minimap camera keeps the game's 16:9.
+- Full-screen fills (`fix.fills`, default on; needs `fix.ui`): the main-menu and message-window dims and the
+  flashback/dream filter (sepia, grain, vignette) cover the whole wide window; the menu background art stays
+  centred with blurred, darkened sides that fade with it; the Esc menu's backdrop is extended over the side strips.
+
+### Fixed
+
+- Video-page crash guard (`fix.videopage`, default on): at a resolution the game's Video page does not list (any size
+  outside the display's modes, such as 5120x1440), the game itself could exit with 0xC0000409 as the title loaded. Its
+  Video page selected entry -1 of the mode list and formatted the junk before the list into a 12-byte buffer. The page
+  now selects the listed size nearest your resolution; GameSetting.ini and the render size are not changed. Picking
+  that shown size on the page applies nothing (the game sees no change); to switch to it, pick another size first, or
+  edit the Resolution in GameSetting.ini. When no listed size is safe to show (a display that reports no usable
+  modes), the Resolution row lists only your current size for that session. This is a crash guard, not a look change,
+  so it also runs in dependency-only mode.

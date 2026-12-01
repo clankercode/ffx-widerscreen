@@ -20,6 +20,7 @@ internal sealed record WsConfig(
     bool FixWide3D = true,
     bool FixUi = true,
     bool FixFills = true,
+    bool FixVideoPage = true,
     float UiSpread = 1f) {
 
     /// <summary>Render width/height limits. 0 means "the game's own Resolution setting". The upper limit keeps the
@@ -31,12 +32,13 @@ internal sealed record WsConfig(
     public const int ASPECT_PART_MAX = 100;
 
     public static readonly WsConfig Default = new(
-        WiderscreenMode.Full, 0, 0, AspectSetting.Window, 21, 9, UiAnchorMode.Edges, true, false, true, true, true, 1f);
+        WiderscreenMode.Full, 0, 0, AspectSetting.Window, 21, 9, UiAnchorMode.Edges, true, false, true, true, true, true, 1f);
 
     /// <summary>Normalises raw setting values (as stored by Fahrenheit, which does not clamp on load).</summary>
     public static WsConfig From(int mode, int width, int height, int aspect, int aspect_w, int aspect_h, int anchor,
                                 bool fix_resolution, bool readout_imgui, bool fix_wide3d = true,
-                                bool fix_ui = true, bool fix_fills = true, float ui_spread = 1f) => new(
+                                bool fix_ui = true, bool fix_fills = true, bool fix_videopage = true,
+                                float ui_spread = 1f) => new(
         mode == 1 ? WiderscreenMode.DependencyOnly : WiderscreenMode.Full,
         clamp_size(width),
         clamp_size(height),
@@ -49,6 +51,7 @@ internal sealed record WsConfig(
         fix_wide3d,
         fix_ui,
         fix_fills,
+        fix_videopage,
         clamp_spread(ui_spread));
 
     /// <summary>ui.spread clamped to 0..1; NaN reads as the default 1.</summary>

@@ -233,7 +233,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         bool blitz = scene != null && *(byte*)(scene + SCENE_BLITZ) != 0;
         bool callbacks = _layout.Count > 0;
         string key = $"{active}|{spread}|{ex}|{ppu}|{mm_type}|{blitz}|{cfg.AnchorMode}|{_anchor_hooks}";
-        if (!callbacks && key == _shift_key) { update_minimap_offset(scene); return; }
+        if (!callbacks && key == _shift_key) { update_minimap_offset(scene, target); return; }
         _shift_key = callbacks ? "" : key;
 
         var layout = new ScreenLayout {
@@ -273,17 +273,18 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
                          $"command {shifts[gid(UiGroups.BattleCommand)].Dx:0.#}, party_hp {shifts[gid(UiGroups.BattlePartyHp)].Dx:0.#}, " +
                          $"minimap (type {mm_type}{(blitz ? ", blitz" : "")}) {_minimap_dx:0.#}" + (callbacks ? $"; {_layout.Count} layout callback(s)" : ""));
         }
-        update_minimap_offset(scene);
+        update_minimap_offset(scene, target);
     }
 
     private string _logged_anchor_key = "";
 
     /// <summary>Keeps the minimap content's clip translation in step with the minimap's x shift: rewritten at once when
-    ///     the shift changed (setCameraAspectRatio rewrites it on every camera set too, via apply_minimap_offset).</summary>
-    private void update_minimap_offset(byte* scene) {
+    ///     the shift changed, but only while the minimap camera holds step 4's widened projection (review M3; the
+    ///     camera hook writes it on every camera set while the UI fix applies, via apply_minimap_offset).</summary>
+    private void update_minimap_offset(byte* scene, SizeI target) {
         update_autosave_icon(scene);
-        if (scene == null || _minimap_dx == _minimap_dx_applied) { return; }
-        apply_minimap_offset(scene);
+        if (scene == null || !_minimap_widened || _minimap_dx == _minimap_dx_applied) { return; }
+        apply_minimap_offset(scene, target);
     }
 
     /// <summary>The autosave chocobo is an Iggy movie whose viewport is set only when it opens or the manager's rect

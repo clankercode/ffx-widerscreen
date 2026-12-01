@@ -2,7 +2,7 @@
     "name": "Widerscreen",
     "desc": "Any render resolution, wide 3D scenes and an unstretched UI. Size, mode and fix.resolution apply at the next game start; the 3D aspect and fix.wide3d apply at once.",
     "mode.name": "Mode (0 full, 1 dependency-only)",
-    "mode.desc": "0 = full: widerscreen applies its fixes. 1 = dependency-only: it changes nothing on screen and only serves other mods (state, events, helpers). Applies at the next start.",
+    "mode.desc": "0 = full: widerscreen applies its fixes. 1 = dependency-only: it changes nothing on screen and only serves other mods (state, events, helpers), except the Video-page crash guard (fix.videopage), which runs in every mode. Applies at the next start.",
     "render.width.name": "Render width (0 = game's)",
     "render.width.desc": "The width the game renders at, in pixels (320-8192). 0 keeps the width from the game's own Resolution setting. Applies at the next start; GameSetting.ini is not changed.",
     "render.height.name": "Render height (0 = game's)",
@@ -25,6 +25,8 @@
     "fix.ui.desc": "In wide scenes the HUD, menus, text and minimap keep their 16:9 size and shape in a centred box; damage numbers and cursors stay on their targets. Off: the UI is stretched to the window width.",
     "fix.fills.name": "Fix: full-screen fills",
     "fix.fills.desc": "In wide scenes, menu and message dims and the Esc backdrop cover the whole window, and textured menu backgrounds get a blurred side fill. Needs the UI fix. Off: they cover only the centred 16:9 box.",
+    "fix.videopage.name": "Fix: Video page crash",
+    "fix.videopage.desc": "Guards a crash in the game itself: at a resolution its Video page does not list, the game can exit with 0xC0000409 while the title loads. The page then shows the nearest listed size instead; your resolution is not changed. On in every mode, including dependency-only. Applies at the next start (the page is built when the title loads).",
     "readout.imgui.name": "Show the policy readout",
     "readout.imgui.desc": "A line at the bottom left with the render size, the 16:9 box and the current wide/pillarbox policy and its reason. Not drawn in dependency-only mode."
 }

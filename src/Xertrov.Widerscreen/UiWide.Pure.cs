@@ -103,6 +103,13 @@ internal static class MinimapContent {
         return (xb + half) / 256.0 - 1.0;
     }
 
+    /// <summary>The minimap camera's aspect (+0x654, +0x150) in a wide 3D scene (review M1). While the UI fix is
+    ///     active: the target's, like the main camera (<paramref name="widened"/>), with the clip translation
+    ///     (<see cref="ProjM20"/>) moving the content over the centred panel. Otherwise the stock value the chained
+    ///     original stored (<paramref name="stock"/>): in the full-target viewport the map then scales with the
+    ///     stretched panel (step 3 review M4).</summary>
+    public static float CameraAspect(bool ui_active, float stock, float widened) => ui_active ? widened : stock;
+
     /// <summary>The projection entry [2][0] (index 8) for widen factor <paramref name="k"/>: -t, t = o (1/k - 1).</summary>
     public static float ProjM20(int type, bool blitz, double k) =>
         k <= 1.0 ? 0f : (float)(-(PanelNdc(type, blitz) * (1.0 / k - 1.0)));
@@ -126,6 +133,42 @@ internal static class NumberCull {
 
     /// <summary>The clamped popup base x for a wider screen: the game's clamp moved out by the bias each side.</summary>
     public static int ClampX(int raw_x, int bias) => Math.Clamp(raw_x, CLAMP_LO - bias, CLAMP_HI + bias);
+}
+
+/// <summary>Review M2: the enemy limit bar's cull, widened. MsGetChrLimitBarFlag 0x00795250 projects the actor
+///     (P1, UI units about the centre), converts x to PS2 units (x / 3.75 + 256, truncated) and drops the bar when
+///     that x is above 0x200 unsigned (cmp ebx, 0x200 / ja at 0x00795389, imm32 at 0x0079538b; negative x too). While
+///     it runs, P1's x is shifted right by <see cref="UiShift"/> UI units (= <see cref="Bias"/> PS2 units), the bound
+///     grows by 2 x Bias, and the x it stores at +0xF54 gets the bias back.</summary>
+internal static class LimitBarCull {
+    /// <summary>The stock immediate at 0x0079538b.</summary>
+    public const int IMM = 0x200;
+    /// <summary>+0xF54 when the actor's point is behind the camera (the flag is 0, nothing drawn).</summary>
+    public const int BEHIND = -0x200;
+    /// <summary>A value MsGetChrLimitBarFlag never stores, put in +0xF54 before the call: still there afterwards means
+    ///     it returned early (no bar, or magic 0x130/0x254) and wrote nothing.</summary>
+    public const int SENTINEL = int.MinValue + 0x5A5A;
+
+    /// <summary>The bias in PS2 units: the side extent rounded up to a multiple of 4, so the UI shift (3.75 x bias) is
+    ///     a whole number of UI units and the truncated PS2 x moves by exactly the bias.</summary>
+    public static int Bias(double k) { int e = UiMath.SideExtentPs2Ceil(k); return (e + 3) / 4 * 4; }
+
+    /// <summary>The same in P1's UI units (1920 / 512 = 3.75 per PS2 unit).</summary>
+    public static int UiShift(int bias) => bias * 15 / 4;
+
+    public static int Imm(int bias) => IMM + 2 * bias;
+
+    /// <summary>The PS2 x the game computes from P1's x: trunc(x / 3.75 + 256) (0x0079532d..0x00795342; f32 maths,
+    ///     ftol truncates).</summary>
+    public static int Ps2X(int ui_x) => (int)(ui_x / 3.75f + 256.0);
+
+    /// <summary>The game's test: drawn when x is 0..imm (unsigned compare).</summary>
+    public static bool Drawn(int ps2_x, int imm) => (uint)ps2_x <= (uint)imm;
+
+    /// <summary>+0xF54 after the call: the sentinel -> <paramref name="saved"/> (nothing was written); behind (-0x200)
+    ///     stays; anything else gets the bias taken back off.</summary>
+    public static int Unbias(int after, int saved, int bias) =>
+        after == SENTINEL ? saved : after == BEHIND ? BEHIND : after - bias;
 }
 
 /// <summary>A Tk quad in PS2 units: x0, y0, x1, y1.</summary>
@@ -158,12 +201,15 @@ internal static class Fills {
     /// <summary>Blur taps (texel offsets, u and v): a 3 x 3 grid, step <see cref="BLUR_STEP"/> texels, a box blur of
     ///     about 3 steps square before the band is stretched over the strip (which smears it further in x).</summary>
     public const float BLUR_STEP = 18f;
-    /// <summary>The darkening of the side fill: a black NoTexture quad at this alpha (Tk byte) over the blurred art.
-    ///     Measured live (Triangle menu, 2560x1080): strips x 0.70 of the undarkened fill, the "Blurred" mockup's 0.7.</summary>
+    /// <summary>The darkening of the side fill as a black quad's alpha (Tk byte): measured live (Triangle menu,
+    ///     2560x1080) as strips x 0.70 of the undarkened fill, the "Blurred" mockup's 0.7. Since review L2 it is folded
+    ///     into the taps' colour (<see cref="TAP_RGB"/>) so it never darkens what lies under a fading fill.</summary>
     public const int DARKEN_ALPHA = 0x26;
+    /// <summary>The taps' rgb byte: 0x80 (the art at its own brightness) x (1 - DARKEN_ALPHA / 0x80) = 0x5A.</summary>
+    public const int TAP_RGB = 0x80 - DARKEN_ALPHA;
 
     /// <summary>One draw of the blurred side fill: the strip rect, the art rect sampled (texels), and the tap's
-    ///     alpha byte (0x80 w: tap i of n has weight w = 1/i, a running mean; see TapColour).</summary>
+    ///     alpha byte at full art (0x80 / i for tap i of n: a running mean; see TapAlpha for a fading art).</summary>
     internal readonly record struct Tap(Ps2Rect Dst, float U0, float V0, float U1, float V1, int Colour);
 
     /// <summary>The taps for one side: the band (texels <paramref name="u0"/>..<paramref name="u1"/>, inset by one
@@ -174,16 +220,32 @@ internal static class Fills {
         for (int dy = -1; dy <= 1; dy++) {
             for (int dx = -1; dx <= 1; dx++) {
                 float du = dx * BLUR_STEP, dv = dy * BLUR_STEP;
-                int colour = (int)Math.Round(0x80 / (double)(i + 1));
+                int colour = TapAlpha(i, 9, 1.0);
                 taps[i++] = new Tap(dst, u0 + du, BLUR_STEP + dv, u1 + du, ART_V - BLUR_STEP + dv, colour);
             }
         }
         return taps;
     }
 
-    /// <summary>A tap's colour word: rgb 0x80 (the art at its own brightness) and alpha <paramref name="a"/> (the tap's
-    ///     weight), so with the menu blend each tap lays the art over the running mean with weight a / 0x80.</summary>
-    public static uint TapColour(int a) => 0x00808080u | (uint)Math.Clamp(a, 0, 255) << 24;
+    /// <summary>Review L2: the alpha byte of tap <paramref name="i"/> (0-based) of <paramref name="n"/> when the art
+    ///     draws at <paramref name="fade"/> (0..1). Weight w = f / (n - (n - j) f) for j = i + 1, so the strip ends as
+    ///     f x mean(taps) + (1 - f) x what was under it: the same lerp as the faded art. f = 1: w = 1 / j.</summary>
+    public static int TapAlpha(int i, int n, double fade) {
+        double f = Math.Clamp(fade, 0.0, 1.0);
+        if (f <= 0) { return 0; }
+        int j = i + 1;
+        return (int)Math.Round(0x80 * f / (n - (n - j) * f));
+    }
+
+    /// <summary>The fade of the menu art: min(a0, a1) / 0x80 of the colours the game drew it with (TODrawMenuBG: 0x80;
+    ///     TODrawMenuBGC2: c0, c1), 0..1.</summary>
+    public static double Fade(uint c0, uint c1) => Math.Clamp(Math.Min(c0 >> 24, c1 >> 24) / (double)0x80, 0.0, 1.0);
+
+    /// <summary>A tap's colour word: rgb <see cref="TAP_RGB"/> (the art darkened) and alpha <paramref name="a"/> (the
+    ///     tap's weight); the menu blend (ONE, INV_SRC_ALPHA, premultiplied) lays the darkened art over what is
+    ///     there with weight a / 0x80.</summary>
+    public static uint TapColour(int a) =>
+        (uint)TAP_RGB * 0x010101u | (uint)Math.Clamp(a, 0, 255) << 24;
 
     /// <summary>A Tk colour word (r, g, b, a bytes from the low end) with every channel = <paramref name="c"/>.</summary>
     public static uint Grey(int c) { uint b = (uint)Math.Clamp(c, 0, 255); return b | b << 8 | b << 16 | b << 24; }
@@ -204,4 +266,49 @@ internal static class Fills {
         if (window.IsEmpty || iggy.W <= 0 || iggy.W >= window.W) { return (RectI.Empty, RectI.Empty); }
         return (new RectI(0, 0, iggy.X, window.H), new RectI(iggy.Right, 0, window.W - iggy.Right, window.H));
     }
+}
+
+/// <summary>L4: the flashback / dream filter (graphicDrawDream 0x0063df70). Rule (Max, 2026-12-02): a translucent filter
+///     covers 100 % of the target. The game draws three full-box quads over live 3D (Noise.dds grain, tiled, u span
+///     1.875; a flat sepia 0xba9e55; Vignette.dds 0..1) and, every third frame, three 10.5-unit dirt sparks, all at the
+///     alphas packed in one imm32 (0x5ac81e6e at 0x0063df89). In a wide target the mod zeroes that imm32 (the game's
+///     own box-sized draws become invisible) and draws the layers again, widened: x about the centre by k, the grain's u
+///     span scaled by k (texel size kept), the vignette stretched with its quad (its dark edges at the window edges),
+///     sparks at their size with x spread over the window.</summary>
+internal static class Dream {
+    /// <summary>The imm32 of <c>mov [ebp-0x270], 0x5ac81e6e</c> at 0x0063df83 (bytes c7 85 90 fd ff ff, imm at +6).</summary>
+    public const uint ALPHAS = 0x5ac81e6eu;
+    /// <summary>Which byte of <see cref="ALPHAS"/> each layer uses (0x0063e0bb, 0x0063e190, 0x0063e218, 0x0063e2ea).</summary>
+    public const int SPARK_BYTE = 0, NOISE_BYTE = 1, VIGNETTE_BYTE = 2, SEPIA_BYTE = 3;
+
+    /// <summary>Whether the alpha fade applies (0x0063df94..0x0063dfc4): dream levels 0..5 except map 0x86 at scenario
+    ///     0x38e level 0.</summary>
+    public static bool Gated(int map, int scenario, int level) =>
+        !(map == 0x86 && scenario == 0x38e && level == 0) && level < 6 && level != -1;
+
+    /// <summary>Whether graphicDrawDream draws anything this call: a gated level returns early while the draw flag
+    ///     (0x012ffae8) is clear or the fade (f32 0x012ffaf4) is 1.0.</summary>
+    public static bool Draws(int map, int scenario, int level, int flag, float fade) =>
+        !(Gated(map, scenario, level) && (flag == 0 || fade == 1.0f));
+
+    /// <summary>A layer's alpha as the game computes it: the byte x (1 - fade), truncated (FLDCW | 0xc00), when gated.</summary>
+    public static int Alpha(int layer_byte, bool gated, float fade) {
+        int b = (int)(ALPHAS >> (8 * layer_byte)) & 0xff;
+        return gated ? (int)(b * (1.0 - fade)) : b;
+    }
+
+    /// <summary>A PS2 x widened about the screen centre (256) by k.</summary>
+    public static float WideX(float x, double k) => (float)(256.0 + (x - 256.0) * k);
+
+    /// <summary>A tiled texture's u range scaled about its centre by k (the texel size on screen is kept).</summary>
+    public static (float U0, float U1) WideU(float u0, float u1, double k) {
+        double c = (u0 + u1) / 2.0, h = (u1 - u0) / 2.0 * k;
+        return ((float)(c - h), (float)(c + h));
+    }
+
+    /// <summary>The spark size (PS2 units), as the game draws them.</summary>
+    public const float SPARK = 10.5f;
+
+    /// <summary>A spark's left x for a uniform r in 0..1: the game's r x 512, spread over the window (size kept).</summary>
+    public static float SparkX(double r, double k) => WideX((float)(r * UiMath.PS2_W), k);
 }
