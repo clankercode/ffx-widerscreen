@@ -61,8 +61,9 @@ public sealed record UiLayoutContext {
 
 /// <summary>A layout callback: gets the placement so far (widerscreen's default, then each earlier callback's result)
 ///     and returns the placement to use. Return <paramref name="current"/> to leave the group alone. Runs on the game
-///     thread once per game update per group; keep it cheap and never throw (a callback that throws is skipped and
-///     logged).</summary>
+///     thread once per game update per group while the UI is widened (mode full, fix.ui on, a wide 3D scene); keep it
+///     cheap and never throw (a callback that throws is skipped and logged). A spread or offset moves the group only
+///     inside the widened UI; a scale or hide applies there too.</summary>
 public delegate UiPlacement UiLayoutCallback(UiLayoutContext context, UiPlacement current);
 
 /// <summary>The layout layer of the live widerscreen module (API 1.2). The module implements this interface next to
@@ -77,6 +78,7 @@ public interface IWiderscreenLayout {
     IDisposable RegisterLayout(UiLayoutCallback callback, int priority = 0);
 
     /// <summary>The placement in force for <paramref name="group_id"/> after every callback (the identity for an
-    ///     unknown id or before the first game update).</summary>
+    ///     unknown id or before the first game update). Callbacks run only while widerscreen widens the UI (mode full,
+    ///     fix.ui on, a wide 3D scene); otherwise this is widerscreen's default with spread 0 and nothing moves.</summary>
     UiPlacement GetPlacement(string group_id);
 }
