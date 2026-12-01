@@ -362,7 +362,7 @@ public class GameSideAddressTests {
 public class DreamTests {
     [Fact]
     public void draws_follows_the_game_gate() {
-        Assert.True(Dream.Draws(0xa5, 0, 0, 1, 0.5f));                // Liki flashback, fading in
+        Assert.True(Dream.Draws(0xa5, 0, 0, 1, 0.5f));                // Zanarkand flashback, fading in
         Assert.False(Dream.Draws(0xa5, 0, 0, 0, 0f));                 // flag clear: returns early
         Assert.False(Dream.Draws(0xa5, 0, 0, 1, 1.0f));               // fade 1.0: returns early
         Assert.True(Dream.Draws(0xa5, 0, 6, 0, 1.0f));                // level >= 6: not gated
@@ -370,31 +370,37 @@ public class DreamTests {
     }
 
     [Fact]
-    public void grain_continues_its_tiling_into_the_strips() {
-        float u0 = 0.3f, u1 = 0.3f + 1.875f, e = 86f;
-        (float l0, float l1) = Dream.StripU(u0, u1, e, true);
-        (float r0, float r1) = Dream.StripU(u0, u1, e, false);
-        Assert.Equal(u0, l1); Assert.Equal(u1, r0);                   // contiguous at the box edges
-        float per = 1.875f / 512f;
-        Assert.Equal(per, (l1 - l0) / e, 5);                          // same texels per unit
-        Assert.Equal(per, (r1 - r0) / e, 5);
+    public void alphas_are_the_games_bytes_faded_and_truncated() {
+        // 0x5ac81e6e: sparks 0x6e, grain 0x1e, vignette 0xc8, sepia 0x5a (0x0063e0bb.. read bytes 1, 3, 2, 0)
+        Assert.Equal(0x1e, Dream.Alpha(Dream.NOISE_BYTE, true, 0f));
+        Assert.Equal(0x5a, Dream.Alpha(Dream.SEPIA_BYTE, true, 0f));
+        Assert.Equal(0xc8, Dream.Alpha(Dream.VIGNETTE_BYTE, true, 0f));
+        Assert.Equal(0x6e, Dream.Alpha(Dream.SPARK_BYTE, true, 0f));
+        Assert.Equal(100, Dream.Alpha(Dream.VIGNETTE_BYTE, true, 0.5f));
+        Assert.Equal(45, Dream.Alpha(Dream.SEPIA_BYTE, true, 0.5f));   // 0x5a = 90 -> 45
     }
 
     [Fact]
-    public void vignette_strips_use_its_edge_column() {
-        (float l0, float l1) = Dream.EdgeU(0f, 1f, true);
-        (float r0, float r1) = Dream.EdgeU(0f, 1f, false);
-        Assert.Equal((0f, 1f / 512f), (l0, l1));
-        Assert.Equal((1f - 1f / 512f, 1f), (r0, r1));
-    }
-
-    [Fact]
-    public void strip_sparks_keep_the_box_density_and_land_in_the_strips() {
-        Assert.Equal(1, Dream.StripSparks(86f));                      // 21:9: 3 x 172 / 512 = 1.0
-        Assert.Equal(3, Dream.StripSparks(256f));                     // 32:9
-        foreach (double r in new[] { 0.0, 0.25, 0.49, 0.51, 0.99 }) {
-            float x = Dream.StripSparkX(r, 256f);
-            Assert.True((x >= -256f && x < 0f) || (x >= 512f && x < 768f), $"r {r}: x {x}");
+    public void layers_cover_the_whole_window() {
+        foreach (double k in new[] { 4.0 / 3.0, 2.0 }) {
+            float e = UiMath.SideExtentPs2(k);
+            Assert.Equal(-e, Dream.WideX(0f, k), 3);                  // left window edge
+            Assert.Equal(512f + e, Dream.WideX(512f, k), 3);          // right window edge
+            Assert.Equal(256f, Dream.WideX(256f, k));
         }
+    }
+
+    [Fact]
+    public void grain_keeps_its_texel_size() {
+        (float u0, float u1) = Dream.WideU(0.3f, 0.3f + 1.875f, 2.0);
+        Assert.Equal(1.875f * 2f, u1 - u0, 4);                        // twice the width -> twice the u span
+        Assert.Equal(0.3f + 1.875f / 2f, (u0 + u1) / 2f, 4);           // about its centre
+    }
+
+    [Fact]
+    public void sparks_spread_over_the_window() {
+        Assert.Equal(-256f, Dream.SparkX(0.0, 2.0));
+        Assert.Equal(256f, Dream.SparkX(0.5, 2.0));
+        Assert.Equal(768f, Dream.SparkX(1.0, 2.0));
     }
 }
