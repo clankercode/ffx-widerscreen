@@ -20,15 +20,16 @@
 //       target's aspect, so the final copy fills the window instead of pillarboxing.
 //     PhyreScene_setCameraAspectRatio 0x0066cbe0 (hook, chains, then corrects): in a 3D scene the main camera (+0xdc)
 //       gets a * 3/4 * target aspect instead of a * 3/4 * 16/9 (Hor+: the vertical field of view is untouched). The
-//       minimap camera (+0x654) keeps the stock 16/9 value (step 3 review M4). Split-screen (+0x10d8c == 1) is left
-//       alone.
+//       minimap camera (+0x654) keeps the stock 16/9 value (step 3 review M4) unless the step 4 UI fix is active:
+//       then it gets the target aspect too, with a clip translation that puts its content over the centred panel
+//       (WiderscreenModule.Ui.cs). Split-screen (+0x10d8c == 1) is left alone.
 //     IggyMenuManager_setViewportRect 0x00a26bd0 (hook): while the copy fills the window, the Iggy menus still get
 //       the stock centred 16:9 rectangle (the same maths the game uses for a pillarbox).
 //     Re-fit on every applied policy change, and while wide on a change of the wanted target (render.aspect or the
 //       custom aspect changed live: WideRefit), from the game thread (PreUpdate, inside Sg_MainLoop): syncRender
 //       0x005bc3f0 then graphicResize 0x00642cd0 (PhyreScene_resize: target, post-process targets, effects), the
 //       order PApplication_frame uses for its own resize; then the camera is set again with the last frustum aspect.
-//     The UI cameras stay at 16:9 (step 4), so the 2D UI is stretched in wide scenes for now.
+// - Unstretched UI (fix group "ui", step 4): WiderscreenModule.Ui.cs.
 // - State readout: every game update reads the window, back buffer and scene-target sizes and the policy inputs,
 //   publishes an immutable WiderscreenState when anything changed, logs one line, and raises the API events.
 // - Hook check (review M1): Fahrenheit alpha12 only queues hooks at init and installs them after every module's init
@@ -47,7 +48,7 @@ using Xertrov.Widerscreen.Api;
 namespace Xertrov.Widerscreen;
 
 [FhLoad(FhGameId.FFX)]
-public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
+public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
     // ---- settings ----
     private sealed class WiderscreenSettings : FhSettingProvider<WiderscreenModule> {
@@ -62,14 +63,18 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
         public readonly FhSettingNumber<int> anchor        = new("ui.anchor", 0, 0, 1, 1);
         public readonly FhSettingToggle      fix_resolution = new("fix.resolution", true);
         public readonly FhSettingToggle      fix_wide3d     = new("fix.wide3d", true);
+        public readonly FhSettingToggle      fix_ui         = new("fix.ui", true);
+        public readonly FhSettingToggle      fix_fills      = new("fix.fills", true);
         public readonly FhSettingToggle      readout_imgui  = new("readout.imgui", false);
 
         protected override IEnumerable<FhSetting> get() =>
-            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, fix_resolution, fix_wide3d, readout_imgui];
+            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, fix_resolution, fix_wide3d, fix_ui,
+             fix_fills, readout_imgui];
 
         public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
                                                 aspect_w.get(), aspect_h.get(), anchor.get(),
-                                                fix_resolution.get(), readout_imgui.get(), fix_wide3d.get());
+                                                fix_resolution.get(), readout_imgui.get(), fix_wide3d.get(),
+                                                fix_ui.get(), fix_fills.get());
     }
 
     // ---- game addresses (offsets = VA - 0x400000) ----
@@ -166,7 +171,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
         _logger.Info($"xertrov.widerscreen {mod_context.Manifest.Version} (API {ApiVersion.Text}): mode {WsState.Name(_cfg.Mode)}, " +
                      $"render {(_cfg.RenderWidth == 0 && _cfg.RenderHeight == 0 ? "game" : $"{_cfg.RenderWidth}x{_cfg.RenderHeight}")}, " +
                      $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, " +
-                     $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
+                     $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
 
         // hook() only queues here (alpha12); a failed install shows up in check_hooks on the first update.
         bool ok = at<CreateWindowFn>(OFF_CREATE_WINDOW).hook(this, h_create_window)
@@ -178,6 +183,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
                      && at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).hook(this, h_set_camera_aspect)
                      && at<IggyViewportFn>(OFF_IGGY_VIEWPORT).hook(this, h_iggy_viewport);
         if (!_wide3d_hooks) { _logger.Error("could not queue the wide-3D hooks; every scene stays 16:9"); }
+        init_ui();                                          // step 4 (WiderscreenModule.Ui.cs)
         FhApi.Events.Common.GameLoop.PreUpdate.subscribe(_ => on_update());
         return ok;
     }
@@ -265,6 +271,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
             }
         }
         check_wide3d_hooks();
+        check_ui_hooks();
         string missing = (apply_in ? "" : " PWindowWin32Base_applyScreenMode 0x0062bf00")
                        + (display_in ? "" : " Renderer_SetDisplayMode 0x0058df00");
         if (missing.Length == 0) { return; }
@@ -302,11 +309,12 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     }
 
     /// <summary>PhyreScene_setCameraAspectRatio: the game's own work first, then, while wide in a 3D scene, the main
-    ///     camera gets the target's aspect in place of 16:9 (the minimap camera keeps 16:9).</summary>
+    ///     camera gets the target's aspect in place of 16:9 (the minimap camera only while the UI fix is active).</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_set_camera_aspect(nint scene, float a) {
         _last_frustum_aspect = a;
         at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).chain_from(h_set_camera_aspect).fnptr!(scene, a);
+        _minimap_widened = false;                           // the original just stored the stock aspect
         if (!_wide || scene == 0) { return; }
         try { widen_cameras((byte*)scene, a); }
         catch (Exception e) { _logger.Error($"set_camera_aspect: {e.Message}"); }
@@ -318,11 +326,18 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
         if (*FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) == 0 || *(int*)(scene + SCENE_SPLIT_SCREEN) == 1) { return; }
         if (!Coordinates.WiderThan16x9(target)) { return; }
         float aspect = Wide3DMath.CameraAspect(a, Wide3DMath.Ratio(target));
-        // Main camera only. The minimap camera (+0x654) keeps the stock 16/9 the chained original stored (review M4):
-        // in step 3's full-target viewport the map's size and its offset from the centre then both scale by W/1920,
-        // so it stays consistent with the stretched panel, scissor and markers; in step 4's centred box viewport
-        // (aspect note 8.8) 16/9 is the aspect it needs.
         set_camera_aspect(*(byte**)(scene + SCENE_CAMERA_MAIN), aspect);
+        // Minimap camera (review M1): the target aspect plus the clip translation only while the UI fix is active
+        // (decided here from the same inputs as update_ui, so it never lags an update); otherwise the stock value
+        // the chained original stored (step 3 review M4).
+        bool ui = ui_active_now(scene, target);
+        if (ui) {
+            byte* mm = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
+            float stock = mm == null ? aspect : *(float*)(mm + CAMERA_ASPECT);
+            set_camera_aspect(mm, MinimapContent.CameraAspect(ui, stock, aspect));
+            apply_minimap_offset(scene, target);
+        }
+        _minimap_widened = ui;
     }
 
     /// <summary>Sets the cameras again through the game's own function (and so through the hook above) with the last
@@ -435,6 +450,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
                 // the hook above): the cameras still have the old aspect until the game next sets them
                 reapply_camera(scene);
             }
+            update_ui(scene, cfg, target);                  // step 4: UI cameras, cull, fills (WiderscreenModule.Ui.cs)
             WiderscreenState old = _state;
             WiderscreenState next = WsState.Build(old.Sequence, cfg, window, render, target, inp, _debounce.Applied, source);
             if (WsState.SameContent(old, next)) { return; }
@@ -466,7 +482,8 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     private void log_config_change(WsConfig old, WsConfig cfg) {
         _logger.Info($"settings changed: mode {WsState.Name(cfg.Mode)}, render {cfg.RenderWidth}x{cfg.RenderHeight}, " +
                      $"aspect {WsState.Name(cfg.Aspect)} ({cfg.AspectW}:{cfg.AspectH}), anchor {cfg.AnchorMode}, " +
-                     $"fix.resolution {cfg.FixResolution}, fix.wide3d {cfg.FixWide3D}, readout.imgui {cfg.ReadoutImgui}");
+                     $"fix.resolution {cfg.FixResolution}, fix.wide3d {cfg.FixWide3D}, fix.ui {cfg.FixUi}, fix.fills {cfg.FixFills}, " +
+                     $"readout.imgui {cfg.ReadoutImgui}");
         if (old.Mode != cfg.Mode || old.RenderWidth != cfg.RenderWidth || old.RenderHeight != cfg.RenderHeight
             || old.FixResolution != cfg.FixResolution) {
             _logger.Info("the render size, mode and fix.resolution apply at the next game start");
@@ -511,6 +528,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     // ---- render thread: optional ImGui line ----
 
     public override void render_imgui() {
+        render_esc_strips();                                // step 4: the Esc backdrop beside the Iggy rect
         // dependency-only: nothing on screen, not even the readout (the log line still records every change)
         if (!_cfg.ReadoutImgui || _cfg.Mode == WiderscreenMode.DependencyOnly) { return; }
         string line = _readout;

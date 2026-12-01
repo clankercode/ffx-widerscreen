@@ -18,7 +18,11 @@
     "fix.resolution.name": "Fix: resolution override",
     "fix.resolution.desc": "Use the render width and height above instead of the game's Resolution setting. Applies at the next start.",
     "fix.wide3d.name": "Fix: wide 3D",
-    "fix.wide3d.desc": "Real-time 3D scenes (fields, battles, events) fill a window wider than 16:9, with the same vertical view (Hor+). Off: every scene is pillarboxed 16:9 as in the stock game. The UI is not widened yet and looks stretched in wide scenes.",
+    "fix.wide3d.desc": "Real-time 3D scenes (fields, battles, events) fill a window wider than 16:9, with the same vertical view (Hor+). Off: every scene is pillarboxed 16:9 as in the stock game.",
+    "fix.ui.name": "Fix: unstretched UI",
+    "fix.ui.desc": "In wide scenes the HUD, menus, text and minimap keep their 16:9 size and shape in a centred box; damage numbers and cursors stay on their targets. Off: the UI is stretched to the window width.",
+    "fix.fills.name": "Fix: full-screen fills",
+    "fix.fills.desc": "In wide scenes, menu and message dims and the Esc backdrop cover the whole window, and textured menu backgrounds get a blurred side fill. Needs the UI fix. Off: they cover only the centred 16:9 box.",
     "readout.imgui.name": "Show the policy readout",
     "readout.imgui.desc": "A line at the bottom left with the render size, the 16:9 box and the current wide/pillarbox policy and its reason. Not drawn in dependency-only mode."
 }

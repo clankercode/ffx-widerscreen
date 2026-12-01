@@ -1,0 +1,400 @@
+using Xertrov.Widerscreen.Api;
+using Xunit;
+
+namespace Xertrov.Widerscreen.Tests;
+
+public class UiMathTests {
+    private static WsConfig cfg(int mode = 0, bool fix_ui = true) =>
+        WsConfig.From(mode, 0, 0, 1, 21, 9, 0, true, false, true, fix_ui, true);
+
+    private static readonly SizeI W21 = new(2560, 1080), W32 = new(5120, 1440), S169 = new(1920, 1080);
+
+    [Fact]
+    public void active_only_when_full_fix_on_wide_and_wider_than_16x9() {
+        Assert.True(UiMath.Active(cfg(), true, W21));
+        Assert.False(UiMath.Active(cfg(), false, W21));                // policy pillarbox
+        Assert.False(UiMath.Active(cfg(fix_ui: false), true, W21));    // fix.ui off
+        Assert.False(UiMath.Active(cfg(mode: 1), true, W21));          // dependency-only
+        Assert.False(UiMath.Active(cfg(), true, S169));                // 16:9 target
+        Assert.False(UiMath.Active(cfg(), true, SizeI.Zero));
+    }
+
+    [Fact]
+    public void camera_aspect_is_the_targets_or_the_games_16x9() {
+        Assert.Equal(2560f / 1080f, UiMath.CameraAspect(true, W21));
+        Assert.Equal(5120f / 1440f, UiMath.CameraAspect(true, W32));
+        // bit-exact stock value (f32 0x00b41cf0 = 0x3fe38e39)
+        Assert.Equal(0x3fe38e39, BitConverter.SingleToInt32Bits(UiMath.CameraAspect(false, W21)));
+    }
+
+    [Fact]
+    public void ortho_box_keeps_1920_ui_units_centred() {
+        // ortho width = 2 * 540 * aspect: at the target aspect the 1920-wide UI box covers 1920 / (1080 * a) of the
+        // target, i.e. exactly the 16:9 box's pixels: 1920 px of 2560 at 21:9, 2560 of 5120 at 32:9
+        foreach (SizeI t in new[] { W21, W32, new SizeI(3440, 1440), new SizeI(2000, 900) }) {
+            double a = UiMath.CameraAspect(true, t);
+            double box_px = 1920.0 / (2 * 540 * a) * t.W;
+            Assert.Equal(Coordinates.Fit16x9(t).W, box_px, 0);
+        }
+    }
+
+    [Fact]
+    public void widen_and_side_extent() {
+        Assert.Equal(1.0, UiMath.Widen(false, W21));
+        Assert.Equal(4.0 / 3.0, UiMath.Widen(true, W21), 4);
+        Assert.Equal(2.0, UiMath.Widen(true, W32), 4);
+        Assert.Equal(85.33, UiMath.SideExtentPs2(4.0 / 3.0), 1);       // 256 / 3 at 2560x1080 (21.33:9)
+        Assert.Equal(256f, UiMath.SideExtentPs2(2.0), 2);
+        Assert.Equal(0f, UiMath.SideExtentPs2(1.0));
+        Assert.Equal(86, UiMath.SideExtentPs2Ceil(4.0 / 3.0));
+        Assert.Equal(256, UiMath.SideExtentPs2Ceil(2.0000001));        // float noise does not add a unit
+        Assert.Equal(0, UiMath.SideExtentPs2Ceil(1.0));
+    }
+
+    [Fact]
+    public void projected_x_scales_about_the_centre() {
+        Assert.Equal(480, UiMath.ProjectX(480, 1.0));
+        Assert.Equal(640, UiMath.ProjectX(480, 4.0 / 3.0));
+        Assert.Equal(-1920, UiMath.ProjectX(-960, 2.0));
+        Assert.Equal(0, UiMath.ProjectX(0, 2.0));
+    }
+}
+
+public class MinimapScissorTests {
+    [Fact]
+    public void the_box_is_the_16x9_fit_centred() {
+        Assert.Equal((1920, 320), MinimapScissor.Box(new SizeI(2560, 1080)));
+        Assert.Equal((2560, 1280), MinimapScissor.Box(new SizeI(5120, 1440)));
+        Assert.Equal((1280, 0), MinimapScissor.Box(new SizeI(1280, 720)));   // stock: not wider
+    }
+
+    [Fact]
+    public void formulas_match_the_game_on_a_16x9_target() {
+        // 1280x720, ffx-rust ui-draw.md capture fw1-a: scissor [97, 56, 337, 236] (x0, y0, x1, y1): x 97, 240 wide
+        // (the "Y" getter's value, from the width), 180 high (Size)
+        Assert.Equal(97, MinimapScissor.X(1280, 0, 1, false));
+        Assert.Equal(240, MinimapScissor.Y(1280, false));            // 1280 * 96 / 512
+        Assert.Equal(180, MinimapScissor.Size(1280, false));         // 1280 * 104 * 9 / 16 / 416
+        // the uiwide UEWASM measurement at 1680x720 with the 16:9 box: [297, 56, 240, 180] = stock + 200
+        (int w, int left) = MinimapScissor.Box(new SizeI(1680, 720));
+        Assert.Equal(297, MinimapScissor.X(w, left, 1, false));
+        Assert.Equal(180, MinimapScissor.Size(w, false));
+    }
+
+    [Fact]
+    public void wide_target_gives_the_stock_panel_moved_by_the_box_left() {
+        (int w, int left) = MinimapScissor.Box(new SizeI(2560, 1080));
+        Assert.Equal(MinimapScissor.Size(1920, false), MinimapScissor.Size(w, false));
+        Assert.Equal(MinimapScissor.X(1920, 0, 1, false) + 320, MinimapScissor.X(w, left, 1, false));
+        Assert.Equal(MinimapScissor.X(1920, 0, 3, false) + 320, MinimapScissor.X(w, left, 3, false));
+        Assert.Equal(MinimapScissor.Y(1920, false), MinimapScissor.Y(w, false));
+        Assert.Equal(0, MinimapScissor.X(w, 0, 0, false));           // no minimap type: x 0 as the game
+    }
+
+    [Fact]
+    public void blitzball_variant() {
+        Assert.Equal(368.75f, MinimapScissor.XBase(3, true));
+        Assert.Equal((int)(1920.0 * 120.25 * 0.0625 * 9.0 / 416.0), MinimapScissor.Size(1920, true));
+        Assert.Equal((int)(1920.0 * 111 / 512), MinimapScissor.Y(1920, true));
+    }
+}
+
+public class NumberCullTests {
+    [Fact]
+    public void bias_and_immediates() {
+        Assert.Equal(0, NumberCull.Bias(1.0));
+        Assert.Equal(86, NumberCull.Bias(4.0 / 3.0));
+        Assert.Equal(256, NumberCull.Bias(2.0));
+        Assert.Equal(0x209, NumberCull.CounterImm(0));
+        Assert.Equal(0x200, NumberCull.PopupImm(0));
+        Assert.Equal(0x209 + 512, NumberCull.CounterImm(256));
+        Assert.Equal(0x200 + 512, NumberCull.PopupImm(256));
+    }
+
+    [Fact]
+    public void a_number_at_the_wide_edge_passes_the_widened_cull_and_lands_back() {
+        // an actor projected at PS2 x -60 (left of the old box) at 32:9: bias 256 -> 196 in the biased frame
+        int bias = NumberCull.Bias(2.0);
+        int x = -60 + bias;
+        Assert.True(x >= 0 && x <= NumberCull.PopupImm(bias));       // drawn
+        Assert.True(-60 + 0 < 0);                                     // stock: culled (x + w >= 0 fails for w < 60)
+        Assert.Equal(-60, x - bias);                                  // the record goes back to its real place
+        // right edge: 512 + 200 at 32:9
+        Assert.True(712 + bias <= NumberCull.PopupImm(bias));
+        Assert.False(712 <= NumberCull.POPUP_IMM);
+    }
+
+    [Fact]
+    public void the_clamp_widens_with_the_screen() {
+        Assert.Equal(NumberCull.CLAMP_LO, NumberCull.ClampX(-500, 0));
+        Assert.Equal(NumberCull.CLAMP_HI, NumberCull.ClampX(900, 0));
+        Assert.Equal(NumberCull.CLAMP_LO - 256, NumberCull.ClampX(-500, 256));
+        Assert.Equal(NumberCull.CLAMP_HI + 256, NumberCull.ClampX(900, 256));
+        Assert.Equal(300, NumberCull.ClampX(300, 256));
+    }
+}
+
+public class FillsTests {
+    [Fact]
+    public void side_strips_cover_the_extent_each_side() {
+        (Ps2Rect l, Ps2Rect r) = Fills.Sides(86f, 0f, 416f);
+        Assert.Equal(new Ps2Rect(-86f, 0f, 0f, 416f), l);
+        Assert.Equal(new Ps2Rect(512f, 0f, 598f, 416f), r);
+    }
+
+    [Fact]
+    public void the_extent_reaches_the_window_edge() {
+        // the UI box maps PS2 512 to the 16:9 box's pixels; the strip must reach the target edge
+        foreach (SizeI t in new[] { new SizeI(2560, 1080), new SizeI(5120, 1440), new SizeI(3440, 1440), new SizeI(2000, 900) }) {
+            double k = UiMath.Widen(true, t);
+            int e = UiMath.SideExtentPs2Ceil(k);
+            double box = Coordinates.Fit16x9(t).W;
+            double strip_px = e * box / 512.0;
+            Assert.True(strip_px >= (t.W - box) / 2.0 - 0.01, $"{t}: {strip_px} < {(t.W - box) / 2.0}");
+            Assert.True(strip_px < (t.W - box) / 2.0 + box / 512.0 + 0.01);
+        }
+    }
+
+    [Fact]
+    public void alpha_bg_bands_as_the_game_draws_them() {
+        DimBand[] b = Fills.AlphaBgBands(0x60);
+        Assert.Equal(4, b.Length);
+        Assert.Equal(new DimBand(40f, 120f, 0x60, 0), b[0]);
+        Assert.Equal(new DimBand(296f, 376f, 0, 0x60), b[1]);
+        Assert.Equal(new DimBand(0f, 40f, 0x60, 0x60), b[2]);
+        Assert.Equal(new DimBand(376f, 416f, 0x60, 0x60), b[3]);
+        // together they cover 0..416 apart from the clear middle 120..296
+        Assert.Equal(416f - (296f - 120f), b.Sum(x => x.Y1 - x.Y0));
+    }
+
+    [Fact]
+    public void blur_taps_average_and_stay_inside_the_art() {
+        (Ps2Rect l, _) = Fills.Sides(86f, 0f, 416f);
+        (float u0, float u1) = Fills.LeftBand;
+        Fills.Tap[] taps = Fills.BlurTaps(l, u0, u1);
+        Assert.Equal(9, taps.Length);
+        // running mean: tap i (0-based) has weight 1/(i+1): 0x80, 0x40, 0x2b, 0x20, ...
+        Assert.Equal(0x80, taps[0].Colour);
+        Assert.Equal(0x805A5A5Au, Fills.TapColour(0x80));            // rgb 0x5A: darkened x 0.70 (L2: folded in)
+        Assert.Equal(0x405A5A5Au, Fills.TapColour(0x40));
+        Assert.Equal(0x40, taps[1].Colour);
+        Assert.Equal(0x20, taps[3].Colour);
+        foreach (Fills.Tap t in taps) {
+            Assert.InRange(t.U0, 0f, Fills.ART_U); Assert.InRange(t.U1, 0f, Fills.ART_U);
+            Assert.InRange(t.V0, 0f, Fills.ART_V); Assert.InRange(t.V1, 0f, Fills.ART_V);
+            Assert.Equal(l, t.Dst);
+        }
+        (float r0, float r1) = Fills.RightBand;
+        foreach (Fills.Tap t in Fills.BlurTaps(l, r0, r1)) { Assert.InRange(t.U1, 0f, Fills.ART_U); Assert.InRange(t.U0, 0f, Fills.ART_U); }
+    }
+
+    // one channel through the menu blend (ONE, INV_SRC_ALPHA; premultiplied rgb = art x TAP_RGB / 0x80)
+    private static double Strip(double fade, double under, double[] art) {
+        double v = under;
+        for (int i = 0; i < art.Length; i++) {
+            double w = Fills.TapAlpha(i, art.Length, fade) / 128.0;
+            v = art[i] * Fills.TAP_RGB / 128.0 * w + v * (1 - w);
+        }
+        return v;
+    }
+
+    [Fact]
+    public void side_fill_fades_with_the_art_as_a_lerp() {
+        // review L2: no pop at the end of a fade; strip = f x darkened mean + (1 - f) x what was under it
+        double[] art = [100, 120, 80, 90, 110, 95, 105, 85, 115];
+        double full = art.Average() * (0x80 - Fills.DARKEN_ALPHA) / 128.0;
+        foreach (double f in new[] { 0.0, 0.25, 0.5, 0.75, 1.0 }) {
+            Assert.Equal(f * full + (1 - f) * 30.0, Strip(f, 30.0, art), 0);   // within a level (byte rounding)
+        }
+        Assert.Equal(0x80 * 0.70, Fills.TAP_RGB, 0);                  // the measured x 0.70
+        for (int i = 0; i < 9; i++) { Assert.Equal((int)Math.Round(0x80 / (double)(i + 1)), Fills.TapAlpha(i, 9, 1.0)); }
+        Assert.Equal(0, Fills.TapAlpha(0, 9, 0.0));
+    }
+
+    [Fact]
+    public void fade_follows_the_lower_art_alpha() {
+        Assert.Equal(1.0, Fills.Fade(0x80808080u, 0x80808080u));
+        Assert.Equal(0.5, Fills.Fade(0x40000000u, 0x80000000u));
+        Assert.Equal(0.0, Fills.Fade(0x00000000u, 0x80000000u));
+        Assert.Equal(1.0, Fills.Fade(0xFF000000u, 0xFF000000u));
+    }
+
+    [Fact]
+    public void grey_word() {
+        Assert.Equal(0x80808080u, Fills.Grey(0x80));
+        Assert.Equal(0u, Fills.Grey(-4));
+        Assert.Equal(0xFFFFFFFFu, Fills.Grey(400));
+    }
+
+    [Fact]
+    public void esc_strips_beside_the_iggy_rect() {
+        var win = new SizeI(2560, 1080);
+        (RectI l, RectI r) = Fills.EscStrips(win, Coordinates.OutputViewport(win));
+        Assert.Equal(new RectI(0, 0, 320, 1080), l);
+        Assert.Equal(new RectI(2240, 0, 320, 1080), r);
+        (RectI l2, RectI r2) = Fills.EscStrips(new SizeI(1920, 1080), new RectI(0, 0, 1920, 1080));
+        Assert.Equal(RectI.Empty, l2); Assert.Equal(RectI.Empty, r2);
+    }
+}
+
+public class ConfigUiTests {
+    [Fact]
+    public void fix_ui_and_fills_default_on() {
+        Assert.True(WsConfig.Default.FixUi);
+        Assert.True(WsConfig.Default.FixFills);
+        WsConfig c = WsConfig.From(0, 0, 0, 1, 21, 9, 0, true, false, true, false, false);
+        Assert.False(c.FixUi);
+        Assert.False(c.FixFills);
+    }
+}
+
+public class MinimapContentTests {
+    [Fact]
+    public void panel_centre_in_stock_ndc() {
+        Assert.Equal((39 + 48) / 256.0 - 1.0, MinimapContent.PanelNdc(1, false), 6);   // top-left panel: -0.66
+        Assert.Equal((377 + 48) / 256.0 - 1.0, MinimapContent.PanelNdc(4, false), 6);  // right panel: +0.66
+        Assert.Equal(0.0, MinimapContent.PanelNdc(0, false));
+    }
+
+    [Fact]
+    public void clip_translation_brings_the_content_back_over_the_panel() {
+        // content at NDC o in the wide target lands at o (stock offset does not shrink with the aspect); the panel is
+        // at o / k. The translation t = o (1/k - 1) moves it there: o + t == o / k. Entry [2][0] = -t (w = -z).
+        foreach (double k in new[] { 4.0 / 3.0, 2.0 }) {
+            double o = MinimapContent.PanelNdc(1, false);
+            float m20 = MinimapContent.ProjM20(1, false, k);
+            Assert.Equal(o / k, o + -m20, 5);
+        }
+        Assert.Equal(0f, MinimapContent.ProjM20(1, false, 1.0));
+    }
+
+    [Fact]
+    public void minimap_camera_keeps_the_stock_aspect_unless_the_ui_fix_is_active() {
+        // review M1: fix.ui off / UI hooks missing -> step 3's M4 (stock 16/9 from the chained original)
+        float stock = (float)(1.0 * 3.0 * 0.25 * (16.0 / 9.0));
+        float wide = Wide3DMath.CameraAspect(1f, 2560f / 1080f);
+        Assert.Equal(stock, MinimapContent.CameraAspect(false, stock, wide));
+        Assert.Equal(wide, MinimapContent.CameraAspect(true, stock, wide));
+    }
+
+    [Fact]
+    public void ui_fix_is_inactive_with_fix_ui_off_or_not_wide() {
+        var t = new SizeI(2560, 1080);
+        Assert.True(UiMath.Active(WsConfig.Default, true, t));
+        Assert.False(UiMath.Active(WsConfig.Default with { FixUi = false }, true, t));
+        Assert.False(UiMath.Active(WsConfig.Default, false, t));
+        Assert.False(UiMath.Active(WsConfig.Default with { Mode = WiderscreenMode.DependencyOnly }, true, t));
+    }
+}
+
+public class LimitBarCullTests {
+    [Fact]
+    public void bias_is_a_multiple_of_4_covering_the_side_extent() {
+        Assert.Equal(0, LimitBarCull.Bias(1.0));
+        Assert.Equal(88, LimitBarCull.Bias(4.0 / 3.0));             // extent 86 -> 88
+        Assert.Equal(256, LimitBarCull.Bias(2.0));
+        Assert.Equal(330, LimitBarCull.UiShift(88));                // 88 x 3.75
+        Assert.Equal(0x200, LimitBarCull.Imm(0));
+        Assert.Equal(0x200 + 512, LimitBarCull.Imm(256));
+    }
+
+    [Theory]
+    [InlineData(2.0, 700)]      // 32:9: P1 x 1400, in the right side strip (box half-width 960, window 1920)
+    [InlineData(2.0, -900)]     // left strip, near the window edge
+    [InlineData(2.0, 1500)]     // past the window edge: still culled
+    [InlineData(4.0 / 3.0, 1250)]
+    [InlineData(4.0 / 3.0, 0)]
+    public void bar_on_screen_in_the_wide_view_is_drawn_and_lands_where_it_did(double k, int ui_x_stock) {
+        int bias = LimitBarCull.Bias(k);
+        int wide_x = UiMath.ProjectX(ui_x_stock, k);              // P1 for every caller
+        int stock_ps2 = LimitBarCull.Ps2X(wide_x);
+        int shifted_ps2 = LimitBarCull.Ps2X(wide_x + LimitBarCull.UiShift(bias));
+        bool on_screen = Math.Abs(wide_x) <= 960 * k;
+        Assert.Equal(on_screen, LimitBarCull.Drawn(shifted_ps2, LimitBarCull.Imm(bias)));
+        Assert.InRange(LimitBarCull.Unbias(shifted_ps2, 0, bias) - stock_ps2, -1, 1);   // f32 rounding at most 1
+    }
+
+    [Fact]
+    public void stock_bound_culls_a_bar_in_the_side_strip() {
+        int wide_x = UiMath.ProjectX(700, 2.0);                    // x 1400: on screen, in the right strip
+        Assert.False(LimitBarCull.Drawn(LimitBarCull.Ps2X(wide_x), LimitBarCull.IMM));
+    }
+
+    [Fact]
+    public void unbias_keeps_behind_and_restores_untouched_fields() {
+        Assert.Equal(LimitBarCull.BEHIND, LimitBarCull.Unbias(LimitBarCull.BEHIND, 7, 88));
+        Assert.Equal(7, LimitBarCull.Unbias(LimitBarCull.SENTINEL, 7, 88));
+        Assert.Equal(300, LimitBarCull.Unbias(388, 7, 88));
+    }
+}
+
+public class GameSideAddressTests {
+    private static string Ui() {
+        string dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Xertrov.Widerscreen.slnx"))) { dir = Path.GetDirectoryName(dir)!; }
+        return File.ReadAllText(Path.Combine(dir, "src/Xertrov.Widerscreen/WiderscreenModule.Ui.cs"));
+    }
+
+    [Fact]
+    public void battle_actor_table_is_the_pointer_MsGetChr_reads() {
+        // MsGetChr 0x00794020: add eax, [0x011334d4]; Fahrenheit alpha12's Globals.Battle.player_characters reads the
+        // same pointer (get_at<nint>(0xD334D4)). A hand offset 0x9334D4 once left the P2 hook a no-op (review L6).
+        string s = Ui();
+        Assert.Contains("Fahrenheit.FFX.Globals.Battle.player_characters", s);
+        Assert.DoesNotContain("0x9334D4", s);
+    }
+
+    [Fact]
+    public void limit_bar_hook_and_cull_immediate_offsets() {
+        string s = Ui();
+        Assert.Contains("OFF_LIMIT_BAR_FLAG  = 0x395250", s);    // 0x00795250 MsGetChrLimitBarFlag
+        Assert.Contains("OFF_CULL_LIMIT_BAR  = 0x39538B", s);    // 0x00795389 81 fb 00 02 00 00, imm32 at +2
+    }
+
+    [Fact]
+    public void cull_immediates_point_at_the_cmp_operands() {
+        string s = Ui();
+        Assert.Contains("OFF_CULL_COUNTER    = 0x39F7F8", s);   // 0x0079f7f7 3d 09 02 00 00
+        Assert.Contains("OFF_CULL_POPUP      = 0x39F947", s);   // 0x0079f945 81 fb 00 02 00 00
+    }
+}
+
+public class DreamTests {
+    [Fact]
+    public void draws_follows_the_game_gate() {
+        Assert.True(Dream.Draws(0xa5, 0, 0, 1, 0.5f));                // Liki flashback, fading in
+        Assert.False(Dream.Draws(0xa5, 0, 0, 0, 0f));                 // flag clear: returns early
+        Assert.False(Dream.Draws(0xa5, 0, 0, 1, 1.0f));               // fade 1.0: returns early
+        Assert.True(Dream.Draws(0xa5, 0, 6, 0, 1.0f));                // level >= 6: not gated
+        Assert.True(Dream.Draws(0x86, 0x38e, 0, 0, 1.0f));            // the one exempt case
+    }
+
+    [Fact]
+    public void grain_continues_its_tiling_into_the_strips() {
+        float u0 = 0.3f, u1 = 0.3f + 1.875f, e = 86f;
+        (float l0, float l1) = Dream.StripU(u0, u1, e, true);
+        (float r0, float r1) = Dream.StripU(u0, u1, e, false);
+        Assert.Equal(u0, l1); Assert.Equal(u1, r0);                   // contiguous at the box edges
+        float per = 1.875f / 512f;
+        Assert.Equal(per, (l1 - l0) / e, 5);                          // same texels per unit
+        Assert.Equal(per, (r1 - r0) / e, 5);
+    }
+
+    [Fact]
+    public void vignette_strips_use_its_edge_column() {
+        (float l0, float l1) = Dream.EdgeU(0f, 1f, true);
+        (float r0, float r1) = Dream.EdgeU(0f, 1f, false);
+        Assert.Equal((0f, 1f / 512f), (l0, l1));
+        Assert.Equal((1f - 1f / 512f, 1f), (r0, r1));
+    }
+
+    [Fact]
+    public void strip_sparks_keep_the_box_density_and_land_in_the_strips() {
+        Assert.Equal(1, Dream.StripSparks(86f));                      // 21:9: 3 x 172 / 512 = 1.0
+        Assert.Equal(3, Dream.StripSparks(256f));                     // 32:9
+        foreach (double r in new[] { 0.0, 0.25, 0.49, 0.51, 0.99 }) {
+            float x = Dream.StripSparkX(r, 256f);
+            Assert.True((x >= -256f && x < 0f) || (x >= 512f && x < 768f), $"r {r}: x {x}");
+        }
+    }
+}

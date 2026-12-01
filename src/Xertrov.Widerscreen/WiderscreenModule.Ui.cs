@@ -1,0 +1,561 @@
+// xertrov.widerscreen step 4: the UI centred and unstretched in a wide target, and the full-screen fills.
+// Pure maths: UiWide.Pure.cs. Every address: ff33 research/ffx/2026-12-02-widerscreen-step4.md (FFX.exe build
+// 25501027, verified in Ghidra).
+//
+// fix.ui (default on; applies only while the applied policy is wide):
+//   UI cameras: the Tk UI camera (scene +0xa84) and the 2D-VFX camera (+0x4fc), PCameraOrthographic objects that
+//     PhyreScene_initScene 0x0065f450 sets to f32 16/9 once, get the target's aspect (aspect +0x150, then vtable slot 1
+//     rebuilds the projection), so the 1920x1080 UI box keeps its pixel size and lands centred. Written from the game
+//     thread (PreUpdate) whenever the wanted value differs; 16/9 is written back when not wide.
+//   Minimap scissor: PhyreScene_getMinimapViewportSize/X/Y 0x0065e320/0x0065e3f0/0x0065e560 (thiscall scene, no stack
+//     args) always chain (other mods' hooks run; the originals have no side effects); while active their result is
+//     replaced by the same maths on the 16:9 box's width, X moved by the box's left edge.
+//     getMinimapViewportTop 0x0065e4a0 calls Size directly (0x0065e51c), so it follows.
+//   3D-anchored UI: PhyreScene_Project3DPointOntoScreen 0x006526a0 (thiscall scene; out, p, mode; ret 0xc; 1/w in
+//     ST0) chains, then modes 0/1 get out.x scaled by the widen factor k = target aspect / 16:9. The return value is
+//     a float in ST0: the hook returns it as float, which the .NET thiscall thunk leaves in ST0.
+//     MsNumberDrawProcess 0x0079f660 (cdecl void; ff33.control's DamageNumberY hooks it too: either order works):
+//     every shown actor's x (+0xF3C, +0xF44, +0xF4C) is biased right by B = 256 (k - 1) PS2 units (and +0xF4C
+//     re-clamped to the widened screen), the two cull immediates at 0x0079f7f8 (counters) and 0x0079f947 (popups)
+//     are raised by 2B (runtime patch through VirtualProtect, original bytes checked), the original runs, then the
+//     records it appended (TOBtlSetDamageValue, i16 x at 0x0133f110 + 16 n) get B back and the actor fields are
+//     restored in a finally. Numbers past the old edges are drawn instead of culled.
+//     MsGetChrLimitBarFlag 0x00795250 (cdecl(u8 actor) -> flag; review M2): the enemy limit bar's own cull on P1's
+//     x (PS2 x = trunc(x / 3.75 + 256), dropped when above 0x200 unsigned: cmp ebx at 0x00795389). While it runs,
+//     P1 adds 3.75 B' UI units (B' = the side extent rounded up to a multiple of 4), the imm32 at 0x0079538b is
+//     raised by 2 B' (same patch rules as above), and the x it stores at +0xF54 gets B' back (a sentinel tells an
+//     early return, which stores nothing; -0x200 = behind stays).
+// fix.fills (default on; also needs fix.ui; applies only while active):
+//   Flat dims: DrawBlackBackGround 0x008db870 and TODrawAlphaBG 0x008f3a50 (cdecl) chain, then draw the same quads
+//     again over the side strips (-e..0 and 512..512+e PS2 units, e = 256 (k - 1)) with the same colour, alpha and
+//     kind, so the dim covers the window with the game's own blend. The shared f32 512.0 at 0x00b41d9c is not touched.
+//   Textured menu backgrounds: TODrawMenuBG 0x008f5c10 / TODrawMenuBGC2 0x008f5c60 chain (the art stays centred and
+//     unstretched), then each side strip gets the art's outer UI-free band stretched over it, blurred (9 taps, a
+//     running mean: tap i at alpha 0x80/i) and darkened (tap rgb 0x5A: x 0.70 measured, the "Blurred" mockup's
+//     factor); while the art fades, the tap weights make the strip f x mean + (1 - f) x what is under it (review
+//     L2). Drawn through the game's own TOMkpShapeXYWHUVC2 0x00903ee0 with the art's sheet (-2), with the Tk menu
+//     scissor (g_TkMenuScissorOn 0x018716d0, box 0..512) off around those draws.
+//   Esc (Iggy) backdrop: drawn by Iggy inside its 16:9 rect; the strips beside it get black at alpha 0.75 (the measured
+//     backdrop at the box edge) through the ImGui background draw list while graphicIsEscMenuActive 0x0063da80 holds.
+//   Flashback / dream filter (review L4): graphicDrawDream 0x0063df70 (cdecl; via recallSceneEffect 0x00822580 and
+//     recallSceneEffect2 0x00822620 from drawDreamEffect 0x008223a0) chains, then its saved records (grain 0x00ccb508,
+//     sepia 0x00ccb638, vignette 0x00ccb5a0; the game's fade-scaled alphas) are drawn again over both strips: a
+//     translucent filter over live 3D covers the full width (design 3). The tiled grain continues its u, the vignette
+//     its edge column; on the game's spark frames the strips get sparks at the box's density (own RNG).
+//   The FMV pause background stays pillarboxed (movies are pillarboxed by the policy).
+//
+// Dependency-only mode, fix.ui off or a 16:9 picture: every hook only chains, the cameras hold the game's 16/9 and the
+// cull immediates their original bytes.
+
+using System.Numerics;
+using Hexa.NET.ImGui;
+using Xertrov.Widerscreen.Api;
+
+namespace Xertrov.Widerscreen;
+
+public sealed unsafe partial class WiderscreenModule {
+    // ---- addresses (offsets = VA - 0x400000) ----
+    private const nint OFF_MM_SIZE         = 0x25E320; // 0x0065e320 PhyreScene_getMinimapViewportSize, thiscall(scene)
+    private const nint OFF_MM_X            = 0x25E3F0; // 0x0065e3f0 PhyreScene_getMinimapViewportX
+    private const nint OFF_MM_Y            = 0x25E560; // 0x0065e560 PhyreScene_getMinimapViewportY
+    private const nint OFF_PROJECT_3D      = 0x2526A0; // 0x006526a0 PhyreScene_Project3DPointOntoScreen
+    private const nint OFF_MS_NUMBER_DRAW  = 0x39F660; // 0x0079f660 MsNumberDrawProcess, cdecl()
+    private const nint OFF_DRAW_BLACK_BG   = 0x4DB870; // 0x008db870 DrawBlackBackGround, cdecl()
+    private const nint OFF_DRAW_ALPHA_BG   = 0x4F3A50; // 0x008f3a50 TODrawAlphaBG, cdecl(u8 alpha)
+    private const nint OFF_DRAW_MENU_BG    = 0x4F5C10; // 0x008f5c10 TODrawMenuBG, cdecl()
+    private const nint OFF_DRAW_MENU_BGC2  = 0x4F5C60; // 0x008f5c60 TODrawMenuBGC2, cdecl(c0, c1)
+    private const nint OFF_DRAW_UI_ELEMENT = 0x23EEE0; // 0x0063eee0 graphicDrawUIElement, cdecl(quad, name, ps2, kind, vkind)
+    private const nint OFF_SHAPE_XYWHUVC2  = 0x503EE0; // 0x00903ee0 TOMkpShapeXYWHUVC2, cdecl(shape, x, y, w, h, u0, v0, u1, v1, c0, c1)
+    private const nint OFF_GET_ABMAP       = 0x241060; // 0x00641060 graphicGetAbmap, cdecl() -> 1 while the grid is up
+    private const nint OFF_IS_ESC_MENU     = 0x23DA80; // 0x0063da80 graphicIsEscMenuActive, cdecl() -> int
+    private const nint OFF_CULL_COUNTER    = 0x39F7F8; // 0x0079f7f8: imm32 of cmp eax, 0x209 (3d 09 02 00 00 at 0x0079f7f7)
+    private const nint OFF_CULL_POPUP      = 0x39F947; // 0x0079f947: imm32 of cmp ebx, 0x200 (81 fb 00 02 00 00 at 0x0079f945)
+    private const nint OFF_LIMIT_BAR_FLAG  = 0x395250; // 0x00795250 MsGetChrLimitBarFlag, cdecl(u8 actor) -> int flag
+    private const nint OFF_CULL_LIMIT_BAR  = 0x39538B; // 0x0079538b: imm32 of cmp ebx, 0x200 (81 fb 00 02 00 00 at 0x00795389, then ja)
+    private const nint OFF_DMG_REC_COUNT   = 0xF3F108; // 0x0133f108 i16 TOBtlSetDamageValue record count
+    private const nint OFF_DMG_REC_LIST    = 0xF3F110; // 0x0133f110 16-byte records, i16 x first
+    private const nint OFF_DRAW_DREAM      = 0x23DF70; // 0x0063df70 graphicDrawDream, cdecl() (L4)
+    private const nint OFF_SCENARIO_FLAG   = 0x387360; // 0x00787360 getScenerioFlag, cdecl() -> u16
+    private const nint OFF_G_MAP_ID        = 0xF30844; // 0x01330844 g_GraphicMapId (i32)
+    private const nint OFF_G_DREAM_LEVEL   = 0x8496D0; // 0x00c496d0 dream level (i32)
+    private const nint OFF_G_DREAM_FLAG    = 0xEFFAE8; // 0x012ffae8 draw flag (i32)
+    private const nint OFF_G_DREAM_FADE    = 0xEFFAF4; // 0x012ffaf4 fade (f32, 1.0 = invisible)
+    private const nint OFF_G_PAUSE_ON      = 0xF40828; // 0x01340828 g_PauseOn (i32)
+    private const nint OFF_G_SPARK_COUNTER = 0x8CB46C; // 0x00ccb46c u16, 1 right after a spark frame
+    private const nint OFF_DREAM_REC_SPARK = 0x8CB470; // 0x00ccb470 the last spark drawn (0x98 bytes)
+    private const nint OFF_DREAM_REC_NOISE = 0x8CB508; // 0x00ccb508 the grain quad
+    private const nint OFF_DREAM_REC_VIGN  = 0x8CB5A0; // 0x00ccb5a0 the vignette quad
+    private const nint OFF_DREAM_REC_SEPIA = 0x8CB638; // 0x00ccb638 the flat sepia quad
+    private const nint OFF_DREAM_TEX_DIRT  = 0x859EBC; // 0x00c59ebc g_DreamMapTextureNames[3] (dirt01..03)
+    private const nint OFF_DREAM_TEX_NOISE = 0x859EC8; // 0x00c59ec8 Noise.dds name
+    private const nint OFF_DREAM_TEX_VIGN  = 0x859ECC; // 0x00c59ecc Vignette.dds name
+    private const nint OFF_TK_SCISSOR_ON   = 0x14716D0; // 0x018716d0 g_TkMenuScissorOn (i32; 1 = BeginScissor_XYUV clips to the box at 0x018716f8)
+
+    private const int SCENE_UI_CAMERA = 0xA84, SCENE_VFX2D_CAMERA = 0x4FC;  // embedded PCameraOrthographic
+    private const int SCENE_BLITZ = 0x0, SCENE_MINIMAP_TYPE = 0x74;
+    private const int CAMERA_PROJ = 0x34;                   // the camera's projection matrix (row-major, row vectors)
+    private const int CHR_SIZE = 0xF90, CHR_COUNT = 0x1F, CHR_SHOWN = 0x10;
+    private const int CHR_TARGET_X = 0xF3C, CHR_NUMBER_X = 0xF44, CHR_NUMBER_X_CLAMP = 0xF4C, CHR_LIMIT_BAR_X = 0xF54;
+
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate int SceneIntFn(nint scene);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate float ProjectFn(nint scene, int* out_xy, nint p, int mode);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void AlphaBgFn(byte alpha);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void MenuBgC2Fn(uint c0, uint c1);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void DrawUiElementFn(float* quad, nint name, int ps2, int kind, int vkind);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void ShapeC2Fn(int shape, float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint c0, uint c1);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int IntFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int LimitBarFlagFn(byte actor);
+
+    // ---- state ----
+    private bool _ui_hooks;                                 // every fix.ui hook installed (fills need theirs too)
+    private bool _fill_hooks;
+    private volatile bool _ui_active;                       // the UI fix applies now (hooks read it)
+    private volatile bool _fills_active;
+    private bool _fills_failed;                             // a fill draw threw: fills stay off until the game restarts (review L3)
+    private double _ui_k = 1.0;                             // target aspect / 16:9 while active
+    private int _cull_bias;                                 // PS2 units the damage-number cull is widened by each side
+    private int _cull_applied;                              // the bias the immediates hold now (0 = original bytes)
+    private bool _cull_patch_ok = true;                     // the original bytes matched at the first patch
+    private int _bar_bias;                                  // review M2: PS2 units the limit-bar cull is widened by
+    private int _bar_applied;                               // the bias its immediate holds now
+    private bool _bar_patch_ok = true;
+    private int _project_shift;                             // UI units h_project adds to x (inside MsGetChrLimitBarFlag)
+    private float _ui_cam_written = Wide3DMath.SIXTEEN_BY_NINE_F32;  // the aspect last written to the UI cameras
+    private SizeI _ui_target = SizeI.Zero;
+    private bool _minimap_widened;                          // the minimap camera holds the target aspect + translation
+    private readonly int[] _num_saved = new int[CHR_COUNT * 3];
+    private volatile bool _esc_strips;                      // the render thread draws the Esc strips
+    private RectI _esc_rect = RectI.Empty;
+
+    private void init_ui() {
+        _ui_hooks = at<SceneIntFn>(OFF_MM_SIZE).hook(this, h_mm_size)
+                 && at<SceneIntFn>(OFF_MM_X).hook(this, h_mm_x)
+                 && at<SceneIntFn>(OFF_MM_Y).hook(this, h_mm_y)
+                 && at<ProjectFn>(OFF_PROJECT_3D).hook(this, h_project)
+                 && at<VoidFn>(OFF_MS_NUMBER_DRAW).hook(this, h_number_draw)
+                 && at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).hook(this, h_limit_bar_flag);
+        if (!_ui_hooks) { _logger.Error("could not queue the UI hooks; the UI stays stretched in wide scenes"); }
+        _fill_hooks = at<VoidFn>(OFF_DRAW_BLACK_BG).hook(this, h_black_bg)
+                   && at<AlphaBgFn>(OFF_DRAW_ALPHA_BG).hook(this, h_alpha_bg)
+                   && at<VoidFn>(OFF_DRAW_MENU_BG).hook(this, h_menu_bg)
+                   && at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).hook(this, h_menu_bgc2)
+                   && at<VoidFn>(OFF_DRAW_DREAM).hook(this, h_draw_dream);
+        if (!_fill_hooks) { _logger.Error("could not queue the fill hooks; full-screen fills stay inside the 16:9 box"); }
+    }
+
+    private void check_ui_hooks() {
+        string missing =
+            (at<SceneIntFn>(OFF_MM_SIZE).chain_from(h_mm_size).fnptr != null ? "" : " getMinimapViewportSize 0x0065e320")
+          + (at<SceneIntFn>(OFF_MM_X).chain_from(h_mm_x).fnptr != null ? "" : " getMinimapViewportX 0x0065e3f0")
+          + (at<SceneIntFn>(OFF_MM_Y).chain_from(h_mm_y).fnptr != null ? "" : " getMinimapViewportY 0x0065e560")
+          + (at<ProjectFn>(OFF_PROJECT_3D).chain_from(h_project).fnptr != null ? "" : " Project3DPointOntoScreen 0x006526a0")
+          + (at<VoidFn>(OFF_MS_NUMBER_DRAW).chain_from(h_number_draw).fnptr != null ? "" : " MsNumberDrawProcess 0x0079f660")
+          + (at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).chain_from(h_limit_bar_flag).fnptr != null ? "" : " MsGetChrLimitBarFlag 0x00795250");
+        if (_ui_hooks && missing.Length != 0) {
+            _ui_hooks = false;
+            _logger.Error($"UI hooks not installed:{missing}; the UI stays stretched in wide scenes (fix.ui has no effect)");
+        }
+        string fills =
+            (at<VoidFn>(OFF_DRAW_BLACK_BG).chain_from(h_black_bg).fnptr != null ? "" : " DrawBlackBackGround 0x008db870")
+          + (at<AlphaBgFn>(OFF_DRAW_ALPHA_BG).chain_from(h_alpha_bg).fnptr != null ? "" : " TODrawAlphaBG 0x008f3a50")
+          + (at<VoidFn>(OFF_DRAW_MENU_BG).chain_from(h_menu_bg).fnptr != null ? "" : " TODrawMenuBG 0x008f5c10")
+          + (at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).chain_from(h_menu_bgc2).fnptr != null ? "" : " TODrawMenuBGC2 0x008f5c60")
+          + (at<VoidFn>(OFF_DRAW_DREAM).chain_from(h_draw_dream).fnptr != null ? "" : " graphicDrawDream 0x0063df70");
+        if (_fill_hooks && fills.Length != 0) {
+            _fill_hooks = false;
+            _logger.Error($"fill hooks not installed:{fills}; full-screen fills stay inside the 16:9 box");
+        }
+    }
+
+    // ---- game thread: per update ----
+
+    /// <summary>Applies the UI state for this update: whether the fix is active, the cameras' aspect, the cull patch
+    ///     and the Esc strips. Called from on_update after the policy step.</summary>
+    private void update_ui(byte* scene, WsConfig cfg, SizeI target) {
+        bool active = _ui_hooks && scene != null && UiMath.Active(cfg, _wide, target);
+        double k = UiMath.Widen(active, target);
+        _ui_k = k;
+        _ui_target = target;
+        _cull_bias = active ? NumberCull.Bias(k) : 0;
+        _bar_bias = active ? LimitBarCull.Bias(k) : 0;
+        _ui_active = active;
+        _fills_active = active && _fill_hooks && cfg.FixFills && !_fills_failed;
+        if (scene != null) {
+            set_ui_cameras(scene, UiMath.CameraAspect(active, target));
+            // review M1: the minimap camera follows the UI fix; on a flip (fix.ui toggled, first wide frame) set the
+            // cameras again so it does not wait for the game's next camera set
+            if (active != _minimap_widened && *FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) != 0
+                && *(int*)(scene + SCENE_SPLIT_SCREEN) != 1) {
+                reapply_camera(scene);
+            }
+        }
+        apply_cull_patch(_cull_bias);
+        apply_bar_patch(_bar_bias);
+        update_esc_strips();
+    }
+
+    /// <summary>Writes <paramref name="aspect"/> into both UI cameras when either holds another value (so a stock
+    ///     camera at 16/9 is never touched while the fix is off).</summary>
+    private void set_ui_cameras(byte* scene, float aspect) {
+        if (*(float*)(scene + SCENE_UI_CAMERA + CAMERA_ASPECT) == aspect
+            && *(float*)(scene + SCENE_VFX2D_CAMERA + CAMERA_ASPECT) == aspect) { return; }
+        set_camera_aspect(scene + SCENE_UI_CAMERA, aspect);     // PCameraOrthographic_updateProjection 0x00455fe0
+        set_camera_aspect(scene + SCENE_VFX2D_CAMERA, aspect);
+        if (aspect != _ui_cam_written) {
+            _logger.Info($"UI cameras: aspect {aspect:0.######} ({(_ui_active ? $"centred 16:9 box, k {_ui_k:0.####}" : "stock 16:9")})");
+        }
+        _ui_cam_written = aspect;
+    }
+
+    /// <summary>Whether the UI fix applies for this scene target now (the same inputs update_ui uses; callable from
+    ///     the camera hook, which can run before update_ui in the same update).</summary>
+    private bool ui_active_now(byte* scene, SizeI target) =>
+        _ui_hooks && scene != null && UiMath.Active(_cfg, _wide, target);
+
+    /// <summary>The minimap content's clip translation (UiWide.Pure.cs MinimapContent): projection entry [2][0] of
+    ///     the minimap camera, written right after its projection is rebuilt (widen_cameras, every camera set). The
+    ///     rebuild itself puts 0 back, so nothing needs undoing when the fix stops.</summary>
+    private void apply_minimap_offset(byte* scene, SizeI target) {
+        byte* cam = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
+        if (cam == null) { return; }
+        *(float*)(cam + CAMERA_PROJ + 8 * 4) = MinimapContent.ProjM20(*(int*)(scene + SCENE_MINIMAP_TYPE),
+            *(byte*)(scene + SCENE_BLITZ) != 0, UiMath.Widen(true, target));
+    }
+
+    /// <summary>Writes the two cull immediates for <paramref name="bias"/> (0 = the original values). Before every
+    ///     write the immediates and their opcodes must hold what this mod last left there (the originals at first),
+    ///     else nothing is written and the patch stays off (another mod changed them).</summary>
+    private void apply_cull_patch(int bias) {
+        int have = Math.Max(_cull_applied, 0);
+        if (bias == have || !_cull_patch_ok) { _cull_applied = have; return; }
+        int* counter = FhUtil.ptr_at<int>(OFF_CULL_COUNTER);
+        int* popup = FhUtil.ptr_at<int>(OFF_CULL_POPUP);
+        if (*counter != NumberCull.CounterImm(have) || *popup != NumberCull.PopupImm(have)
+            || *((byte*)counter - 1) != 0x3D || *((byte*)popup - 2) != 0x81 || *((byte*)popup - 1) != 0xFB) {
+            _cull_patch_ok = false;
+            _logger.Error($"damage-number cull at 0x0079f7f7/0x0079f945: unexpected bytes (imm {*counter:X}, {*popup:X}); " +
+                          "not patched (another mod changed it?); numbers past the old edges stay culled");
+            return;
+        }
+        if (!write_code_int(counter, NumberCull.CounterImm(bias)) || !write_code_int(popup, NumberCull.PopupImm(bias))) {
+            _cull_patch_ok = false;
+            _logger.Error("damage-number cull: VirtualProtect failed; not patched");
+            return;
+        }
+        _cull_applied = bias;
+        _logger.Info($"damage-number cull: widened by {bias} PS2 units each side (imm counter {NumberCull.CounterImm(bias):X}, popup {NumberCull.PopupImm(bias):X})");
+    }
+
+    /// <summary>Review M2: the limit-bar cull immediate for <paramref name="bias"/> (0 = the original), checked against
+    ///     what this mod last left there (the original at first) and the cmp ebx opcode bytes before every write.</summary>
+    private void apply_bar_patch(int bias) {
+        if (bias == _bar_applied || !_bar_patch_ok) { return; }
+        int* imm = FhUtil.ptr_at<int>(OFF_CULL_LIMIT_BAR);
+        if (*imm != LimitBarCull.Imm(_bar_applied) || *((byte*)imm - 2) != 0x81 || *((byte*)imm - 1) != 0xFB
+            || *((byte*)imm + 4) != 0x77) {
+            _bar_patch_ok = false;
+            _logger.Error($"enemy limit-bar cull at 0x00795389: unexpected bytes (imm {*imm:X}); not patched " +
+                          "(another mod changed it?); bars past the old edges stay hidden");
+            return;
+        }
+        if (!write_code_int(imm, LimitBarCull.Imm(bias))) {
+            _bar_patch_ok = false;
+            _logger.Error("enemy limit-bar cull: VirtualProtect failed; not patched");
+            return;
+        }
+        _bar_applied = bias;
+        _logger.Info($"enemy limit-bar cull: widened by {bias} PS2 units each side (imm {LimitBarCull.Imm(bias):X})");
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool VirtualProtect(nint address, nuint size, uint protect, out uint old_protect);
+    [DllImport("kernel32.dll")] private static extern bool FlushInstructionCache(nint process, nint address, nuint size);
+    [DllImport("kernel32.dll")] private static extern nint GetCurrentProcess();
+    private const uint PAGE_EXECUTE_READWRITE = 0x40;
+
+    /// <summary>One i32 in code: made writable, written, protection put back, instruction cache flushed.</summary>
+    private static bool write_code_int(int* at, int value) {
+        if (!VirtualProtect((nint)at, sizeof(int), PAGE_EXECUTE_READWRITE, out uint old)) { return false; }
+        *at = value;
+        VirtualProtect((nint)at, sizeof(int), old, out _);
+        FlushInstructionCache(GetCurrentProcess(), (nint)at, sizeof(int));
+        return true;
+    }
+
+    // ---- minimap scissor ----
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private int h_mm_size(nint scene) {
+        int game = at<SceneIntFn>(OFF_MM_SIZE).chain_from(h_mm_size).fnptr!(scene);   // always chained (review L5)
+        if (!_ui_active || scene == 0) { return game; }
+        (int w, _) = MinimapScissor.Box(_ui_target);
+        return MinimapScissor.Size(w, *(byte*)(scene + SCENE_BLITZ) != 0);
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private int h_mm_x(nint scene) {
+        int game = at<SceneIntFn>(OFF_MM_X).chain_from(h_mm_x).fnptr!(scene);   // always chained (review L5)
+        if (!_ui_active || scene == 0) { return game; }
+        (int w, int left) = MinimapScissor.Box(_ui_target);
+        return MinimapScissor.X(w, left, *(int*)(scene + SCENE_MINIMAP_TYPE), *(byte*)(scene + SCENE_BLITZ) != 0);
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private int h_mm_y(nint scene) {
+        int game = at<SceneIntFn>(OFF_MM_Y).chain_from(h_mm_y).fnptr!(scene);   // always chained (review L5)
+        if (!_ui_active || scene == 0) { return game; }
+        (int w, _) = MinimapScissor.Box(_ui_target);
+        return MinimapScissor.Y(w, *(byte*)(scene + SCENE_BLITZ) != 0);
+    }
+
+    // ---- 3D-anchored UI ----
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private float h_project(nint scene, int* out_xy, nint p, int mode) {
+        float inv_w = at<ProjectFn>(OFF_PROJECT_3D).chain_from(h_project).fnptr!(scene, out_xy, p, mode);
+        if (_ui_active && mode != 2 && out_xy != null) { out_xy[0] = UiMath.ProjectX(out_xy[0], _ui_k) + _project_shift; }
+        return inv_w;
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_number_draw() {
+        VoidFn orig = at<VoidFn>(OFF_MS_NUMBER_DRAW).chain_from(h_number_draw).fnptr!;
+        int bias = _ui_active && _cull_applied == _cull_bias ? _cull_bias : 0;
+        byte* top = bias == 0 ? null : chr_top();
+        if (top == null) { orig(); return; }
+        short* count = FhUtil.ptr_at<short>(OFF_DMG_REC_COUNT);
+        int before = Math.Clamp((int)*count, 0, 63);
+        for (int i = 0; i < CHR_COUNT; i++) {               // save all first: finally restores only saved values
+            byte* c = top + i * CHR_SIZE;
+            _num_saved[i * 3] = *(int*)(c + CHR_TARGET_X);
+            _num_saved[i * 3 + 1] = *(int*)(c + CHR_NUMBER_X);
+            _num_saved[i * 3 + 2] = *(int*)(c + CHR_NUMBER_X_CLAMP);
+        }
+        try {
+            for (int i = 0; i < CHR_COUNT; i++) {
+                byte* c = top + i * CHR_SIZE;
+                if (c[CHR_SHOWN] == 0) { continue; }
+                int tx = _num_saved[i * 3];
+                if (tx != NumberCull.BEHIND) { *(int*)(c + CHR_TARGET_X) = tx + bias; }
+                *(int*)(c + CHR_NUMBER_X) = _num_saved[i * 3 + 1] + bias;
+                *(int*)(c + CHR_NUMBER_X_CLAMP) = NumberCull.ClampX(_num_saved[i * 3 + 1], bias) + bias;
+            }
+            orig();
+        }
+        finally {
+            for (int i = 0; i < CHR_COUNT; i++) {
+                byte* c = top + i * CHR_SIZE;
+                *(int*)(c + CHR_TARGET_X) = _num_saved[i * 3];
+                *(int*)(c + CHR_NUMBER_X) = _num_saved[i * 3 + 1];
+                *(int*)(c + CHR_NUMBER_X_CLAMP) = _num_saved[i * 3 + 2];
+            }
+            // the records this call appended: x back into the 0..512 frame (the UI box), now reaching past it
+            int after = Math.Clamp((int)*count, 0, 63);
+            short* rec = (short*)FhUtil.ptr_at<byte>(OFF_DMG_REC_LIST);
+            for (int n = before; n < after; n++) { rec[n * 8] = (short)(rec[n * 8] - bias); }
+        }
+    }
+
+    /// <summary>Review M2: MsGetChrLimitBarFlag with P1's x shifted right by the bias (only inside this call), its
+    ///     cull bound widened by 2 x bias, and the x it stores at +0xF54 moved back into the 0..512 frame.</summary>
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_limit_bar_flag(byte actor) {
+        LimitBarFlagFn orig = at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).chain_from(h_limit_bar_flag).fnptr!;
+        int bias = _ui_active && _bar_applied == _bar_bias ? _bar_bias : 0;
+        if (bias == 0 || actor >= CHR_COUNT) { return orig(actor); }
+        byte* top = chr_top();
+        if (top == null) { return orig(actor); }
+        int* bar_x = (int*)(top + actor * CHR_SIZE + CHR_LIMIT_BAR_X);
+        int saved = *bar_x;
+        *bar_x = LimitBarCull.SENTINEL;
+        _project_shift = LimitBarCull.UiShift(bias);
+        try { return orig(actor); }
+        finally {
+            _project_shift = 0;
+            *bar_x = LimitBarCull.Unbias(*bar_x, saved, bias);
+        }
+    }
+
+    /// <summary>The battle actor table (0x1f actors of 0xF90): Fahrenheit's Globals.Battle.player_characters, the
+    ///     pointer at 0x011334d4 that MsGetChr 0x00794020 reads (review L6).</summary>
+    private static byte* chr_top() => (byte*)Fahrenheit.FFX.Globals.Battle.player_characters;
+
+    // ---- flat dims ----
+
+    /// <summary>A fill draw threw (logged by the caller): latch the fills off so the error is not logged every frame.</summary>
+    private void fills_failed() {
+        _fills_failed = true;
+        _fills_active = false;
+        _esc_strips = false;
+        _logger.Error("full-screen fills turned off after the error above (restart the game to retry)");
+    }
+
+    /// <summary>The PS2 side extent while the fills apply, 0 otherwise (also 0 while the sphere grid draws: its UI
+    ///     goes through graphicDrawUIAbmapElement with its own camera).</summary>
+    private float fill_extent() {
+        if (!_fills_active) { return 0f; }
+        if (at<IntFn>(OFF_GET_ABMAP).fnptr!() == 1) { return 0f; }
+        return UiMath.SideExtentPs2Ceil(_ui_k);
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_black_bg() {
+        at<VoidFn>(OFF_DRAW_BLACK_BG).chain_from(h_black_bg).fnptr!();
+        float e = fill_extent();
+        if (e <= 0) { return; }
+        try {
+            (Ps2Rect l, Ps2Rect r) = Fills.Sides(e, 0f, UiMath.PS2_H);
+            draw_flat(l, 0x80, 0x80, 0);
+            draw_flat(r, 0x80, 0x80, 0);
+        }
+        catch (Exception ex) { _logger.Error($"black_bg: {ex.Message}"); fills_failed(); }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_alpha_bg(byte alpha) {
+        at<AlphaBgFn>(OFF_DRAW_ALPHA_BG).chain_from(h_alpha_bg).fnptr!(alpha);
+        float e = fill_extent();
+        if (e <= 0) { return; }
+        try {
+            foreach (DimBand b in Fills.AlphaBgBands(alpha)) {
+                (Ps2Rect l, Ps2Rect r) = Fills.Sides(e, b.Y0, b.Y1);
+                draw_flat(l, b.Alpha0, b.Alpha1, 2);
+                draw_flat(r, b.Alpha0, b.Alpha1, 2);
+            }
+        }
+        catch (Exception ex) { _logger.Error($"alpha_bg: {ex.Message}"); fills_failed(); }
+    }
+
+    /// <summary>One black NoTexture quad in PS2 units, colours black with alphas a0 (record colour 0) and a1 (colour
+    ///     1), drawn as the dimmers draw theirs: graphicDrawUIElement(quad, 0, 1, kind, 0). The record is the
+    ///     0x98-byte element layout (x0, y0, u0, v0 at +0; colour 0 at +0x10; x1, y1, u1, v1 at +0x20; colour 1 at
+    ///     +0x30; +0x80 = 1000 as TODrawAlphaBG sets it), zeroed first.</summary>
+    private void draw_flat(Ps2Rect r, int a0, int a1, int kind) {
+        float* q = stackalloc float[0x98 / 4];
+        new Span<byte>(q, 0x98).Clear();
+        q[0] = r.X0; q[1] = r.Y0;
+        q[8] = r.X1; q[9] = r.Y1;
+        ((int*)q)[7] = a0;                                  // colour 0: r, g, b = 0 at +0x10..+0x18, a at +0x1c
+        ((int*)q)[15] = a1;                                 // colour 1 alpha at +0x3c
+        ((int*)q)[0x20] = 1000;
+        at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).fnptr!(q, 0, 1, kind, 0);
+    }
+
+    // ---- textured menu backgrounds ----
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_menu_bg() {
+        at<VoidFn>(OFF_DRAW_MENU_BG).chain_from(h_menu_bg).fnptr!();
+        draw_menu_sides(0x80808080u, 0x80808080u);
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_menu_bgc2(uint c0, uint c1) {
+        at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).chain_from(h_menu_bgc2).fnptr!(c0, c1);
+        draw_menu_sides(c0 & 0xFF000000u, c1 & 0xFF000000u);
+    }
+
+    /// <summary>The blurred side fill for the menu art. <paramref name="c0"/>/<paramref name="c1"/> are the colours
+    ///     the game drew the art with; while the art fades (C2 alphas below 0x80) the taps' weights make the strips
+    ///     fade with it (review L2).</summary>
+    private void draw_menu_sides(uint c0, uint c1) {
+        float e = fill_extent();
+        if (e <= 0) { return; }
+        double fade = Fills.Fade(c0, c1);
+        if (fade <= 0) { return; }
+        // the Tk menu scissor (box 0,0..512,416 while a menu page draws) would clip the strips to nothing: off for
+        // these draws only, back in finally
+        int* scissor = FhUtil.ptr_at<int>(OFF_TK_SCISSOR_ON);
+        int scissor_was = *scissor;
+        try {
+            *scissor = 0;
+            ShapeC2Fn shape = at<ShapeC2Fn>(OFF_SHAPE_XYWHUVC2).fnptr!;
+            (Ps2Rect l, Ps2Rect r) = Fills.Sides(e, 0f, UiMath.PS2_H);
+            foreach ((Ps2Rect dst, (float U0, float U1) band) in new[] { (l, Fills.LeftBand), (r, Fills.RightBand) }) {
+                Fills.Tap[] taps = Fills.BlurTaps(dst, band.U0, band.U1);
+                for (int i = 0; i < taps.Length; i++) {
+                    Fills.Tap t = taps[i];
+                    uint c = Fills.TapColour(Fills.TapAlpha(i, taps.Length, fade));
+                    shape(-2, t.Dst.X0, t.Dst.Y0, t.Dst.X1 - t.Dst.X0, t.Dst.Y1 - t.Dst.Y0, t.U0, t.V0, t.U1, t.V1, c, c);
+                }
+            }
+        }
+        catch (Exception ex) { _logger.Error($"menu_bg sides: {ex.Message}"); fills_failed(); }
+        finally { *scissor = scissor_was; }
+    }
+
+    // ---- flashback / dream filter (review L4) ----
+
+    private readonly Random _spark_rng = new();             // the game's rand() sequence is left alone
+
+    /// <summary>graphicDrawDream: the game draws its filter over the box, then the same quads (the records it saved,
+    ///     so the fade-scaled alphas and the pause redraw are the game's own) are drawn again over the side strips.</summary>
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_draw_dream() {
+        at<VoidFn>(OFF_DRAW_DREAM).chain_from(h_draw_dream).fnptr!();
+        float e = fill_extent();
+        if (e <= 0) { return; }
+        try {
+            if (!Dream.Draws(*FhUtil.ptr_at<int>(OFF_G_MAP_ID), (ushort)at<IntFn>(OFF_SCENARIO_FLAG).fnptr!(),
+                             *FhUtil.ptr_at<int>(OFF_G_DREAM_LEVEL), *FhUtil.ptr_at<int>(OFF_G_DREAM_FLAG),
+                             *FhUtil.ptr_at<float>(OFF_G_DREAM_FADE))) { return; }
+            nint noise = *FhUtil.ptr_at<nint>(OFF_DREAM_TEX_NOISE), vign = *FhUtil.ptr_at<nint>(OFF_DREAM_TEX_VIGN);
+            foreach (bool left in new[] { true, false }) {
+                float x0 = left ? -e : UiMath.PS2_W, x1 = left ? 0f : UiMath.PS2_W + e;
+                draw_record(OFF_DREAM_REC_NOISE, noise, x0, x1, (u0, u1) => Dream.StripU(u0, u1, e, left));
+                draw_record(OFF_DREAM_REC_SEPIA, 0, x0, x1, null);
+                draw_record(OFF_DREAM_REC_VIGN, vign, x0, x1, (u0, u1) => Dream.EdgeU(u0, u1, left));
+            }
+            // sparks: only on the frame the game drew its own (the counter it just set to 1), not in the pause redraw
+            if (*FhUtil.ptr_at<int>(OFF_G_PAUSE_ON) == 0 && *FhUtil.ptr_at<ushort>(OFF_G_SPARK_COUNTER) == 1) {
+                nint* dirt = FhUtil.ptr_at<nint>(OFF_DREAM_TEX_DIRT);
+                int n = Dream.StripSparks(e);
+                for (int i = 0; i < n; i++) {
+                    float sx = Dream.StripSparkX(_spark_rng.NextDouble(), e);
+                    float sy = (float)(_spark_rng.NextDouble() * UiMath.PS2_H);
+                    draw_record(OFF_DREAM_REC_SPARK, dirt[i % 3], sx, sx + Dream.SPARK, null, sy, sy + Dream.SPARK);
+                }
+            }
+        }
+        catch (Exception ex) { _logger.Error($"dream sides: {ex.Message}"); fills_failed(); }
+    }
+
+    /// <summary>One of graphicDrawDream's saved 0x98-byte records drawn again with x0..x1 (and optionally y0..y1)
+    ///     replaced, and its u range mapped by <paramref name="u"/>; drawn as the game draws it:
+    ///     graphicDrawUIElement(rec, texture name, 1 = PS2 units, 0, 0).</summary>
+    private void draw_record(nint rec_off, nint tex, float x0, float x1, Func<float, float, (float, float)>? u,
+                             float y0 = float.NaN, float y1 = float.NaN) {
+        float* q = stackalloc float[0x98 / 4];
+        Buffer.MemoryCopy(FhUtil.ptr_at<byte>(rec_off), q, 0x98, 0x98);
+        q[0] = x0; q[8] = x1;
+        if (!float.IsNaN(y0)) { q[1] = y0; q[9] = y1; }
+        if (u != null) { (q[2], q[10]) = u(q[2], q[10]); }
+        at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).fnptr!(q, tex, 1, 0, 0);
+    }
+
+    // ---- Esc (Iggy) backdrop ----
+
+    private void update_esc_strips() {
+        bool on = _fills_active && at<IntFn>(OFF_IS_ESC_MENU).fnptr!() != 0;
+        if (on) {
+            byte* app = app_ptr();
+            var window = app == null ? SizeI.Zero : new SizeI(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
+            _esc_rect = Coordinates.OutputViewport(window);
+        }
+        _esc_strips = on;
+    }
+
+    /// <summary>Render thread: black at the Esc backdrop's alpha beside the Iggy rect, under every ImGui window.</summary>
+    private void render_esc_strips() {
+        if (!_esc_strips) { return; }
+        RectI box = _esc_rect;
+        Vector2 disp = ImGui.GetIO().DisplaySize;
+        var window = new SizeI((int)disp.X, (int)disp.Y);
+        (RectI l, RectI r) = Fills.EscStrips(window, box);
+        uint col = (uint)Math.Round(Fills.ESC_DIM_ALPHA * 255) << 24;   // ABGR: black at the alpha
+        ImDrawListPtr dl = ImGui.GetBackgroundDrawList();
+        if (l.W > 0) { dl.AddRectFilled(new Vector2(l.X, l.Y), new Vector2(l.Right, l.Bottom), col); }
+        if (r.W > 0) { dl.AddRectFilled(new Vector2(r.X, r.Y), new Vector2(r.Right, r.Bottom), col); }
+    }
+}
