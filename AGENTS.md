@@ -19,6 +19,11 @@ Everything about the game itself lives in ff33 (`/data/projects/ff33`), which li
 
 - The mod ID `xertrov.widerscreen` is permanent. Keep it as the assembly name, the manifest ID and the settings
   namespace.
+- The module's full type name `Xertrov.Widerscreen.WiderscreenModule` is permanent too: Fahrenheit keys every setting
+  id and the lang folder on it, and consumers find the module with `FhModuleHandle<WiderscreenModule>`. Renaming the
+  class or its namespace silently resets every player's settings and breaks every consumer.
+- The public API (`src/Xertrov.Widerscreen/Api/`) is additive only within a major version: new enum values, new
+  init-only properties, new types. Records that may grow have no positional constructor or `Deconstruct`.
 - The mod stands alone. It references only Fahrenheit, never an ff33 project, and it works beside `ff33.control` and
   the fps-unlock fork.
 - Ship code only. Game files and extracted assets stay in the player's install.

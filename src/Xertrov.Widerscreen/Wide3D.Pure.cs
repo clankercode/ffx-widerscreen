@@ -5,10 +5,8 @@
 // Facts (ff33 research/ffx/2026-12-02-widerscreen-step3.md, FFX.exe build 25501027):
 // - PhyreScene_setCameraAspectRatio 0x0066cbe0, 3D branch: main camera +0x150 = f32(a * 3.0 * 0.25 * f64[0x00b43d68])
 //   (3.0 = f64 0x00b2c5c8, 0.25 = f64 0x00b34f90, 16/9 widened from f32). Verified (disassembly 0x0066cbe3..0x0066cc34).
-// - PostProcessManager_setNon16By9Viewport 0x00698750, window wider than its output aspect o (f32 0x00c34154):
-//   r = f32(W / H); q = f32(o * (1 / r)); x = trunc(W * (1 - q) * 0.5) (ftol2_sse), w = trunc(q * W) (fistp with
-//   the rounding control forced to chop, 0x006988bc), rect (x, 0, w, H); window exactly o: (0, 0, W, H).
-//   The same rect goes to IggyMenuManager_setViewportRect 0x00a26bd0 as (x, 0, w, H, W, H). Verified (disassembly
+// - PostProcessManager_setNon16By9Viewport 0x00698750 passes its output rect to IggyMenuManager_setViewportRect
+//   0x00a26bd0 as (x, y, w, h, W, H); the stock 16:9 rect is Coordinates.OutputViewport. Verified (disassembly
 //   0x006987aa..0x006988f2).
 // - g_PhyreScene3D 0x00ccb9c0 drops to 0 on every map unload (PhyreScene_fieldMapUnload 0x0065d580) and returns to 1
 //   when the next 3D map loads (fieldMapLoadAsync 0x0065d02a / fieldMapLoad 0x0065cd5f): a 3D -> 3D room change or
@@ -29,30 +27,14 @@ internal static class Wide3DMath {
         return cfg.Aspect == AspectSetting.Custom ? Coordinates.FitAspect(window, cfg.CustomAspect).Size : window;
     }
 
-    /// <summary>W / H the way the game computes a ratio: integer to float, divided in double precision, stored as
-    ///     f32. The output copy compares exactly this value with its aspect slot.</summary>
-    public static float Ratio(SizeI s) => s.IsEmpty ? 0f : (float)((double)s.W / s.H);
+    /// <summary>W / H as the f32 the output copy compares with its aspect slot (f32(W) / f32(H), stored as f32, as
+    ///     Coordinates.OutputViewport computes it). Writing exactly this value makes the copy fill the window.</summary>
+    public static float Ratio(SizeI s) => s.IsEmpty ? 0f : (float)s.W / (float)s.H;
 
     /// <summary>The 3D camera aspect for the PS2 frustum aspect <paramref name="a"/> (4/3 for every real-time 3D
     ///     scene) and the target aspect: the stock formula with the target aspect in place of 16/9. Hor+: only the
     ///     aspect changes, the vertical field of view (+0x154) stays.</summary>
     public static float CameraAspect(float a, float target_aspect) => (float)((double)a * 3.0 * 0.25 * target_aspect);
-
-    /// <summary>The output copy's rectangle for a window and an output aspect, with the game's own float maths
-    ///     (setNon16By9Viewport, pillarbox branch). Only the "window as wide or wider" cases are needed here; a
-    ///     narrower window returns the whole window (the caller never asks for it).</summary>
-    public static RectI OutputRect(SizeI window, float output_aspect) {
-        if (window.IsEmpty) { return RectI.Empty; }
-        float r = Ratio(window);
-        if (!(r > output_aspect)) { return new RectI(0, 0, window.W, window.H); }
-        float q = (float)((double)output_aspect * (1.0 / r));
-        int x = (int)((1.0 - q) * window.W * 0.5);
-        int w = (int)((double)q * window.W);
-        return new RectI(x, 0, w, window.H);
-    }
-
-    /// <summary>The stock 16:9 output rectangle (what the game passes to the Iggy menus without widerscreen).</summary>
-    public static RectI StockOutputRect(SizeI window) => OutputRect(window, SIXTEEN_BY_NINE_F32);
 }
 
 /// <summary>Decides when a policy change is applied. The one change it delays is a switch to "pre-rendered room"

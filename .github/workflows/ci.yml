@@ -15,9 +15,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Fahrenheit 1.0.0-alpha12 targets net10.0 (alpha13: .NET 11). global.json pins the SDK band.
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - name: Restore
@@ -28,7 +28,7 @@ jobs:
         run: dotnet test tests/Xertrov.Widerscreen.Tests/Xertrov.Widerscreen.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
       - name: Package (dry run)
         run: scripts/package.sh 0.0.0-ci
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: xertrov.widerscreen-ci
           path: artifacts/package/*.zip

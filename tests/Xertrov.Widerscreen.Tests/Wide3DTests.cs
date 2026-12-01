@@ -22,29 +22,19 @@ public class Wide3DMathTests {
         Assert.Equal(5120f / 1440f, Wide3DMath.CameraAspect(a, 5120f / 1440f), 5);
     }
 
-    [Theory]
-    // window, the stock pillarbox measured live in step 2 (research 2026-12-02-widerscreen-step2.md section 4):
-    // picture x 320..2239 at 2560x1080, x 200..1798 at 2000x900 (the game's truncation loses a column), bars 1280 at 5120
-    [InlineData(2560, 1080, 320, 1920)]
-    [InlineData(2000, 900, 200, 1599)]
-    [InlineData(5120, 1440, 1280, 2560)]
-    public void stock_output_rect_matches_the_games_pillarbox(int w, int h, int x, int bw) {
-        Assert.Equal(new RectI(x, 0, bw, h), Wide3DMath.StockOutputRect(new SizeI(w, h)));
+    [Fact]
+    public void ratio_is_the_f32_quotient_the_copy_compares() {
+        // f32(W) / f32(H) in single precision, not a double quotient rounded: the copy's fucomp needs bit equality
+        Assert.Equal(2560f / 1080f, Wide3DMath.Ratio(new SizeI(2560, 1080)));
+        Assert.Equal(5120f / 1440f, Wide3DMath.Ratio(new SizeI(5120, 1440)));
+        Assert.Equal(0f, Wide3DMath.Ratio(SizeI.Zero));
     }
 
     [Fact]
-    public void output_rect_fills_the_window_when_the_aspect_is_the_windows() {
-        var win = new SizeI(2560, 1080);
-        Assert.Equal(new RectI(0, 0, 2560, 1080), Wide3DMath.OutputRect(win, Wide3DMath.Ratio(win)));
-        Assert.Equal(new RectI(0, 0, 1920, 1080), Wide3DMath.StockOutputRect(new SizeI(1920, 1080)));
-    }
-
-    [Fact]
-    public void custom_box_output_is_centred() {
-        var win = new SizeI(5120, 1440);
-        RectI r = Wide3DMath.OutputRect(win, Wide3DMath.Ratio(new SizeI(3360, 1440)));
-        Assert.Equal(880, r.X);
-        Assert.InRange(r.W, 3359, 3360);
+    public void the_stock_16x9_rect_is_the_output_viewport() {
+        // the Iggy hook passes Coordinates.OutputViewport (step 2 fix round; 2000x900 -> 1599 wide, measured)
+        Assert.Equal(new RectI(320, 0, 1920, 1080), Coordinates.OutputViewport(new SizeI(2560, 1080)));
+        Assert.Equal(new RectI(1280, 0, 2560, 1440), Coordinates.OutputViewport(new SizeI(5120, 1440)));
     }
 }
 

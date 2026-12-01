@@ -29,7 +29,11 @@
 //     The UI cameras stay at 16:9 (step 4), so the 2D UI is stretched in wide scenes for now.
 // - State readout: every game update reads the window, back buffer and scene-target sizes and the policy inputs,
 //   publishes an immutable WiderscreenState when anything changed, logs one line, and raises the API events.
-// - Census open question 7: a call counter on FUN_00644850 (graphicUiElementRemap setter, no static callers).
+// - Hook check (review M1): Fahrenheit alpha12 only queues hooks at init and installs them after every module's init
+//   (FhEnvironment.boot -> chain_finalize, whose result nobody sees), so a MinHook failure there is invisible to
+//   hook()'s return value. The first game update therefore asks each hook's chain whether it was installed
+//   (chain_from(hook).fnptr is null for a hook that never was) and whether createWindow ran, and logs an error that
+//   names the hook when the override needed it.
 //
 // In dependency-only mode (and for wide 3D, with fix.wide3d off) the hooks only chain: nothing is changed. Every address: ff33
 // research/ffx/2026-12-02-widerscreen-step2.md (FFX.exe build 25501027, verified in Ghidra).
@@ -70,7 +74,6 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     private const nint OFF_CREATE_WINDOW     = 0x226CB0; // 0x00626cb0 thiscall(window, title suffix) ret 4 -> 0 / <0
     private const nint OFF_APPLY_SCREEN_MODE = 0x22BF00; // 0x0062bf00 cdecl()
     private const nint OFF_SET_DISPLAY_MODE  = 0x18DF00; // 0x0058df00 thiscall(renderer, w, h) ret 8 -> 0 / 0x13
-    private const nint OFF_UI_ELEMENT_REMAP  = 0x244850; // 0x00644850 cdecl, 9 dwords (census U7, open question 7)
     private const nint OFF_SET_RES_SCALE     = 0x252910; // 0x00652910 thiscall(scene), no stack args
     private const nint OFF_SET_CAM_ASPECT    = 0x26CBE0; // 0x0066cbe0 thiscall(scene, f32 a) ret 4
     private const nint OFF_IGGY_VIEWPORT     = 0x626BD0; // 0x00a26bd0 thiscall(iggy, x, y, w, h, full_w, full_h) ret 0x18
@@ -104,8 +107,6 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate int CreateWindowFn(nint window, nint suffix);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void ApplyScreenModeFn();
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate int SetDisplayModeFn(nint renderer, int w, int h);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate void UiElementRemapFn(uint a1, uint a2, uint a3, uint a4, uint a5, uint a6, uint a7, uint a8, uint a9);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void SetResScaleFn(nint scene);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void SetCamAspectFn(nint scene, float a);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
@@ -124,11 +125,14 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     private volatile WsConfig _cfg = WsConfig.Default;     // game thread writes (init, then per update); render thread reads
     private WsConfig _start_cfg = WsConfig.Default;        // the config the window was created with
     private SizeI _override = SizeI.Zero;                  // the size createWindow applied; zero = none
+    private SizeI _requested = SizeI.Zero;                 // the size the config asks for (set by createWindow or the hook check)
+    private volatile bool _create_window_ran;
+    private bool _hooks_checked;
+    private ResolutionSource _last_source = ResolutionSource.Game;
     private volatile WiderscreenState _state = WiderscreenState.Initial;
     private volatile string _readout = "";
     private long _seq;
     private bool _update_failed;
-    private long _remap_calls;
     private string _pp_sizes = "";
     // wide 3D (game thread only, except _wide which the hooks read; all hooks run on the game thread)
     private bool _wide3d_hooks;                            // the three wide-3D hooks are installed
@@ -161,29 +165,29 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
                      $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, " +
                      $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
 
+        // hook() only queues here (alpha12); a failed install shows up in check_hooks on the first update.
         bool ok = at<CreateWindowFn>(OFF_CREATE_WINDOW).hook(this, h_create_window)
                && at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).hook(this, h_apply_screen_mode)
                && at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).hook(this, h_set_display_mode);
-        if (!ok) { _logger.Error("could not hook the resolution functions; the resolution override is off"); }
-        if (!at<UiElementRemapFn>(OFF_UI_ELEMENT_REMAP).hook(this, h_ui_element_remap)) {
-            _logger.Warning("could not hook FUN_00644850 (call counter only)");
-        }
+        if (!ok) { _logger.Error("could not queue the resolution hooks (FFX.exe not resolved?); the resolution override is off"); }
+        // wide 3D: queued here too; check_hooks confirms the install on the first update (_wide3d_hooks)
         _wide3d_hooks = at<SetResScaleFn>(OFF_SET_RES_SCALE).hook(this, h_set_resolution_scale)
                      && at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).hook(this, h_set_camera_aspect)
                      && at<IggyViewportFn>(OFF_IGGY_VIEWPORT).hook(this, h_iggy_viewport);
-        if (!_wide3d_hooks) { _logger.Error("could not hook the wide-3D functions; every scene stays 16:9"); }
+        if (!_wide3d_hooks) { _logger.Error("could not queue the wide-3D hooks; every scene stays 16:9"); }
         FhApi.Events.Common.GameLoop.PreUpdate.subscribe(_ => on_update());
         return ok;
     }
 
     // ---- hooks ----
 
-    /// <summary>Whether the override is in force now: the window was created with one and the config still allows it.
-    ///     A mode or fix.resolution change takes effect at the next start, like a size change.</summary>
+    /// <summary>Whether the resolution hooks keep the override: createWindow applied one at start. The config is not
+    ///     consulted again on purpose: a mode, size or fix.resolution change takes effect at the next start.</summary>
     private bool override_active => !_override.IsEmpty;
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_create_window(nint window, nint suffix) {
+        _create_window_ran = true;
         try {
             byte* app = app_ptr();
             if (app != null) {
@@ -192,7 +196,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
                 if (plan.Apply) {
                     *(int*)(app + APP_WIDTH) = plan.Size.W;
                     *(int*)(app + APP_HEIGHT) = plan.Size.H;
-                    _override = plan.Size;
+                    _override = _requested = plan.Size;
                     bool fullscreen = *(app + APP_FULLSCREEN) != 0;
                     _logger.Info($"resolution: window {plan.Size} (game's Resolution {game}; {plan.Why})" +
                                  (fullscreen ? "; ScreenMode is SM_FULLSCREEN: a size the monitor has no mode for may fail, use SM_WINDOW or SM_BORDERLESS" : ""));
@@ -237,15 +241,36 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
         return at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!(renderer, w, h);
     }
 
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    private void h_ui_element_remap(uint a1, uint a2, uint a3, uint a4, uint a5, uint a6, uint a7, uint a8, uint a9) {
-        long n = Interlocked.Increment(ref _remap_calls);
-        if (n == 1 || n == 10 || n == 100 || n == 1000 || n % 100000 == 0) {
-            _logger.Info($"census Q7: FUN_00644850 called ({n} so far); args {a1:X8} {a2:X8} {a3:X8} {a4:X8} " +
-                         $"{BitConverter.UInt32BitsToSingle(a5)} {BitConverter.UInt32BitsToSingle(a6)} " +
-                         $"{BitConverter.UInt32BitsToSingle(a7)} {BitConverter.UInt32BitsToSingle(a8)} {a9:X8}");
+    /// <summary>Review M1: once, on the first game update (after Fahrenheit installed the hooks), logs an error for each
+    ///     resolution hook the override needed that is not installed, and one if createWindow never ran.</summary>
+    private void check_hooks(SizeI window) {
+        _hooks_checked = true;
+        bool create_in   = at<CreateWindowFn>(OFF_CREATE_WINDOW).chain_from(h_create_window).fnptr != null;
+        bool apply_in    = at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).chain_from(h_apply_screen_mode).fnptr != null;
+        bool display_in  = at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr != null;
+        if (!_create_window_ran) {
+            ResolutionPlan plan = ResolutionPlan.For(_start_cfg, window);
+            if (plan.Apply) { _requested = plan.Size; }
+            string why = create_in
+                ? "its hook is installed but did not run before the first game update"
+                : "its hook is not installed (look for \"MH_CreateHook() failed\" or \"MH_EnableHook() failed\" in the Fahrenheit log)";
+            if (plan.Apply) {
+                _logger.Error($"resolution override {plan.Size} NOT applied: PWindowWin32Base_createWindow 0x00626cb0 {why}; " +
+                              $"the game runs at its own {window}");
+            } else {
+                _logger.Warning($"PWindowWin32Base_createWindow 0x00626cb0: {why} (no override asked for: {plan.Why})");
+            }
         }
-        at<UiElementRemapFn>(OFF_UI_ELEMENT_REMAP).chain_from(h_ui_element_remap).fnptr!(a1, a2, a3, a4, a5, a6, a7, a8, a9);
+        check_wide3d_hooks();
+        string missing = (apply_in ? "" : " PWindowWin32Base_applyScreenMode 0x0062bf00")
+                       + (display_in ? "" : " Renderer_SetDisplayMode 0x0058df00");
+        if (missing.Length == 0) { return; }
+        if (override_active) {
+            _logger.Error($"resolution hooks not installed:{missing}; a Video-page screen-mode or resolution change will " +
+                          $"resize the window to the game's Resolution instead of {_override} (see the Fahrenheit log)");
+        } else {
+            _logger.Warning($"resolution hooks not installed:{missing} (no override in force, so nothing changes)");
+        }
     }
 
     // ---- wide 3D hooks ----
@@ -315,7 +340,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_iggy_viewport(nint iggy, int x, int y, int w, int h, int full_w, int full_h) {
         if (_slot_written) {
-            RectI r = Wide3DMath.StockOutputRect(new SizeI(full_w, full_h));
+            RectI r = Coordinates.OutputViewport(new SizeI(full_w, full_h));
             if (!r.Size.IsEmpty) { x = r.X; y = r.Y; w = r.W; h = r.H; }
         }
         at<IggyViewportFn>(OFF_IGGY_VIEWPORT).chain_from(h_iggy_viewport).fnptr!(iggy, x, y, w, h, full_w, full_h);
@@ -349,6 +374,19 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
                      $"{*FhUtil.ptr_at<float>(OFF_OUTPUT_ASPECT):0.######}");
     }
 
+    /// <summary>The wide-3D half of the hook check: all three must be installed, else wide 3D stays off
+    ///     (WideNotAvailable) so the output slot is never widened without the hooks that undo it.</summary>
+    private void check_wide3d_hooks() {
+        if (!_wide3d_hooks) { return; }
+        string missing =
+            (at<SetResScaleFn>(OFF_SET_RES_SCALE).chain_from(h_set_resolution_scale).fnptr != null ? "" : " PhyreScene_setResolutionScale 0x00652910")
+          + (at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).chain_from(h_set_camera_aspect).fnptr != null ? "" : " PhyreScene_setCameraAspectRatio 0x0066cbe0")
+          + (at<IggyViewportFn>(OFF_IGGY_VIEWPORT).chain_from(h_iggy_viewport).fnptr != null ? "" : " IggyMenuManager_setViewportRect 0x00a26bd0");
+        if (missing.Length == 0) { return; }
+        _wide3d_hooks = false;
+        _logger.Error($"wide-3D hooks not installed:{missing}; every scene stays 16:9 (see the Fahrenheit log)");
+    }
+
     // ---- game thread: readout ----
 
     private void on_update() {
@@ -362,6 +400,14 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
             byte* app = app_ptr();
             if (app == null) { return; }
             var window = new SizeI(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
+            if (!_hooks_checked) { check_hooks(window); }
+            ResolutionSource source = WsState.Source(_requested, window);
+            if (source != _last_source) {
+                if (source == ResolutionSource.OverrideNotApplied) {
+                    _logger.Warning($"resolution: the window is {window}, not the override's {_requested}");
+                }
+                _last_source = source;
+            }
             byte* rnd = FhUtil.ptr_at<byte>(OFF_G_RENDERER);
             var render = new SizeI(*(int*)(rnd + RENDERER_BB_W), *(int*)(rnd + RENDERER_BB_H));
             byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
@@ -382,12 +428,11 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
                 reapply_camera(scene);
             }
             WiderscreenState old = _state;
-            WiderscreenState next = WsState.Build(old.Sequence, cfg, window, render, target, inp, _debounce.Applied,
-                                                  override_active ? ResolutionSource.Override : ResolutionSource.Game);
+            WiderscreenState next = WsState.Build(old.Sequence, cfg, window, render, target, inp, _debounce.Applied, source);
             if (WsState.SameContent(old, next)) { return; }
             next = next with { Sequence = ++_seq };
             _state = next;
-            var change = new StateChange(old, next);
+            var change = new StateChange { Old = old, New = next };
             _readout = WsState.Readout(next, cfg);
             _logger.Info(_readout);
             if (change.Resized) { log_post_targets(scene); }
@@ -462,8 +507,6 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
         if (!_cfg.ReadoutImgui || _cfg.Mode == WiderscreenMode.DependencyOnly) { return; }
         string line = _readout;
         if (line.Length == 0) { return; }
-        long q7 = Interlocked.Read(ref _remap_calls);
-        if (q7 > 0) { line += $" | Q7 calls {q7}"; }
         ImDrawListPtr dl = ImGui.GetForegroundDrawList();
         Vector2 size = ImGui.CalcTextSize(line);
         Vector2 disp = ImGui.GetIO().DisplaySize;

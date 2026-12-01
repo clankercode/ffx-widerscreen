@@ -15,9 +15,11 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 - Settings: `mode` (full / dependency-only), `render.aspect` (16:9 / window / custom) with the custom aspect as
   `render.aspect_w` and `render.aspect_h`, `ui.anchor` (edges / centre 16:9), the switch `fix.resolution` and an
   optional on-screen policy readout (`readout.imgui`).
-- Policy readout: a log line on every change of size, scene or policy, with the reason.
-- Public API v1.0 (`Xertrov.Widerscreen.Api`): the state (render size, 16:9 box, UI region, policy and reason, scene
-  kind), events on change, resize, policy change and scene change, coordinate helpers between the game's UI spaces
+- Policy readout: a log line on every change of size, scene or policy, with the reason. An error names any
+  resolution hook that Fahrenheit could not install, and the readout says "override NOT applied" while the window is
+  not the size `render.width`/`render.height` ask for.
+- Public API v1.0 (`Xertrov.Widerscreen.Api`): the state (render size, 16:9 box, the game's output viewport, UI
+  region, policy and reason, scene kind; records with init-only properties, so later fields are additive), events on change, resize, policy change and scene change, coordinate helpers between the game's UI spaces
   (PS2 512x416, 1280x720, 1920x1080) and screen pixels with anchors, and the 29 UI group ids.
 - Release CI: build and tests on every push; a `v*` tag publishes a GitHub Release with the packaged mod.
 - Wide 3D (Hor+): with `render.aspect` = window (or custom) and a window wider than 16:9, real-time 3D scenes
