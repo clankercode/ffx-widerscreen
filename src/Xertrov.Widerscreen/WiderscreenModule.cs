@@ -37,7 +37,19 @@
 //   (chain_from(hook).fnptr is null for a hook that never was) and whether createWindow ran, and logs an error that
 //   names the hook when the override needed it.
 //
-// In dependency-only mode (and for wide 3D, with fix.wide3d off) the hooks only chain: nothing is changed. Every address: ff33
+// - Video-page guard (fix group "videopage", crash409): FFEscMenu_initializeVideoSettingPage 0x006fcca0 (hook, always
+//   chains). The game's own bug: when its Resolution setting is not one of the display's modes (any size the Video
+//   page does not list, which is what this mod is for), FFEscMenu_buildResolutionList leaves the selected index
+//   (menu +0xd8) at -1, and the page then sprintf's "%dx%d" of list[-1] (heap junk) into a 12-byte stack buffer;
+//   long junk overruns the /GS cookie and the game exits with 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN) as the title
+//   loads. Before the original runs, an out-of-range index is set to the listed mode nearest the Resolution
+//   (VideoPage.Pure.cs). Only the page's initial selection changes: g_Settings, GameSetting.ini and the render size
+//   are untouched, and FFEscMenu_applyVideoSettings 0x006ff290 changes the resolution only when the player picks a
+//   different entry. This is a crash guard, not a look change, so it runs in every mode including dependency-only;
+//   fix.videopage (default on) turns it off. ff33 research/ffx/2026-12-02-widerscreen-crash409.md.
+//
+// In dependency-only mode (and for wide 3D, with fix.wide3d off) the hooks only chain: nothing is changed (except the
+// Video-page crash guard above, which runs in every mode). Every address: ff33
 // research/ffx/2026-12-02-widerscreen-step2.md (FFX.exe build 25501027, verified in Ghidra).
 
 using System.Numerics;
@@ -62,14 +74,17 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
         public readonly FhSettingNumber<int> anchor        = new("ui.anchor", 0, 0, 1, 1);
         public readonly FhSettingToggle      fix_resolution = new("fix.resolution", true);
         public readonly FhSettingToggle      fix_wide3d     = new("fix.wide3d", true);
+        public readonly FhSettingToggle      fix_videopage  = new("fix.videopage", true);
         public readonly FhSettingToggle      readout_imgui  = new("readout.imgui", false);
 
         protected override IEnumerable<FhSetting> get() =>
-            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, fix_resolution, fix_wide3d, readout_imgui];
+            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, fix_resolution, fix_wide3d, fix_videopage,
+             readout_imgui];
 
         public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
                                                 aspect_w.get(), aspect_h.get(), anchor.get(),
-                                                fix_resolution.get(), readout_imgui.get(), fix_wide3d.get());
+                                                fix_resolution.get(), readout_imgui.get(), fix_wide3d.get(),
+                                                fix_videopage.get());
     }
 
     // ---- game addresses (offsets = VA - 0x400000) ----
@@ -82,6 +97,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     private const nint OFF_SYNC_RENDER       = 0x1BC3F0; // 0x005bc3f0 cdecl(): PRenderThread sync (ecx unused)
     private const nint OFF_GRAPHIC_RESIZE    = 0x242CD0; // 0x00642cd0 cdecl(): PhyreScene_resize on g_PhyreScene
     private const nint OFF_OUTPUT_ASPECT     = 0x834154; // 0x00c34154 f32 output aspect (.data), only reader 0x006987c0
+    private const nint OFF_VIDEO_PAGE_INIT   = 0x2FCCA0; // 0x006fcca0 FFEscMenu_initializeVideoSettingPage thiscall(menu)
 
     private const nint OFF_G_APPLICATION  = 0x8C9CD8;  // 0x00cc9cd8 g_PhyreApplication (pointer)
     private const nint OFF_G_SETTINGS     = 0x1EFB504; // 0x022fb504 g_Settings (pointer)
@@ -103,6 +119,8 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     private const int CAMERA_ASPECT = 0x150;                               // f32; vtable slot 1 rebuilds the projection
     private const int FMV_PLAYING = 0x6D0;                                 // graphicIsVideoPlaying's byte
     private const int ABMAP_STATE = 0x4;                                   // graphicGetAbmap: up while < 2
+    // FFEscMenu Video page (FFEscMenu_buildResolutionList 0x006fedf0): modes are 0x1c-byte entries, w and h first
+    private const int MENU_MODE_COUNT = 0xD4, MENU_MODE_SELECTED = 0xD8, MENU_MODE_LIST = 0xDC, MODE_ENTRY = 0x1C;
     // PostProcessManager_resizeTargets 0x00697f20: the ten targets it resizes to the scene-target size
     private static readonly int[] PP_TARGETS = [0x8C, 0x90, 0x94, 0x98, 0x9C, 0xA4, 0xA8, 0x122C0, 0x1232C, 0x12330];
 
@@ -114,6 +132,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
     private delegate void IggyViewportFn(nint iggy, int x, int y, int w, int h, int full_w, int full_h);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void VoidFn();
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void VideoPageInitFn(nint menu);
 
     /// <summary>Game updates a "no map loaded" pillarbox waits for the next map (PolicyDebouncer): 10 s at 30 fps. A
     ///     2D room ends the wait as soon as its clusters arrive; the cap only matters when no map follows.</summary>
@@ -138,6 +157,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     private string _pp_sizes = "";
     // wide 3D (game thread only, except _wide which the hooks read; all hooks run on the game thread)
     private bool _wide3d_hooks;                            // the three wide-3D hooks are installed
+    private bool _videopage_hook;                          // the Video-page guard hook was queued
     private volatile bool _wide;                           // the applied policy is wide: hooks widen
     private volatile bool _slot_written;                   // 0x00c34154 holds our value, not 16/9
     private float _last_frustum_aspect = float.NaN;        // the last a passed to setCameraAspectRatio
@@ -166,7 +186,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
         _logger.Info($"xertrov.widerscreen {mod_context.Manifest.Version} (API {ApiVersion.Text}): mode {WsState.Name(_cfg.Mode)}, " +
                      $"render {(_cfg.RenderWidth == 0 && _cfg.RenderHeight == 0 ? "game" : $"{_cfg.RenderWidth}x{_cfg.RenderHeight}")}, " +
                      $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, " +
-                     $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
+                     $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.videopage {_cfg.FixVideoPage}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
 
         // hook() only queues here (alpha12); a failed install shows up in check_hooks on the first update.
         bool ok = at<CreateWindowFn>(OFF_CREATE_WINDOW).hook(this, h_create_window)
@@ -178,6 +198,9 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
                      && at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).hook(this, h_set_camera_aspect)
                      && at<IggyViewportFn>(OFF_IGGY_VIEWPORT).hook(this, h_iggy_viewport);
         if (!_wide3d_hooks) { _logger.Error("could not queue the wide-3D hooks; every scene stays 16:9"); }
+        // Video-page crash guard: queued in every mode (see the header); check_hooks confirms the install
+        _videopage_hook = at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).hook(this, h_video_page_init);
+        if (!_videopage_hook) { _logger.Error("could not queue the Video-page guard hook; the game's own Video-page crash can happen"); }
         FhApi.Events.Common.GameLoop.PreUpdate.subscribe(_ => on_update());
         return ok;
     }
@@ -244,6 +267,38 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
         return at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!(renderer, w, h);
     }
 
+    /// <summary>Video-page crash guard (header, VideoPage.Pure.cs): before the page is built, an out-of-range selected
+    ///     index becomes the listed mode nearest the game's Resolution. Runs in every mode; fix.videopage turns it off.</summary>
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private void h_video_page_init(nint menu) {
+        try {
+            if (_cfg.FixVideoPage && menu != 0) { guard_video_page((byte*)menu); }
+        }
+        catch (Exception e) { _logger.Error($"video page guard: {e.Message}"); }
+        at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).chain_from(h_video_page_init).fnptr!(menu);
+    }
+
+    private void guard_video_page(byte* menu) {
+        int count = *(int*)(menu + MENU_MODE_COUNT);
+        int selected = *(int*)(menu + MENU_MODE_SELECTED);
+        byte* list = *(byte**)(menu + MENU_MODE_LIST);
+        // the game formats list[selected] only when the list exists; an empty list is never formatted
+        if (list == null || count <= 0 || VideoPage.IsValid(selected, count)) { return; }
+        var modes = new ModeSize[count];
+        for (int i = 0; i < count; i++) {
+            byte* e = list + (nint)i * MODE_ENTRY;
+            modes[i] = new ModeSize(*(int*)e, *(int*)(e + 4));
+        }
+        byte* settings = settings_ptr();
+        (int w, int h) = settings != null ? VideoPage.SplitResolution(*(int*)(settings + SETTINGS_RES_H)) : (0, 0);
+        int pick = VideoPage.GuardIndex(selected, modes, w, h);
+        if (pick < 0) { return; }
+        *(int*)(menu + MENU_MODE_SELECTED) = pick;
+        _logger.Info($"video page: the game's Resolution {w}x{h} is not one of the {count} display modes (selected index " +
+                     $"{selected}); the page selects {modes[pick].Width}x{modes[pick].Height} instead (the game's own " +
+                     "out-of-range read, a 0xC0000409 crash; GameSetting.ini and the render size are unchanged)");
+    }
+
     /// <summary>Review M1: once, on the first game update (after Fahrenheit installed the hooks), logs an error for each
     ///     resolution hook the override needed that is not installed, and one if createWindow never ran.</summary>
     private void check_hooks(SizeI window) {
@@ -265,6 +320,10 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
             }
         }
         check_wide3d_hooks();
+        if (_videopage_hook && at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).chain_from(h_video_page_init).fnptr == null) {
+            _logger.Error("Video-page guard hook FFEscMenu_initializeVideoSettingPage 0x006fcca0 not installed; the game's " +
+                          "own Video-page crash (0xC0000409 at sizes the page does not list) is not guarded (see the Fahrenheit log)");
+        }
         string missing = (apply_in ? "" : " PWindowWin32Base_applyScreenMode 0x0062bf00")
                        + (display_in ? "" : " Renderer_SetDisplayMode 0x0058df00");
         if (missing.Length == 0) { return; }
@@ -466,7 +525,7 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
     private void log_config_change(WsConfig old, WsConfig cfg) {
         _logger.Info($"settings changed: mode {WsState.Name(cfg.Mode)}, render {cfg.RenderWidth}x{cfg.RenderHeight}, " +
                      $"aspect {WsState.Name(cfg.Aspect)} ({cfg.AspectW}:{cfg.AspectH}), anchor {cfg.AnchorMode}, " +
-                     $"fix.resolution {cfg.FixResolution}, fix.wide3d {cfg.FixWide3D}, readout.imgui {cfg.ReadoutImgui}");
+                     $"fix.resolution {cfg.FixResolution}, fix.wide3d {cfg.FixWide3D}, fix.videopage {cfg.FixVideoPage}, readout.imgui {cfg.ReadoutImgui}");
         if (old.Mode != cfg.Mode || old.RenderWidth != cfg.RenderWidth || old.RenderHeight != cfg.RenderHeight
             || old.FixResolution != cfg.FixResolution) {
             _logger.Info("the render size, mode and fix.resolution apply at the next game start");

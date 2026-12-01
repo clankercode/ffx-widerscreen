@@ -19,6 +19,8 @@
     "fix.resolution.desc": "Use the render width and height above instead of the game's Resolution setting. Applies at the next start.",
     "fix.wide3d.name": "Fix: wide 3D",
     "fix.wide3d.desc": "Real-time 3D scenes (fields, battles, events) fill a window wider than 16:9, with the same vertical view (Hor+). Off: every scene is pillarboxed 16:9 as in the stock game. The UI is not widened yet and looks stretched in wide scenes.",
+    "fix.videopage.name": "Fix: Video page crash",
+    "fix.videopage.desc": "Guards a crash in the game itself: at a resolution its Video page does not list, the game can exit with 0xC0000409 while the title loads. The page then shows the nearest listed size instead; your resolution is not changed. On in every mode, including dependency-only.",
     "readout.imgui.name": "Show the policy readout",
     "readout.imgui.desc": "A line at the bottom left with the render size, the 16:9 box and the current wide/pillarbox policy and its reason. Not drawn in dependency-only mode."
 }

@@ -17,7 +17,8 @@ internal sealed record WsConfig(
     UiAnchorMode AnchorMode,
     bool FixResolution,
     bool ReadoutImgui,
-    bool FixWide3D = true) {
+    bool FixWide3D = true,
+    bool FixVideoPage = true) {
 
     /// <summary>Render width/height limits. 0 means "the game's own Resolution setting". The upper limit keeps the
     ///     post-process glow targets (2W x 2H, PGlow_resizeTargets 0x00a233f0 via PostProcessManager_resizeTargets
@@ -28,11 +29,12 @@ internal sealed record WsConfig(
     public const int ASPECT_PART_MAX = 100;
 
     public static readonly WsConfig Default = new(
-        WiderscreenMode.Full, 0, 0, AspectSetting.Window, 21, 9, UiAnchorMode.Edges, true, false, true);
+        WiderscreenMode.Full, 0, 0, AspectSetting.Window, 21, 9, UiAnchorMode.Edges, true, false, true, true);
 
     /// <summary>Normalises raw setting values (as stored by Fahrenheit, which does not clamp on load).</summary>
     public static WsConfig From(int mode, int width, int height, int aspect, int aspect_w, int aspect_h, int anchor,
-                                bool fix_resolution, bool readout_imgui, bool fix_wide3d = true) => new(
+                                bool fix_resolution, bool readout_imgui, bool fix_wide3d = true,
+                                bool fix_videopage = true) => new(
         mode == 1 ? WiderscreenMode.DependencyOnly : WiderscreenMode.Full,
         clamp_size(width),
         clamp_size(height),
@@ -42,7 +44,8 @@ internal sealed record WsConfig(
         anchor == 1 ? UiAnchorMode.Centre16x9 : UiAnchorMode.Edges,
         fix_resolution,
         readout_imgui,
-        fix_wide3d);
+        fix_wide3d,
+        fix_videopage);
 
     /// <summary>0 (or less) stays 0 = "use the game's size"; anything else is clamped to [SIZE_MIN, SIZE_MAX].</summary>
     public static int clamp_size(int v) => v <= 0 ? 0 : Math.Clamp(v, SIZE_MIN, SIZE_MAX);

@@ -1,0 +1,81 @@
+using Xunit;
+
+namespace Xertrov.Widerscreen.Tests;
+
+public class VideoPageTests {
+    // The 42-entry list seen live on the tmc virtual display (instance 25, 2026-12-02), deduplicated and sorted as
+    // FFEscMenu_buildResolutionList leaves it; the tail is the part the log showed.
+    private static readonly ModeSize[] Live = [
+        new(320, 200), new(320, 240), new(640, 350), new(640, 400), new(640, 480), new(720, 400), new(720, 480),
+        new(768, 480), new(800, 500), new(800, 600), new(864, 486), new(928, 580), new(960, 540), new(960, 600),
+        new(1024, 576), new(1024, 768), new(1152, 720), new(1152, 864), new(1280, 720), new(1280, 800),
+        new(1280, 960), new(1280, 1024), new(1368, 768), new(1400, 1050), new(1440, 900), new(1440, 960),
+        new(1440, 1080), new(1600, 900), new(1600, 1200), new(1680, 1050), new(1920, 800), new(1920, 1080),
+        new(1920, 1200),
+    ];
+
+    [Fact]
+    public void a_valid_index_is_kept() {
+        Assert.Equal(31, VideoPage.GuardIndex(31, Live, 5120, 1440));
+        Assert.Equal(0, VideoPage.GuardIndex(0, Live, 1920, 1080));
+    }
+
+    [Fact]
+    public void minus_one_with_an_unlisted_size_picks_the_nearest_mode() {
+        int i = VideoPage.GuardIndex(-1, Live, 5120, 1440);
+        Assert.Equal(new ModeSize(1920, 1200), Live[i]);
+    }
+
+    [Fact]
+    public void an_exact_match_wins() {
+        int i = VideoPage.GuardIndex(-1, Live, 1280, 720);
+        Assert.Equal(new ModeSize(1280, 720), Live[i]);
+    }
+
+    [Fact]
+    public void indexes_past_either_end_are_guarded() {
+        Assert.True(VideoPage.IsValid(VideoPage.GuardIndex(Live.Length, Live, 2560, 1080), Live.Length));
+        Assert.True(VideoPage.IsValid(VideoPage.GuardIndex(int.MinValue, Live, 2560, 1080), Live.Length));
+        Assert.True(VideoPage.IsValid(VideoPage.GuardIndex(int.MaxValue, Live, 0, 0), Live.Length));
+    }
+
+    [Fact]
+    public void ties_go_to_the_larger_mode() {
+        ModeSize[] modes = [new(1000, 500), new(1200, 700)];
+        // |1100-1000| + |600-500| = 200 = |1100-1200| + |600-700|
+        Assert.Equal(1, VideoPage.GuardIndex(-1, modes, 1100, 600));
+    }
+
+    [Fact]
+    public void an_empty_list_has_nothing_to_select() {
+        Assert.Equal(-1, VideoPage.GuardIndex(-1, [], 5120, 1440));
+        Assert.False(VideoPage.IsValid(0, 0));
+    }
+
+    [Fact]
+    public void every_listed_mode_fits_the_games_buffer() {
+        foreach (ModeSize m in Live) { Assert.True(VideoPage.Text(m).Length <= VideoPage.TEXT_MAX, VideoPage.Text(m)); }
+        // the largest size the mod can render at still fits (the guard only ever selects listed modes, but a display
+        // that lists 8192x8192 must not overrun either)
+        Assert.True(VideoPage.Text(new(WsConfig.SIZE_MAX, WsConfig.SIZE_MAX)).Length <= VideoPage.TEXT_MAX);
+    }
+
+    [Fact]
+    public void the_junk_seen_live_would_not_fit() {
+        // list[-1] on the boot that crashed (D-6): 21 bytes with the NUL into the 12-byte buffer
+        Assert.True(VideoPage.Text(new(1852121189, 779709797)).Length > VideoPage.TEXT_MAX);
+    }
+
+    [Fact]
+    public void the_resolution_word_splits_like_the_game() {
+        Assert.Equal((5120, 1440), VideoPage.SplitResolution((5120 << 16) | 1440));
+        Assert.Equal((1920, 1080), VideoPage.SplitResolution((1920 << 16) | 1080));
+    }
+
+    [Fact]
+    public void the_setting_is_on_by_default_and_can_be_switched_off() {
+        Assert.True(WsConfig.Default.FixVideoPage);
+        Assert.True(WsConfig.From(0, 0, 0, 1, 21, 9, 0, true, false).FixVideoPage);
+        Assert.False(WsConfig.From(1, 0, 0, 1, 21, 9, 0, true, false, fix_videopage: false).FixVideoPage);
+    }
+}

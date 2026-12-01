@@ -27,3 +27,11 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   the sphere grid and loading screens stay pillarboxed 16:9, and the Esc menus stay a centred 16:9 rectangle. The
   switch `fix.wide3d` (default on) turns it off. The 2D UI is not widened yet and looks stretched in wide scenes.
 - Public API v1.1: policy reason `Wide3DFixOff`.
+
+### Fixed
+
+- Video-page crash guard (`fix.videopage`, default on): at a resolution the game's Video page does not list (any
+  size outside the display's modes, such as 5120x1440), the game itself could exit with 0xC0000409 as the title
+  loaded. Its Video page selected entry -1 of the mode list and formatted the junk before the list into a 12-byte
+  buffer. The page now selects the listed size nearest your resolution; GameSetting.ini and the render size are not
+  changed. This is a crash guard, not a look change, so it also runs in dependency-only mode.
