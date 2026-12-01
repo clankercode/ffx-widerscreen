@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Xertrov.Widerscreen.Api;
 
 namespace Xertrov.Widerscreen;
@@ -5,13 +6,19 @@ namespace Xertrov.Widerscreen;
 public sealed unsafe partial class WiderscreenModule {
     // FFX 25501027 (0537b2a1…686d), Ghidra: WNDCLASS callback at 0x00626cee, RET 0x10 at 0x0062532c.
     private const nint OFF_WND_PROC = 0x225130;
+    // FFXApplication_resize(app): ECX -> ESI, graphicResize, then tail jump to PApplication_resize.
+    private const nint OFF_APP_RESIZE = 0x2F9A0;
+    private const int APP_RESIZE_PENDING = 0x14, APP_QUITTING = 0x39;
+    private const uint SIZE_MINIMIZED = 1;
     private const nint OFF_G_HWND = 0x8C9CE8, OFF_G_WINDOW_HOSTED = 0x8C9CD2;
-    private const uint WM_GETMINMAXINFO = 0x24, WM_SIZE = 5, WM_ENTERSIZEMOVE = 0x231, WM_EXITSIZEMOVE = 0x232;
+    private const uint WM_GETMINMAXINFO = 0x24, WM_SIZE = 5;
     private const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
     private const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010, SWP_FRAMECHANGED = 0x0020;
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate nint WndProcFn(nint hwnd, uint msg, nuint wparam, nint lparam);
+
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate int AppResizeFn(PApplication* app);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WinRect {
@@ -38,12 +45,18 @@ public sealed unsafe partial class WiderscreenModule {
     [DllImport("kernel32.dll", ExactSpelling = true)] private static extern uint GetCurrentThreadId();
 
     private nint _resize_window;
-    private bool _size_probe;
+    private uint _window_thread;
+    private bool _frame_ready, _in_frame, _inside_screen_mode;
+    private PendingWindowSize _pending_size;
+    private SizeI _session_size;
+    private SizeI _failed_resize;
+    private long _last_frame_start, _window_frames;
     private bool _window_hooks;
 
     private void init_resize() {
         if (_start_cfg.Mode != WiderscreenMode.Full || !_start_cfg.FixResize) { return; }
-        _window_hooks = at<WndProcFn>(OFF_WND_PROC).hook(this, h_resize_wnd_proc);
+        _window_hooks = FhCall.Phyre_PFramework_PApplication_frame.hook(this, h_window_frame)
+                     && at<WndProcFn>(OFF_WND_PROC).hook(this, h_resize_wnd_proc);
         if (!_window_hooks) { _logger.Error("could not queue the window resize hooks; resize is off"); }
     }
 
@@ -53,7 +66,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     private void make_window_resizable() {
         nint hwnd = _resize_window;
-        if (hwnd == 0 || at<WndProcFn>(OFF_WND_PROC).chain_from(h_resize_wnd_proc).fnptr == null) { return; }
+        if (hwnd == 0 || !resize_hooks_installed()) { return; }
         uint style = unchecked((uint)GetWindowLongA(hwnd, GWL_STYLE));
         uint new_style = style | WindowResizePolicy.ResizeStyle;
         if (!resize_windowed(hwnd, style) || new_style == style) { return; }
@@ -69,24 +82,51 @@ public sealed unsafe partial class WiderscreenModule {
         }
     }
 
+    private bool resize_hooks_installed() => at<WndProcFn>(OFF_WND_PROC).chain_from(h_resize_wnd_proc).fnptr != null
+        && FhCall.Phyre_PFramework_PApplication_frame.chain_from(h_window_frame).fnptr != null;
+
+    private bool keep_session_size(nint hwnd) => !_session_size.IsEmpty && hwnd != 0
+        && resize_windowed(hwnd, unchecked((uint)GetWindowLongA(hwnd, GWL_STYLE)));
+
+    private static SizeI app_client(byte* app) => new(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
+
+    private static void set_app_client(byte* app, SizeI size) {
+        *(int*)(app + APP_WIDTH) = size.W;
+        *(int*)(app + APP_HEIGHT) = size.H;
+    }
+
+    private static SizeI back_buffer() {
+        byte* rnd = FhUtil.ptr_at<byte>(OFF_G_RENDERER);
+        return new(*(int*)(rnd + RENDERER_BB_W), *(int*)(rnd + RENDERER_BB_H));
+    }
+
     private static bool adjust_rect(nint hwnd, uint style, ref WinRect rect) =>
         AdjustWindowRectEx(ref rect, style, GetMenu(hwnd) != 0, unchecked((uint)GetWindowLongA(hwnd, GWL_EXSTYLE)));
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvStdcall)])]
     private nint h_resize_wnd_proc(nint hwnd, uint msg, nuint wparam, nint lparam) {
-        nint result = at<WndProcFn>(OFF_WND_PROC).chain_from(h_resize_wnd_proc).fnptr!(hwnd, msg, wparam, lparam);
-        if (hwnd == 0 || hwnd != _resize_window) { return result; }
-        if (msg == WM_SIZE && !_size_probe) {
-            byte* app = app_ptr();
-            if (app != null) {
-                _size_probe = true;
-                _logger.Info($"resize probe: WM_SIZE thread {GetCurrentThreadId()}, wparam {wparam}, app " +
-                             $"{*(int*)(app + APP_WIDTH)}x{*(int*)(app + APP_HEIGHT)}");
-            }
+        var next = at<WndProcFn>(OFF_WND_PROC).chain_from(h_resize_wnd_proc).fnptr!;
+        if (hwnd == 0 || hwnd != _resize_window || GetCurrentThreadId() != _window_thread) {
+            return next(hwnd, msg, wparam, lparam);
+        }
+
+        uint style = unchecked((uint)GetWindowLongA(hwnd, GWL_STYLE));
+        bool windowed = resize_windowed(hwnd, style);
+        byte* app = app_ptr();
+        // Stock WM_SIZE writes the application dimensions immediately, even if sent synchronously from a resize.
+        // Chain first, then stage its result and leave the current frame's inputs unchanged until the next frame.
+        bool stage = msg == WM_SIZE && wparam != SIZE_MINIMIZED && windowed && _frame_ready && app != null;
+        SizeI current = stage ? app_client(app) : SizeI.Zero;
+        byte old_pending = stage ? app[APP_RESIZE_PENDING] : (byte)0;
+        nint result = next(hwnd, msg, wparam, lparam);
+        if (stage) {
+            SizeI size = app_client(app);
+            set_app_client(app, current);
+            app[APP_RESIZE_PENDING] = old_pending;
+            _pending_size.Offer(size);
         }
         if (msg == WM_GETMINMAXINFO && lparam != 0) {
-            uint style = unchecked((uint)GetWindowLongA(hwnd, GWL_STYLE));
-            if (resize_windowed(hwnd, style) && (style & WindowResizePolicy.ResizeStyle) == WindowResizePolicy.ResizeStyle) {
+            if (windowed && (style & WindowResizePolicy.ResizeStyle) == WindowResizePolicy.ResizeStyle) {
                 WinRect chrome = default;
                 if (adjust_rect(hwnd, style, ref chrome)) {
                     var info = (MinMaxInfo*)lparam;
@@ -103,4 +143,88 @@ public sealed unsafe partial class WiderscreenModule {
         }
         return result;
     }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private uint h_window_frame(PApplication* instance) {
+        var next = FhCall.Phyre_PFramework_PApplication_frame.chain_from(h_window_frame).fnptr!;
+        if (_in_frame || !_window_hooks || _resize_window == 0 || GetCurrentThreadId() != _window_thread) {
+            return next(instance);
+        }
+        _in_frame = true;
+        try {
+            byte* app = (byte*)instance;
+            long start = Stopwatch.GetTimestamp();
+            long previous = _last_frame_start;
+            _last_frame_start = start;
+            _window_frames++;
+            int resize_result = _frame_ready && app[APP_QUITTING] == 0 ? commit_window_size(app, start, previous) : 0;
+            if (resize_result != 0) { return unchecked((uint)resize_result); }
+            uint result = next(instance);
+            _frame_ready = result == 0;
+            return result;
+        }
+        finally { _in_frame = false; }
+    }
+
+    private int commit_window_size(byte* app, long frame_start, long previous_start) {
+        if (!resize_windowed(_resize_window, unchecked((uint)GetWindowLongA(_resize_window, GWL_STYLE)))) {
+            _pending_size = default;
+            _failed_resize = SizeI.Zero;
+            return 0;
+        }
+        // Re-poll the client boundary as a fallback (e.g. Wine can deliver a ConfigureNotify before
+        // WM_SIZE); never touch targets for zero or minimized sizes, or for same-size notifications.
+        if (IsIconic(_resize_window) || !GetClientRect(_resize_window, out WinRect rect)
+            || !WindowResizePolicy.Valid(rect.Size)) { return 0; }
+        if (_pending_size.IsEmpty || rect.Size != app_client(app)) { _pending_size.Offer(rect.Size); }
+        SizeI old = back_buffer();
+        if (!_pending_size.TryTake(old, out SizeI size)) {
+            _failed_resize = SizeI.Zero;
+            return 0;
+        }
+        if (size == _failed_resize) { return 0; }  // don't hammer D3D with the same failed size
+        byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
+        if (scene == null || *(byte**)(scene + SCENE_POSTPROCESS) == null) { return 0; }
+        long resize_start = Stopwatch.GetTimestamp();
+        int submit = at<SubmitRendererFn>(OFF_SUBMIT_RENDER).fnptr!(app + APP_RENDERER);
+        if (submit != 0) { return submit; }
+        at<VoidFn>(OFF_SYNC_RENDER).fnptr!();
+        SizeI previous_client = app_client(app);
+        bool previous_wide = _wide;
+        set_app_client(app, size);
+        app[APP_RESIZE_PENDING] = 0;                      // don't let the post-animate path resize a second time
+        PolicyInputs inputs = policy_inputs(app, scene);
+        PolicyDecision desired = PolicyDecision.Decide(_cfg, WindowResizePolicy.PolicySize(old, size), inputs, _wide3d_hooks);
+        if (!PolicyDebouncer.IsTransit(desired, inputs)) { _wide = desired.Kind == PolicyKind.Wide; }
+        int result = at<AppResizeFn>(OFF_APP_RESIZE).fnptr!((PApplication*)app);
+        SizeI actual = back_buffer();
+        if (result != 0 || actual != size) {
+            _failed_resize = size;
+            if (result == 0 && WindowResizePolicy.Valid(old)) {
+                // ResizeBuffers can fail without propagating its HRESULT to FFXApplication_resize.
+                // Rebuild scene-dependent state at the last committed size rather than drawing into mismatched targets.
+                set_app_client(app, old);
+                _wide = previous_wide;
+                result = at<AppResizeFn>(OFF_APP_RESIZE).fnptr!((PApplication*)app);
+            }
+            _logger.Error($"resize: asked for {size} but back buffer is {actual} (FFX resize result {result})");
+            return result;
+        }
+        _failed_resize = SizeI.Zero;
+        if (!_inside_screen_mode && size != previous_client) { _session_size = size; }
+        SizeI target = new(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
+        _refit_want = _wide ? Wide3DMath.WideTarget(_cfg, size) : SizeI.Zero;
+        reapply_camera(scene);
+        update_ui(scene, _cfg, target);                   // Iggy may be active, which skips Sg_MainLoop
+        double resize_ms = Stopwatch.GetElapsedTime(resize_start).TotalMilliseconds;
+        double frame_ms = previous_start == 0 ? 0 : Stopwatch.GetElapsedTime(previous_start, frame_start).TotalMilliseconds;
+        _logger.Info($"resize frame {_window_frames}: client {size}, back buffer {actual}, scene {target}, " +
+                     $"thread {_window_thread}, resize {resize_ms:0.00} ms, interval {frame_ms:0.00} ms");
+        return 0;
+    }
+
+    private const nint OFF_SUBMIT_RENDER = 0x1B6C50;
+    private const int APP_RENDERER = 0x124;
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate int SubmitRendererFn(byte* renderer);
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern bool IsIconic(nint hwnd);
 }

@@ -133,6 +133,8 @@ public enum ResolutionSource {
     /// <summary>render.width/render.height ask for a size, but the window is not that size: a resolution hook was not
     ///     installed or did not run, or something resized the window since (the log says which).</summary>
     OverrideNotApplied = 2,
+    /// <summary>A player-sized window determines the current render size for this session.</summary>
+    Window = 3,
 }
 
 /// <summary>A snapshot of widerscreen's view of the screen. Immutable; a new one is published on every change.</summary>

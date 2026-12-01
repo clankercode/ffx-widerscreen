@@ -178,6 +178,7 @@ internal static class WsState {
         string aspect = cfg.Aspect == AspectSetting.Custom ? $"custom {cfg.AspectW}:{cfg.AspectH}" : Name(cfg.Aspect);
         string src = s.ResolutionSource switch {
             ResolutionSource.Override => "override",
+            ResolutionSource.Window => "window",
             ResolutionSource.OverrideNotApplied => "override NOT applied",
             _ => "game",
         };

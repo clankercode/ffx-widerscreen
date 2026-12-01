@@ -21,6 +21,7 @@ internal static class WindowResizePolicy {
 // One slot, owned by the window/game thread. WndProc can replace it but doesn't allocate render targets.
 internal struct PendingWindowSize {
     private SizeI _latest;
+    public readonly bool IsEmpty => _latest.IsEmpty;
 
     public void Offer(SizeI size) {
         if (WindowResizePolicy.Valid(size)) { _latest = size; }

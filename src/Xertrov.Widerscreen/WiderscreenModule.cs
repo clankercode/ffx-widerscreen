@@ -249,6 +249,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         if (_window_hooks && result >= 0 && window != 0 && *(byte**)window is var desc && desc != null
             && *(nint*)(desc + 0x28) == 0) {               // do not modify a supplied HWND
             _resize_window = *FhUtil.ptr_at<nint>(OFF_G_HWND);
+            _window_thread = GetCurrentThreadId();
             make_window_resizable();
         }
         return result;
@@ -258,28 +259,29 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private void h_apply_screen_mode() {
         short* res = null;
         short old_w = 0, old_h = 0;
-        if (override_active) {
-            byte* settings = settings_ptr();
-            if (settings != null) {
-                res = (short*)(settings + SETTINGS_RES_H);
-                old_h = res[0]; old_w = res[1];
-                res[0] = (short)_override.H; res[1] = (short)_override.W;
-            }
+        byte* settings = settings_ptr();
+        SizeI want = settings != null && *(int*)(settings + 8) == 0 && !_session_size.IsEmpty
+            ? _session_size : _override;
+        if (!want.IsEmpty && settings != null) {
+            res = (short*)(settings + SETTINGS_RES_H);
+            old_h = res[0]; old_w = res[1];
+            res[0] = (short)want.H; res[1] = (short)want.W;
         }
+        _inside_screen_mode = true;
         try {
             at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).chain_from(h_apply_screen_mode).fnptr!();
+            if (_window_hooks) { make_window_resizable(); }
         }
         finally {
-            if (res != null) {
-                res[0] = old_h; res[1] = old_w;
-                _logger.Info($"resolution: screen-mode change kept {_override} (game's Resolution stays {old_w}x{old_h})");
-            }
+            _inside_screen_mode = false;
+            if (res != null) { res[0] = old_h; res[1] = old_w; }
         }
-        if (_window_hooks) { make_window_resizable(); }
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_set_display_mode(nint renderer, int w, int h) {
+        // ResizeTarget would move the OS window back to a monitor mode after a manual resize.
+        if (keep_session_size(_resize_window)) { return 0; }
         if (override_active && (w != _override.W || h != _override.H)) {
             _logger.Info($"resolution: Video page asked for {w}x{h}; keeping {_override}");
             w = _override.W; h = _override.H;
@@ -382,6 +384,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             } else {
                 _logger.Warning($"PWindowWin32Base_createWindow 0x00626cb0: {why} (no override asked for: {plan.Why})");
             }
+        }
+        if (_window_hooks && !resize_hooks_installed()) {
+            _logger.Error("window resize hooks were not installed; retaining the game's window style");
         }
         check_wide3d_hooks();
         check_ui_hooks();
@@ -537,25 +542,21 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             if (app == null) { return; }
             var window = new SizeI(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
             if (!_hooks_checked) { check_hooks(window); }
-            ResolutionSource source = WsState.Source(_requested, window);
+            ResolutionSource source = keep_session_size(_resize_window) && window == _session_size
+                ? ResolutionSource.Window : WsState.Source(_requested, window);
             if (source != _last_source) {
                 if (source == ResolutionSource.OverrideNotApplied) {
                     _logger.Warning($"resolution: the window is {window}, not the override's {_requested}");
                 }
                 _last_source = source;
             }
-            byte* rnd = FhUtil.ptr_at<byte>(OFF_G_RENDERER);
-            var render = new SizeI(*(int*)(rnd + RENDERER_BB_W), *(int*)(rnd + RENDERER_BB_H));
+            SizeI render = back_buffer();
             byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
             SizeI target = scene == null ? SizeI.Zero : new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
-            var inp = new PolicyInputs(
-                scene == null ? SceneKind.Unknown : (*FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) != 0 ? SceneKind.Scene3D : SceneKind.PreRendered),
-                movie_playing(),
-                sphere_grid_up(),
-                *(app + APP_LOADING) != 0,
-                scene != null && (*(int*)(scene + SCENE_CLUSTERS_3D) != 0 || *(int*)(scene + SCENE_CLUSTERS_2D) != 0));
+            var inp = policy_inputs(app, scene);
             PolicyDecision desired = PolicyDecision.Decide(cfg, render, inp, _wide3d_hooks);
-            bool kind_changed = _debounce.Step(desired, inp);
+            _debounce.Step(desired, inp);
+            bool kind_changed = _wide != (_debounce.Applied.Kind == PolicyKind.Wide);
             SizeI want = Wide3DMath.WideTarget(cfg, window);
             // review M2: still wide, but the aspect settings now ask for another target (window <-> custom, custom w:h)
             if (kind_changed || WideRefit.Needed(_debounce.Applied.Kind, want, target, _refit_want)) {
@@ -627,6 +628,11 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _pp_sizes = s;
         _logger.Info($"post-process targets:{s}");
     }
+
+    private static PolicyInputs policy_inputs(byte* app, byte* scene) => new(
+        scene == null ? SceneKind.Unknown : (*FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) != 0 ? SceneKind.Scene3D : SceneKind.PreRendered),
+        movie_playing(), sphere_grid_up(), *(app + APP_LOADING) != 0,
+        scene != null && (*(int*)(scene + SCENE_CLUSTERS_3D) != 0 || *(int*)(scene + SCENE_CLUSTERS_2D) != 0));
 
     private static byte* app_ptr() => *(byte**)FhUtil.ptr_at<nint>(OFF_G_APPLICATION);
     private static byte* settings_ptr() => *(byte**)FhUtil.ptr_at<nint>(OFF_G_SETTINGS);
