@@ -414,7 +414,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_black_bg() {
-        push(gid(UiGroups.MenuBackdrop));
+        push(NO_GROUP);                                    // L8: fills draw outside every group
         try { black_bg(); } finally { pop(); }
     }
 
@@ -432,7 +432,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_alpha_bg(byte alpha) {
-        push(gid(UiGroups.MenuBackdrop));
+        push(NO_GROUP);                                    // L8: fills draw outside every group
         try { alpha_bg(alpha); } finally { pop(); }
     }
 
@@ -469,7 +469,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_menu_bg() {
-        push(gid(UiGroups.MenuBackdrop));
+        push(NO_GROUP);                                    // L8: fills draw outside every group
         try {
             at<VoidFn>(OFF_DRAW_MENU_BG).chain_from(h_menu_bg).fnptr!();
             draw_menu_sides(0x80808080u, 0x80808080u);
@@ -479,7 +479,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_menu_bgc2(uint c0, uint c1) {
-        push(gid(UiGroups.MenuBackdrop));
+        push(NO_GROUP);                                    // L8: fills draw outside every group
         try {
             at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).chain_from(h_menu_bgc2).fnptr!(c0, c1);
             draw_menu_sides(c0 & 0xFF000000u, c1 & 0xFF000000u);
@@ -528,6 +528,11 @@ public sealed unsafe partial class WiderscreenModule {
     ///     are written back to the saved slots, which the pause branch (g_PauseOn) draws as they are.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_draw_dream() {
+        push(NO_GROUP);                                     // L8: the filter is a fill, never a group's
+        try { draw_dream(); } finally { pop(); }
+    }
+
+    private void draw_dream() {
         float e = fill_extent();
         bool wide = e > 0 && set_dream_alphas(true);
         if (!wide) { set_dream_alphas(false); }
