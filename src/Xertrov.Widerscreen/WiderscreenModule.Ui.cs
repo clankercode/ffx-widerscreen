@@ -25,8 +25,9 @@
 //     kind, so the dim covers the window with the game's own blend. The shared f32 512.0 at 0x00b41d9c is not touched.
 //   Textured menu backgrounds: TODrawMenuBG 0x008f5c10 / TODrawMenuBGC2 0x008f5c60 chain (the art stays centred and
 //     unstretched), then each side strip gets the art's outer UI-free band stretched over it, blurred (9 taps, a
-//     running mean through the menu blend) and darkened (a black quad), drawn through the game's own
-//     TOMkpShapeXYWHUVC2 0x00903ee0 with the art's sheet (-2).
+//     running mean: tap i at alpha 0x80/i, rgb 0x80) and darkened (a black quad at alpha 0x26: x 0.70 measured, the
+//     "Blurred" mockup's factor), drawn through the game's own TOMkpShapeXYWHUVC2 0x00903ee0 with the art's sheet
+//     (-2), with the Tk menu scissor (g_TkMenuScissorOn 0x018716d0, box 0..512) off around those draws.
 //   Esc (Iggy) backdrop: drawn by Iggy inside its 16:9 rect; the strips beside it get black at alpha 0.75 (the measured
 //     backdrop at the box edge) through the ImGui background draw list while graphicIsEscMenuActive 0x0063da80 holds.
 //   The FMV pause background stays pillarboxed (movies are pillarboxed by the policy).
@@ -60,6 +61,7 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_G_BTL_CHR_TOP   = 0x9334D4; // 0x00d334d4 g_BtlChrTop (pointer to 0x1f actors of 0xF90)
     private const nint OFF_DMG_REC_COUNT   = 0xF3F108; // 0x0133f108 i16 TOBtlSetDamageValue record count
     private const nint OFF_DMG_REC_LIST    = 0xF3F110; // 0x0133f110 16-byte records, i16 x first
+    private const nint OFF_TK_SCISSOR_ON   = 0x14716D0; // 0x018716d0 g_TkMenuScissorOn (i32; 1 = BeginScissor_XYUV clips to the box at 0x018716f8)
 
     private const int SCENE_UI_CAMERA = 0xA84, SCENE_VFX2D_CAMERA = 0x4FC;  // embedded PCameraOrthographic
     private const int SCENE_BLITZ = 0x0, SCENE_MINIMAP_TYPE = 0x74;
@@ -352,18 +354,24 @@ public sealed unsafe partial class WiderscreenModule {
         float e = fill_extent();
         if (e <= 0) { return; }
         if ((c0 >> 24) < 0x80 || (c1 >> 24) < 0x80) { return; }
+        // the Tk menu scissor (box 0,0..512,416 while a menu page draws) would clip the strips to nothing: off for
+        // these draws only, back in finally
+        int* scissor = FhUtil.ptr_at<int>(OFF_TK_SCISSOR_ON);
+        int scissor_was = *scissor;
         try {
+            *scissor = 0;
             ShapeC2Fn shape = at<ShapeC2Fn>(OFF_SHAPE_XYWHUVC2).fnptr!;
             (Ps2Rect l, Ps2Rect r) = Fills.Sides(e, 0f, UiMath.PS2_H);
             foreach ((Ps2Rect dst, (float U0, float U1) band) in new[] { (l, Fills.LeftBand), (r, Fills.RightBand) }) {
                 foreach (Fills.Tap t in Fills.BlurTaps(dst, band.U0, band.U1)) {
-                    uint c = Fills.Grey(t.Colour);
+                    uint c = Fills.TapColour(t.Colour);
                     shape(-2, t.Dst.X0, t.Dst.Y0, t.Dst.X1 - t.Dst.X0, t.Dst.Y1 - t.Dst.Y0, t.U0, t.V0, t.U1, t.V1, c, c);
                 }
                 draw_flat(dst, Fills.DARKEN_ALPHA, Fills.DARKEN_ALPHA, 0);
             }
         }
         catch (Exception ex) { _logger.Error($"menu_bg sides: {ex.Message}"); _fills_active = false; }
+        finally { *scissor = scissor_was; }
     }
 
     // ---- Esc (Iggy) backdrop ----

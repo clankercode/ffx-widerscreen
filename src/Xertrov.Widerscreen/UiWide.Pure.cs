@@ -159,12 +159,11 @@ internal static class Fills {
     ///     about 3 steps square before the band is stretched over the strip (which smears it further in x).</summary>
     public const float BLUR_STEP = 18f;
     /// <summary>The darkening of the side fill: a black NoTexture quad at this alpha (Tk byte) over the blurred art.
-    ///     Calibrated live against DrawBlackBackGround (step 4 research note).</summary>
+    ///     Measured live (Triangle menu, 2560x1080): strips x 0.70 of the undarkened fill, the "Blurred" mockup's 0.7.</summary>
     public const int DARKEN_ALPHA = 0x26;
 
-    /// <summary>One draw of the blurred side fill: the strip rect, the art rect sampled (texels), and the colour
-    ///     byte for every channel (premultiplied: the menu blend is ONE, INV_SRC_ALPHA, so colour = alpha = 0x80 w
-    ///     lays the tap over the running mean with weight w; tap i of n has w = 1/i).</summary>
+    /// <summary>One draw of the blurred side fill: the strip rect, the art rect sampled (texels), and the tap's
+    ///     alpha byte (0x80 w: tap i of n has weight w = 1/i, a running mean; see TapColour).</summary>
     internal readonly record struct Tap(Ps2Rect Dst, float U0, float V0, float U1, float V1, int Colour);
 
     /// <summary>The taps for one side: the band (texels <paramref name="u0"/>..<paramref name="u1"/>, inset by one
@@ -181,6 +180,10 @@ internal static class Fills {
         }
         return taps;
     }
+
+    /// <summary>A tap's colour word: rgb 0x80 (the art at its own brightness) and alpha <paramref name="a"/> (the tap's
+    ///     weight), so with the menu blend each tap lays the art over the running mean with weight a / 0x80.</summary>
+    public static uint TapColour(int a) => 0x00808080u | (uint)Math.Clamp(a, 0, 255) << 24;
 
     /// <summary>A Tk colour word (r, g, b, a bytes from the low end) with every channel = <paramref name="c"/>.</summary>
     public static uint Grey(int c) { uint b = (uint)Math.Clamp(c, 0, 255); return b | b << 8 | b << 16 | b << 24; }

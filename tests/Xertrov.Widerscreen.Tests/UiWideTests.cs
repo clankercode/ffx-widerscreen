@@ -175,6 +175,8 @@ public class FillsTests {
         Assert.Equal(9, taps.Length);
         // running mean: tap i (0-based) has weight 1/(i+1): 0x80, 0x40, 0x2b, 0x20, ...
         Assert.Equal(0x80, taps[0].Colour);
+        Assert.Equal(0x80808080u, Fills.TapColour(0x80));
+        Assert.Equal(0x40808080u, Fills.TapColour(0x40));
         Assert.Equal(0x40, taps[1].Colour);
         Assert.Equal(0x20, taps[3].Colour);
         foreach (Fills.Tap t in taps) {
