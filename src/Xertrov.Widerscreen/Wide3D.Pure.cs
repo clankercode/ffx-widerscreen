@@ -21,20 +21,43 @@ internal static class Wide3DMath {
     public const float SIXTEEN_BY_NINE_F32 = 1.7777778f;
 
     /// <summary>The scene-target size when the policy is wide: the window (render.aspect = window) or the largest box
-    ///     of the custom aspect inside it (render.aspect = custom).</summary>
+    ///     of the custom aspect inside it (render.aspect = custom). A custom aspect wider than the window gives the
+    ///     window: the output copy can pillarbox a narrower target, but its letterbox branch ignores the slot (k = r x
+    ///     0.5625, f64 0x00b47c90), so a wider target would be drawn stretched past the window's top and bottom.</summary>
     public static SizeI WideTarget(WsConfig cfg, SizeI window) {
         if (window.IsEmpty) { return SizeI.Zero; }
-        return cfg.Aspect == AspectSetting.Custom ? Coordinates.FitAspect(window, cfg.CustomAspect).Size : window;
+        if (cfg.Aspect != AspectSetting.Custom || cfg.CustomAspect >= (double)window.W / window.H) { return window; }
+        return Coordinates.FitAspect(window, cfg.CustomAspect).Size;
     }
 
     /// <summary>W / H as the f32 the output copy compares with its aspect slot (f32(W) / f32(H), stored as f32, as
     ///     Coordinates.OutputViewport computes it). Writing exactly this value makes the copy fill the window.</summary>
     public static float Ratio(SizeI s) => s.IsEmpty ? 0f : (float)s.W / (float)s.H;
 
+    /// <summary>The f32 in the output copy's aspect slot (0x00c34154) under a policy kind: the wide target's
+    ///     <see cref="Ratio"/> when wide (h_set_resolution_scale writes it), the stock 16/9 otherwise.</summary>
+    public static float SlotAspect(WsConfig cfg, SizeI window, PolicyKind kind) {
+        if (kind != PolicyKind.Wide) { return SIXTEEN_BY_NINE_F32; }
+        SizeI t = WideTarget(cfg, window);
+        return t.IsEmpty ? SIXTEEN_BY_NINE_F32 : Ratio(t);
+    }
+
     /// <summary>The 3D camera aspect for the PS2 frustum aspect <paramref name="a"/> (4/3 for every real-time 3D
     ///     scene) and the target aspect: the stock formula with the target aspect in place of 16/9. Hor+: only the
     ///     aspect changes, the vertical field of view (+0x154) stays.</summary>
     public static float CameraAspect(float a, float target_aspect) => (float)((double)a * 3.0 * 0.25 * target_aspect);
+}
+
+/// <summary>Review M2: a re-fit while the applied kind stays wide. A live change of render.aspect (window to custom or back)
+///     or of the custom aspect keeps the kind Wide, so <see cref="PolicyDebouncer.Step"/> does not re-fit; the scene
+///     target, the output slot and the cameras would keep the old aspect.</summary>
+internal static class WideRefit {
+    /// <summary>Whether to re-fit now: the applied kind is wide and the target the settings and window ask for
+    ///     (<paramref name="want"/> = <see cref="Wide3DMath.WideTarget"/>) differs from the scene target the game holds.
+    ///     <paramref name="last_want"/> is the target the last re-fit asked for: one re-fit per wanted size, so a
+    ///     re-fit that does not take (no scene yet, a hook bypassed) is not retried every update.</summary>
+    public static bool Needed(PolicyKind applied, SizeI want, SizeI target, SizeI last_want) =>
+        applied == PolicyKind.Wide && !want.IsEmpty && want != target && want != last_want;
 }
 
 /// <summary>Decides when a policy change is applied. The one change it delays is a switch to "pre-rendered room"

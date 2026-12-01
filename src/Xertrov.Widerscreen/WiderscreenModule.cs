@@ -14,16 +14,18 @@
 //   No DXGI hook: widerscreen does not touch IDXGISwapChain::ResizeBuffers or Present, so the Fahrenheit runtime's
 //   own hooks there (alpha12: loaded first; alpha13: loaded last, CallConvMemberFunction) are unaffected either way.
 // - Wide 3D (fix group "wide3d", step 3), under the policy (Policy.Pure.cs) and only while it says wide:
-//     PhyreScene_setResolutionScale 0x00652910 (hook, replaces it while wide): the scene target is the window (or the
-//       custom-aspect box) instead of the largest 16:9 box; the output aspect slot f32 0x00c34154 (its only reader is
-//       PostProcessManager_setNon16By9Viewport 0x00698750) is set to the target's aspect, so the final copy fills
-//       the window instead of pillarboxing.
+//     PhyreScene_setResolutionScale 0x00652910 (hook, always chains; while wide it then overwrites the result): the
+//       scene target is the window (or the custom-aspect box) instead of the largest 16:9 box; the output aspect
+//       slot f32 0x00c34154 (its only reader is PostProcessManager_setNon16By9Viewport 0x00698750) is set to the
+//       target's aspect, so the final copy fills the window instead of pillarboxing.
 //     PhyreScene_setCameraAspectRatio 0x0066cbe0 (hook, chains, then corrects): in a 3D scene the main camera (+0xdc)
 //       and the minimap camera (+0x654) get a * 3/4 * target aspect instead of a * 3/4 * 16/9 (Hor+: the vertical
-//       field of view is untouched). Split-screen (+0x10d8c == 1) is left alone.
+//       field of view is untouched); step 4 then moves the minimap content back over its centred panel with a clip
+//       translation (WiderscreenModule.Ui.cs). Split-screen (+0x10d8c == 1) is left alone.
 //     IggyMenuManager_setViewportRect 0x00a26bd0 (hook): while the copy fills the window, the Iggy menus still get
 //       the stock centred 16:9 rectangle (the same maths the game uses for a pillarbox).
-//     Re-fit on every applied policy change from the game thread (PreUpdate, inside Sg_MainLoop): syncRender
+//     Re-fit on every applied policy change, and while wide on a change of the wanted target (render.aspect or the
+//       custom aspect changed live: WideRefit), from the game thread (PreUpdate, inside Sg_MainLoop): syncRender
 //       0x005bc3f0 then graphicResize 0x00642cd0 (PhyreScene_resize: target, post-process targets, effects), the
 //       order PApplication_frame uses for its own resize; then the camera is set again with the last frustum aspect.
 // - Unstretched UI (fix group "ui", step 4): WiderscreenModule.Ui.cs.
@@ -146,6 +148,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private readonly PolicyDebouncer _debounce = new(MAP_TRANSIT_HOLD_FRAMES);
     private long _refits;
     private SizeI _camera_target = SizeI.Zero;             // the scene target the cameras were last widened for
+    private SizeI _refit_want = SizeI.Zero;                // the wide target the last re-fit asked for (WideRefit)
 
     public WiderscreenModule() {
         try { _settings = new WiderscreenSettings(); }
@@ -305,7 +308,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     }
 
     /// <summary>PhyreScene_setCameraAspectRatio: the game's own work first, then, while wide in a 3D scene, the main
-    ///     and minimap cameras get the target's aspect in place of 16:9.</summary>
+    ///     camera gets the target's aspect in place of 16:9 (the minimap camera keeps 16:9).</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_set_camera_aspect(nint scene, float a) {
         _last_frustum_aspect = a;
@@ -321,8 +324,10 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         if (*FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) == 0 || *(int*)(scene + SCENE_SPLIT_SCREEN) == 1) { return; }
         if (!Coordinates.WiderThan16x9(target)) { return; }
         float aspect = Wide3DMath.CameraAspect(a, Wide3DMath.Ratio(target));
-        // The minimap camera draws into a viewport the size of the whole target (scissored to the minimap box), so
-        // its content keeps its shape only with the target's aspect too (uiwide, aspect note 8.2; census C5 revised).
+        // The minimap camera (+0x654) gets the target aspect too, then a clip translation (step 4, apply_minimap_offset)
+        // puts its content back over the centred panel: measured live at 21:9 and 32:9 in Djose and Luca room 123.
+        // Step 3's review M4 (stock 16/9 here) goes with the other route, a centred box viewport around
+        // RenderMinimapStencil (aspect note 8.8); step 4 keeps this one until its review judges both.
         set_camera_aspect(*(byte**)(scene + SCENE_CAMERA_MAIN), aspect);
         set_camera_aspect(*(byte**)(scene + SCENE_CAMERA_MINIMAP), aspect);
         apply_minimap_offset(scene);                        // step 4: the minimap content back over its panel
@@ -426,7 +431,11 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                 *(app + APP_LOADING) != 0,
                 scene != null && (*(int*)(scene + SCENE_CLUSTERS_3D) != 0 || *(int*)(scene + SCENE_CLUSTERS_2D) != 0));
             PolicyDecision desired = PolicyDecision.Decide(cfg, render, inp, _wide3d_hooks);
-            if (_debounce.Step(desired, inp)) {
+            bool kind_changed = _debounce.Step(desired, inp);
+            SizeI want = Wide3DMath.WideTarget(cfg, window);
+            // review M2: still wide, but the aspect settings now ask for another target (window <-> custom, custom w:h)
+            if (kind_changed || WideRefit.Needed(_debounce.Applied.Kind, want, target, _refit_want)) {
+                _refit_want = _debounce.Applied.Kind == PolicyKind.Wide ? want : SizeI.Zero;
                 refit(scene, _debounce.Applied);
                 target = scene == null ? SizeI.Zero : new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
             } else if (_wide && target != _camera_target && !target.IsEmpty && inp.Scene == SceneKind.Scene3D) {

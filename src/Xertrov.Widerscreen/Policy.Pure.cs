@@ -103,14 +103,18 @@ internal readonly record struct PolicyDecision(PolicyKind Kind, PolicyReason Rea
 
 /// <summary>Builds state snapshots and the readout text.</summary>
 internal static class WsState {
-    /// <summary>The UI region: the 16:9 box when pillarboxed; when wide, the whole render size (window aspect) or the
-    ///     centred custom-aspect box.</summary>
+    /// <summary>The UI region: the 16:9 box when pillarboxed; when wide, where the output copy puts the wide target:
+    ///     the whole render size (window aspect) or the custom-aspect box, placed with the game's own float maths
+    ///     (<see cref="Coordinates.OutputViewport(SizeI, float)"/> with the slot the hook writes), not a rounded fit.</summary>
     public static RectI UiRegion(WsConfig cfg, SizeI render, PolicyKind kind) {
         if (kind != PolicyKind.Wide) { return Coordinates.Box16x9(render); }
-        return cfg.Aspect == AspectSetting.Custom
-            ? Coordinates.FitAspect(render, cfg.CustomAspect)
-            : new RectI(0, 0, render.W, render.H);
+        return Coordinates.OutputViewport(render, Wide3DMath.SlotAspect(cfg, render, kind));
     }
+
+    /// <summary>The output copy's rectangle in the window under the applied policy (review M1): the stock 16:9 copy
+    ///     when pillarboxed, the slot-aware one while wide (2560x1080 wide: the whole window).</summary>
+    public static RectI OutputViewport(WsConfig cfg, SizeI window, PolicyKind kind) =>
+        Coordinates.OutputViewport(window, Wide3DMath.SlotAspect(cfg, window, kind));
 
     /// <summary>A new snapshot from the live readings; <paramref name="seq"/> is the sequence number to give it.</summary>
     public static WiderscreenState Build(long seq, WsConfig cfg, SizeI window, SizeI render, SizeI target,
@@ -124,7 +128,7 @@ internal static class WsState {
         return new WiderscreenState {
             Sequence = seq, Mode = cfg.Mode, Aspect = cfg.Aspect, AnchorMode = cfg.AnchorMode,
             Window = window, Render = render, SceneTarget = target,
-            Box16x9 = Coordinates.Box16x9(render), OutputViewport = Coordinates.OutputViewport(window),
+            Box16x9 = Coordinates.Box16x9(render), OutputViewport = OutputViewport(cfg, window, d.Kind),
             UiRegion = UiRegion(cfg, render, d.Kind), Policy = d.Kind, Reason = d.Reason, Scene = inp.Scene,
             ResolutionSource = source,
         };
