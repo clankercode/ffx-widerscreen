@@ -267,3 +267,49 @@ internal static class Fills {
         return (new RectI(0, 0, iggy.X, window.H), new RectI(iggy.Right, 0, window.W - iggy.Right, window.H));
     }
 }
+
+/// <summary>L4: the flashback / dream filter (graphicDrawDream 0x0063df70) over the side strips. The game draws three
+///     translucent full-box quads over live 3D (Noise.dds grain, tiled, u span 1.875; a flat sepia 0xba9e55; Vignette.dds
+///     0..1) and every third frame three 10.5-unit dirt sparks, and saves the records it drew (0x00ccb508, 0x00ccb638,
+///     0x00ccb5a0, 0x00ccb470). Rule (brief design 3): a translucent filter over live 3D covers the full width, so each
+///     quad is drawn again over both strips: the grain continues its tiling (contiguous u), the sepia is uniform, the
+///     vignette continues its own edge column (its dark edges stay at the box edge), and the strips get sparks at the
+///     box's density.</summary>
+internal static class Dream {
+    /// <summary>Whether graphicDrawDream draws anything this call (0x0063df83..0x0063dfee): the dream levels 0..5
+    ///     (not map 0x86 at scenario 0x38e level 0) return early while the draw flag (0x012ffae8) is clear or the fade
+    ///     (f32 0x012ffaf4) is 1.0; any other level always draws.</summary>
+    public static bool Draws(int map, int scenario, int level, int flag, float fade) {
+        bool gated = !(map == 0x86 && scenario == 0x38e && level == 0) && level < 6 && level != -1;
+        return !(gated && (flag == 0 || fade == 1.0f));
+    }
+
+    /// <summary>The u range of a strip <paramref name="e"/> PS2 units wide next to a quad spanning u0..u1 over 0..512:
+    ///     the same texels per unit, continuing past the quad's edge (left: before u0, right: after u1).</summary>
+    public static (float U0, float U1) StripU(float u0, float u1, float e, bool left) {
+        float per = (u1 - u0) / UiMath.PS2_W;
+        return left ? (u0 - per * e, u0) : (u1, u1 + per * e);
+    }
+
+    /// <summary>A 0..1 texture's edge column for a strip (no tiling): u0..u0 + 1/512 on the left, u1 - 1/512..u1 on
+    ///     the right.</summary>
+    public static (float U0, float U1) EdgeU(float u0, float u1, bool left) {
+        float per = (u1 - u0) / UiMath.PS2_W;
+        return left ? (u0, u0 + per) : (u1 - per, u1);
+    }
+
+    /// <summary>Sparks per spark frame in both strips together: the box's three over 512 units, at the strips' total
+    ///     width 2e (rounded).</summary>
+    public static int StripSparks(float e) => (int)Math.Round(3.0 * 2.0 * e / UiMath.PS2_W);
+
+    /// <summary>The spark size (PS2 units), as the game draws them.</summary>
+    public const float SPARK = 10.5f;
+
+    /// <summary>A spark's left x in the strips for a uniform r in 0..1: the strips laid end to end (left -e..0, then
+    ///     right 512..512 + e), minus nothing (the spark may overhang the window edge like the game's do).</summary>
+    public static float StripSparkX(double r, float e) {
+        double t = r * 2.0 * e;
+        return (float)(t < e ? -e + t : UiMath.PS2_W + (t - e));
+    }
+}
+

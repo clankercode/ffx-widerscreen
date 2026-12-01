@@ -37,6 +37,11 @@
 //     scissor (g_TkMenuScissorOn 0x018716d0, box 0..512) off around those draws.
 //   Esc (Iggy) backdrop: drawn by Iggy inside its 16:9 rect; the strips beside it get black at alpha 0.75 (the measured
 //     backdrop at the box edge) through the ImGui background draw list while graphicIsEscMenuActive 0x0063da80 holds.
+//   Flashback / dream filter (review L4): graphicDrawDream 0x0063df70 (cdecl; via recallSceneEffect 0x00822580 and
+//     recallSceneEffect2 0x00822620 from drawDreamEffect 0x008223a0) chains, then its saved records (grain 0x00ccb508,
+//     sepia 0x00ccb638, vignette 0x00ccb5a0; the game's fade-scaled alphas) are drawn again over both strips: a
+//     translucent filter over live 3D covers the full width (design 3). The tiled grain continues its u, the vignette
+//     its edge column; on the game's spark frames the strips get sparks at the box's density (own RNG).
 //   The FMV pause background stays pillarboxed (movies are pillarboxed by the policy).
 //
 // Dependency-only mode, fix.ui off or a 16:9 picture: every hook only chains, the cameras hold the game's 16/9 and the
@@ -69,6 +74,21 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_CULL_LIMIT_BAR  = 0x39538B; // 0x0079538b: imm32 of cmp ebx, 0x200 (81 fb 00 02 00 00 at 0x00795389, then ja)
     private const nint OFF_DMG_REC_COUNT   = 0xF3F108; // 0x0133f108 i16 TOBtlSetDamageValue record count
     private const nint OFF_DMG_REC_LIST    = 0xF3F110; // 0x0133f110 16-byte records, i16 x first
+    private const nint OFF_DRAW_DREAM      = 0x23DF70; // 0x0063df70 graphicDrawDream, cdecl() (L4)
+    private const nint OFF_SCENARIO_FLAG   = 0x387360; // 0x00787360 getScenerioFlag, cdecl() -> u16
+    private const nint OFF_G_MAP_ID        = 0xF30844; // 0x01330844 g_GraphicMapId (i32)
+    private const nint OFF_G_DREAM_LEVEL   = 0x8496D0; // 0x00c496d0 dream level (i32)
+    private const nint OFF_G_DREAM_FLAG    = 0xEFFAE8; // 0x012ffae8 draw flag (i32)
+    private const nint OFF_G_DREAM_FADE    = 0xEFFAF4; // 0x012ffaf4 fade (f32, 1.0 = invisible)
+    private const nint OFF_G_PAUSE_ON      = 0xF40828; // 0x01340828 g_PauseOn (i32)
+    private const nint OFF_G_SPARK_COUNTER = 0x8CB46C; // 0x00ccb46c u16, 1 right after a spark frame
+    private const nint OFF_DREAM_REC_SPARK = 0x8CB470; // 0x00ccb470 the last spark drawn (0x98 bytes)
+    private const nint OFF_DREAM_REC_NOISE = 0x8CB508; // 0x00ccb508 the grain quad
+    private const nint OFF_DREAM_REC_VIGN  = 0x8CB5A0; // 0x00ccb5a0 the vignette quad
+    private const nint OFF_DREAM_REC_SEPIA = 0x8CB638; // 0x00ccb638 the flat sepia quad
+    private const nint OFF_DREAM_TEX_DIRT  = 0x859EBC; // 0x00c59ebc g_DreamMapTextureNames[3] (dirt01..03)
+    private const nint OFF_DREAM_TEX_NOISE = 0x859EC8; // 0x00c59ec8 Noise.dds name
+    private const nint OFF_DREAM_TEX_VIGN  = 0x859ECC; // 0x00c59ecc Vignette.dds name
     private const nint OFF_TK_SCISSOR_ON   = 0x14716D0; // 0x018716d0 g_TkMenuScissorOn (i32; 1 = BeginScissor_XYUV clips to the box at 0x018716f8)
 
     private const int SCENE_UI_CAMERA = 0xA84, SCENE_VFX2D_CAMERA = 0x4FC;  // embedded PCameraOrthographic
@@ -119,7 +139,8 @@ public sealed unsafe partial class WiderscreenModule {
         _fill_hooks = at<VoidFn>(OFF_DRAW_BLACK_BG).hook(this, h_black_bg)
                    && at<AlphaBgFn>(OFF_DRAW_ALPHA_BG).hook(this, h_alpha_bg)
                    && at<VoidFn>(OFF_DRAW_MENU_BG).hook(this, h_menu_bg)
-                   && at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).hook(this, h_menu_bgc2);
+                   && at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).hook(this, h_menu_bgc2)
+                   && at<VoidFn>(OFF_DRAW_DREAM).hook(this, h_draw_dream);
         if (!_fill_hooks) { _logger.Error("could not queue the fill hooks; full-screen fills stay inside the 16:9 box"); }
     }
 
@@ -139,7 +160,8 @@ public sealed unsafe partial class WiderscreenModule {
             (at<VoidFn>(OFF_DRAW_BLACK_BG).chain_from(h_black_bg).fnptr != null ? "" : " DrawBlackBackGround 0x008db870")
           + (at<AlphaBgFn>(OFF_DRAW_ALPHA_BG).chain_from(h_alpha_bg).fnptr != null ? "" : " TODrawAlphaBG 0x008f3a50")
           + (at<VoidFn>(OFF_DRAW_MENU_BG).chain_from(h_menu_bg).fnptr != null ? "" : " TODrawMenuBG 0x008f5c10")
-          + (at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).chain_from(h_menu_bgc2).fnptr != null ? "" : " TODrawMenuBGC2 0x008f5c60");
+          + (at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).chain_from(h_menu_bgc2).fnptr != null ? "" : " TODrawMenuBGC2 0x008f5c60")
+          + (at<VoidFn>(OFF_DRAW_DREAM).chain_from(h_draw_dream).fnptr != null ? "" : " graphicDrawDream 0x0063df70");
         if (_fill_hooks && fills.Length != 0) {
             _fill_hooks = false;
             _logger.Error($"fill hooks not installed:{fills}; full-screen fills stay inside the 16:9 box");
@@ -461,6 +483,55 @@ public sealed unsafe partial class WiderscreenModule {
         }
         catch (Exception ex) { _logger.Error($"menu_bg sides: {ex.Message}"); fills_failed(); }
         finally { *scissor = scissor_was; }
+    }
+
+    // ---- flashback / dream filter (review L4) ----
+
+    private readonly Random _spark_rng = new();             // the game's rand() sequence is left alone
+
+    /// <summary>graphicDrawDream: the game draws its filter over the box, then the same quads (the records it saved,
+    ///     so the fade-scaled alphas and the pause redraw are the game's own) are drawn again over the side strips.</summary>
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_draw_dream() {
+        at<VoidFn>(OFF_DRAW_DREAM).chain_from(h_draw_dream).fnptr!();
+        float e = fill_extent();
+        if (e <= 0) { return; }
+        try {
+            if (!Dream.Draws(*FhUtil.ptr_at<int>(OFF_G_MAP_ID), (ushort)at<IntFn>(OFF_SCENARIO_FLAG).fnptr!(),
+                             *FhUtil.ptr_at<int>(OFF_G_DREAM_LEVEL), *FhUtil.ptr_at<int>(OFF_G_DREAM_FLAG),
+                             *FhUtil.ptr_at<float>(OFF_G_DREAM_FADE))) { return; }
+            nint noise = *FhUtil.ptr_at<nint>(OFF_DREAM_TEX_NOISE), vign = *FhUtil.ptr_at<nint>(OFF_DREAM_TEX_VIGN);
+            foreach (bool left in new[] { true, false }) {
+                float x0 = left ? -e : UiMath.PS2_W, x1 = left ? 0f : UiMath.PS2_W + e;
+                draw_record(OFF_DREAM_REC_NOISE, noise, x0, x1, (u0, u1) => Dream.StripU(u0, u1, e, left));
+                draw_record(OFF_DREAM_REC_SEPIA, 0, x0, x1, null);
+                draw_record(OFF_DREAM_REC_VIGN, vign, x0, x1, (u0, u1) => Dream.EdgeU(u0, u1, left));
+            }
+            // sparks: only on the frame the game drew its own (the counter it just set to 1), not in the pause redraw
+            if (*FhUtil.ptr_at<int>(OFF_G_PAUSE_ON) == 0 && *FhUtil.ptr_at<ushort>(OFF_G_SPARK_COUNTER) == 1) {
+                nint* dirt = FhUtil.ptr_at<nint>(OFF_DREAM_TEX_DIRT);
+                int n = Dream.StripSparks(e);
+                for (int i = 0; i < n; i++) {
+                    float sx = Dream.StripSparkX(_spark_rng.NextDouble(), e);
+                    float sy = (float)(_spark_rng.NextDouble() * UiMath.PS2_H);
+                    draw_record(OFF_DREAM_REC_SPARK, dirt[i % 3], sx, sx + Dream.SPARK, null, sy, sy + Dream.SPARK);
+                }
+            }
+        }
+        catch (Exception ex) { _logger.Error($"dream sides: {ex.Message}"); fills_failed(); }
+    }
+
+    /// <summary>One of graphicDrawDream's saved 0x98-byte records drawn again with x0..x1 (and optionally y0..y1)
+    ///     replaced, and its u range mapped by <paramref name="u"/>; drawn as the game draws it:
+    ///     graphicDrawUIElement(rec, texture name, 1 = PS2 units, 0, 0).</summary>
+    private void draw_record(nint rec_off, nint tex, float x0, float x1, Func<float, float, (float, float)>? u,
+                             float y0 = float.NaN, float y1 = float.NaN) {
+        float* q = stackalloc float[0x98 / 4];
+        Buffer.MemoryCopy(FhUtil.ptr_at<byte>(rec_off), q, 0x98, 0x98);
+        q[0] = x0; q[8] = x1;
+        if (!float.IsNaN(y0)) { q[1] = y0; q[9] = y1; }
+        if (u != null) { (q[2], q[10]) = u(q[2], q[10]); }
+        at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).fnptr!(q, tex, 1, 0, 0);
     }
 
     // ---- Esc (Iggy) backdrop ----

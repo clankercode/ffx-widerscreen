@@ -358,3 +358,43 @@ public class GameSideAddressTests {
         Assert.Contains("OFF_CULL_POPUP      = 0x39F947", s);   // 0x0079f945 81 fb 00 02 00 00
     }
 }
+
+public class DreamTests {
+    [Fact]
+    public void draws_follows_the_game_gate() {
+        Assert.True(Dream.Draws(0xa5, 0, 0, 1, 0.5f));                // Liki flashback, fading in
+        Assert.False(Dream.Draws(0xa5, 0, 0, 0, 0f));                 // flag clear: returns early
+        Assert.False(Dream.Draws(0xa5, 0, 0, 1, 1.0f));               // fade 1.0: returns early
+        Assert.True(Dream.Draws(0xa5, 0, 6, 0, 1.0f));                // level >= 6: not gated
+        Assert.True(Dream.Draws(0x86, 0x38e, 0, 0, 1.0f));            // the one exempt case
+    }
+
+    [Fact]
+    public void grain_continues_its_tiling_into_the_strips() {
+        float u0 = 0.3f, u1 = 0.3f + 1.875f, e = 86f;
+        (float l0, float l1) = Dream.StripU(u0, u1, e, true);
+        (float r0, float r1) = Dream.StripU(u0, u1, e, false);
+        Assert.Equal(u0, l1); Assert.Equal(u1, r0);                   // contiguous at the box edges
+        float per = 1.875f / 512f;
+        Assert.Equal(per, (l1 - l0) / e, 5);                          // same texels per unit
+        Assert.Equal(per, (r1 - r0) / e, 5);
+    }
+
+    [Fact]
+    public void vignette_strips_use_its_edge_column() {
+        (float l0, float l1) = Dream.EdgeU(0f, 1f, true);
+        (float r0, float r1) = Dream.EdgeU(0f, 1f, false);
+        Assert.Equal((0f, 1f / 512f), (l0, l1));
+        Assert.Equal((1f - 1f / 512f, 1f), (r0, r1));
+    }
+
+    [Fact]
+    public void strip_sparks_keep_the_box_density_and_land_in_the_strips() {
+        Assert.Equal(1, Dream.StripSparks(86f));                      // 21:9: 3 x 172 / 512 = 1.0
+        Assert.Equal(3, Dream.StripSparks(256f));                     // 32:9
+        foreach (double r in new[] { 0.0, 0.25, 0.49, 0.51, 0.99 }) {
+            float x = Dream.StripSparkX(r, 256f);
+            Assert.True((x >= -256f && x < 0f) || (x >= 512f && x < 768f), $"r {r}: x {x}");
+        }
+    }
+}
