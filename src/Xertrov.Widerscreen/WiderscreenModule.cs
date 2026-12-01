@@ -50,7 +50,9 @@
 //   for 0 modes: with no mode safe to format (none, or an entry too long for the game's buffers), the page gets a
 //   one-entry stand-in list (the game's Resolution) for the call, and the game's list and count are put back after.
 //   This is a crash guard, not a look change, so it runs in every mode including dependency-only; fix.videopage
-//   (default on) turns it off. ff33 research/ffx/2026-12-02-widerscreen-crash409.md.
+//   (default on) turns it off and applies at the next start: the page is built once, when FFEscMenu_ctor 0x0068dfd0
+//   runs at the title (the other rebuild, 0x0068f3c0, has no caller in FFX.exe). ff33
+//   research/ffx/2026-12-02-widerscreen-crash409.md.
 //
 // In dependency-only mode (and for wide 3D, with fix.wide3d off) the hooks only chain: nothing is changed (except the
 // Video-page crash guard above, which runs in every mode). Every address: ff33
@@ -575,8 +577,8 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
                      $"aspect {WsState.Name(cfg.Aspect)} ({cfg.AspectW}:{cfg.AspectH}), anchor {cfg.AnchorMode}, " +
                      $"fix.resolution {cfg.FixResolution}, fix.wide3d {cfg.FixWide3D}, fix.videopage {cfg.FixVideoPage}, readout.imgui {cfg.ReadoutImgui}");
         if (old.Mode != cfg.Mode || old.RenderWidth != cfg.RenderWidth || old.RenderHeight != cfg.RenderHeight
-            || old.FixResolution != cfg.FixResolution) {
-            _logger.Info("the render size, mode and fix.resolution apply at the next game start");
+            || old.FixResolution != cfg.FixResolution || old.FixVideoPage != cfg.FixVideoPage) {
+            _logger.Info("the render size, mode, fix.resolution and fix.videopage apply at the next game start");
         }
     }
 
