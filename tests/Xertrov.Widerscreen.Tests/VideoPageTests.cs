@@ -3,8 +3,9 @@ using Xunit;
 namespace Xertrov.Widerscreen.Tests;
 
 public class VideoPageTests {
-    // The 42-entry list seen live on the tmc virtual display (instance 25, 2026-12-02), deduplicated and sorted as
-    // FFEscMenu_buildResolutionList leaves it; the tail is the part the log showed.
+    // A typical 16:10/16:9 monitor list, sorted as FFEscMenu_buildResolutionList leaves it: the first 33 entries of the
+    // 42 seen live on the tmc virtual display (instance 25, 2026-12-02). The live tail past 1920x1200, up to 5200x1600 at
+    // index 41, is not reproduced here; every size in this list is smaller than 5120x1440.
     private static readonly ModeSize[] Live = [
         new(320, 200), new(320, 240), new(640, 350), new(640, 400), new(640, 480), new(720, 400), new(720, 480),
         new(768, 480), new(800, 500), new(800, 600), new(864, 486), new(928, 580), new(960, 540), new(960, 600),
@@ -44,9 +45,17 @@ public class VideoPageTests {
     }
 
     [Fact]
+    public void minus_one_with_a_size_larger_than_every_mode_picks_the_largest() {
+        Assert.Equal(I_1920x1200, VideoPage.GuardIndex(-1, Live, 5120, 1440));
+    }
+
+    [Fact]
     public void minus_one_with_an_unlisted_size_picks_the_nearest_mode() {
-        int i = VideoPage.GuardIndex(-1, Live, 5120, 1440);
-        Assert.Equal(new ModeSize(1920, 1200), Live[i]);
+        // 2560x1080 is nearest 1920x1080 (|640| + 0) before 1920x1200 (640 + 120)
+        Assert.Equal(I_1920x1080, VideoPage.GuardIndex(-1, Live, 2560, 1080));
+        // the live tail: 5120x1440 on the tmc virtual display picked 5200x1600 (index 41 of 42)
+        ModeSize[] tail = [.. Live, new(2560, 1440), new(3840, 2160), new(5200, 1600)];
+        Assert.Equal(tail.Length - 1, VideoPage.GuardIndex(-1, tail, 5120, 1440));
     }
 
     [Fact]
