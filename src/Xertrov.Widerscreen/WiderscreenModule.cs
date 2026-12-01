@@ -86,14 +86,16 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         public readonly FhSettingToggle      fix_videopage  = new("fix.videopage", true);
         public readonly FhSettingToggle      readout_imgui  = new("readout.imgui", false);
 
+        public readonly FhSettingToggle      fix_resize     = new("fix.resize", true);
+
         protected override IEnumerable<FhSetting> get() =>
             [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, fix_resolution, fix_wide3d, fix_ui,
-             fix_fills, fix_videopage, readout_imgui];
+             fix_fills, fix_videopage, readout_imgui, fix_resize];
 
         public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
                                                 aspect_w.get(), aspect_h.get(), anchor.get(),
                                                 fix_resolution.get(), readout_imgui.get(), fix_wide3d.get(),
-                                                fix_ui.get(), fix_fills.get(), fix_videopage.get());
+                                                fix_ui.get(), fix_fills.get(), fix_videopage.get()) with { FixResize = fix_resize.get() };
     }
 
     // ---- game addresses (offsets = VA - 0x400000) ----
@@ -207,6 +209,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                      && at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).hook(this, h_set_camera_aspect)
                      && at<IggyViewportFn>(OFF_IGGY_VIEWPORT).hook(this, h_iggy_viewport);
         if (!_wide3d_hooks) { _logger.Error("could not queue the wide-3D hooks; every scene stays 16:9"); }
+        init_resize();
         init_ui();                                          // step 4 (WiderscreenModule.Ui.cs)
         // Video-page crash guard: queued in every mode (see the header); check_hooks confirms the install
         _videopage_hook = at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).hook(this, h_video_page_init);
@@ -242,7 +245,13 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             }
         }
         catch (Exception e) { _logger.Error($"create_window: {e.Message}"); }
-        return at<CreateWindowFn>(OFF_CREATE_WINDOW).chain_from(h_create_window).fnptr!(window, suffix);
+        int result = at<CreateWindowFn>(OFF_CREATE_WINDOW).chain_from(h_create_window).fnptr!(window, suffix);
+        if (_window_hooks && result >= 0 && window != 0 && *(byte**)window is var desc && desc != null
+            && *(nint*)(desc + 0x28) == 0) {               // do not modify a supplied HWND
+            _resize_window = *FhUtil.ptr_at<nint>(OFF_G_HWND);
+            make_window_resizable();
+        }
+        return result;
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -266,6 +275,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                 _logger.Info($"resolution: screen-mode change kept {_override} (game's Resolution stays {old_w}x{old_h})");
             }
         }
+        if (_window_hooks) { make_window_resizable(); }
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
@@ -592,8 +602,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                      $"fix.resolution {cfg.FixResolution}, fix.wide3d {cfg.FixWide3D}, fix.ui {cfg.FixUi}, fix.fills {cfg.FixFills}, " +
                      $"fix.videopage {cfg.FixVideoPage}, readout.imgui {cfg.ReadoutImgui}");
         if (old.Mode != cfg.Mode || old.RenderWidth != cfg.RenderWidth || old.RenderHeight != cfg.RenderHeight
-            || old.FixResolution != cfg.FixResolution || old.FixVideoPage != cfg.FixVideoPage) {
-            _logger.Info("the render size, mode, fix.resolution and fix.videopage apply at the next game start");
+            || old.FixResolution != cfg.FixResolution || old.FixVideoPage != cfg.FixVideoPage
+            || old.FixResize != cfg.FixResize) {
+            _logger.Info("the render size, mode, fix.resolution, fix.videopage and fix.resize apply at the next game start");
         }
     }
 

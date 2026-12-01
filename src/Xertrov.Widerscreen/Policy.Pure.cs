@@ -22,6 +22,8 @@ internal sealed record WsConfig(
     bool FixFills = true,
     bool FixVideoPage = true) {
 
+    public bool FixResize { get; init; } = true;
+
     /// <summary>Render width/height limits. 0 means "the game's own Resolution setting". The upper limit keeps the
     ///     post-process glow targets (2W x 2H, PGlow_resizeTargets 0x00a233f0 via PostProcessManager_resizeTargets
     ///     0x00697f20) inside D3D11's 16384 texture limit.</summary>
