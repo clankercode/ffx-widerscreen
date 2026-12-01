@@ -45,7 +45,8 @@
 //   loads. Before the original runs, an out-of-range index is set to the listed mode nearest the Resolution
 //   (VideoPage.Pure.cs). Only the page's initial selection changes: g_Settings, GameSetting.ini and the render size
 //   are untouched, and FFEscMenu_applyVideoSettings 0x006ff290 changes the resolution only when the player picks a
-//   different entry. The page tests only +0xdc != 0, never the count, and the list is allocated even
+//   different entry. So picking the substituted size that the page shows applies nothing (chosen == +0xd8); to switch
+//   to it, pick another size first. The page tests only +0xdc != 0, never the count, and the list is allocated even
 //   for 0 modes: with no mode safe to format (none, or an entry too long for the game's buffers), the page gets a
 //   one-entry stand-in list (the game's Resolution) for the call, and the game's list and count are put back after.
 //   This is a crash guard, not a look change, so it runs in every mode including dependency-only; fix.videopage
@@ -341,7 +342,8 @@ public sealed unsafe class WiderscreenModule : FhModule, IWiderscreen {
         *(int*)(menu + MENU_MODE_SELECTED) = pick;
         _logger.Info($"video page: the game's Resolution {w}x{h} is not one of the {count} display modes (selected index " +
                      $"{selected}); the page selects {modes[pick].Width}x{modes[pick].Height} instead (the game's own " +
-                     "out-of-range read, a 0xC0000409 crash; GameSetting.ini and the render size are unchanged)");
+                     "out-of-range read, a 0xC0000409 crash; GameSetting.ini and the render size are unchanged; " +
+                     "picking that shown size applies nothing, pick another size first to switch to it)");
         return false;
     }
 
