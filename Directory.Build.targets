@@ -1,0 +1,8 @@
+<Project>
+    <!-- The mod's publish folder: artifacts/deploy/rel/mods/xertrov.widerscreen/ (Release) or .../dbg/... (Debug). -->
+    <PropertyGroup Condition=" '$(WsIsMod)' == 'true' ">
+        <WsDeployConfig Condition=" '$(Configuration)' == 'Release' ">rel</WsDeployConfig>
+        <WsDeployConfig Condition=" '$(Configuration)' != 'Release' ">dbg</WsDeployConfig>
+        <PublishDir>$([MSBuild]::NormalizeDirectory('$(WsArtifacts)', 'deploy', '$(WsDeployConfig)', 'mods', '$(AssemblyName)'))</PublishDir>
+    </PropertyGroup>
+</Project>
