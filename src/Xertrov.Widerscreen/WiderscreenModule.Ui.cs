@@ -58,7 +58,7 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_IS_ESC_MENU     = 0x23DA80; // 0x0063da80 graphicIsEscMenuActive, cdecl() -> int
     private const nint OFF_CULL_COUNTER    = 0x39F7F8; // 0x0079f7f8: imm32 of cmp eax, 0x209 (3d 09 02 00 00 at 0x0079f7f7)
     private const nint OFF_CULL_POPUP      = 0x39F947; // 0x0079f947: imm32 of cmp ebx, 0x200 (81 fb 00 02 00 00 at 0x0079f945)
-    private const nint OFF_G_BTL_CHR_TOP   = 0x9334D4; // 0x00d334d4 g_BtlChrTop (pointer to 0x1f actors of 0xF90)
+    private const nint OFF_G_BTL_CHR_TOP   = 0xD334D4; // 0x011334d4 g_BtlChrTop (pointer to 0x1f actors of 0xF90; Fahrenheit Globals.Battle.player_characters)
     private const nint OFF_DMG_REC_COUNT   = 0xF3F108; // 0x0133f108 i16 TOBtlSetDamageValue record count
     private const nint OFF_DMG_REC_LIST    = 0xF3F110; // 0x0133f110 16-byte records, i16 x first
     private const nint OFF_TK_SCISSOR_ON   = 0x14716D0; // 0x018716d0 g_TkMenuScissorOn (i32; 1 = BeginScissor_XYUV clips to the box at 0x018716f8)

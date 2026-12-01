@@ -237,3 +237,24 @@ public class MinimapContentTests {
         Assert.Equal(0f, MinimapContent.ProjM20(1, false, 1.0));
     }
 }
+
+public class GameSideAddressTests {
+    private static string Ui() {
+        string dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Xertrov.Widerscreen.slnx"))) { dir = Path.GetDirectoryName(dir)!; }
+        return File.ReadAllText(Path.Combine(dir, "src/Xertrov.Widerscreen/WiderscreenModule.Ui.cs"));
+    }
+
+    [Fact]
+    public void battle_actor_table_is_the_pointer_MsGetChr_reads() {
+        // MsGetChr 0x00794020: add eax, [0x011334d4] -> offset 0xD334D4 (a wrong 0x9334D4 left the P2 hook a no-op)
+        Assert.Contains("OFF_G_BTL_CHR_TOP   = 0xD334D4", Ui());
+    }
+
+    [Fact]
+    public void cull_immediates_point_at_the_cmp_operands() {
+        string s = Ui();
+        Assert.Contains("OFF_CULL_COUNTER    = 0x39F7F8", s);   // 0x0079f7f7 3d 09 02 00 00
+        Assert.Contains("OFF_CULL_POPUP      = 0x39F947", s);   // 0x0079f945 81 fb 00 02 00 00
+    }
+}
