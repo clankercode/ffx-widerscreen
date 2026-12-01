@@ -80,6 +80,8 @@ public static class UiGroups {
     public const string BattleInfo = "battle.info";
     /// <summary>The battle's simple help line (a one-line plate centred at the top). Natural anchor: centre. API 1.2.</summary>
     public const string BattleSimpleHelp = "battle.simple_help";
+    /// <summary>The autosave chocobo (an Iggy movie, chocobo.swf). Natural anchor: right (bottom). API 1.2.</summary>
+    public const string SystemAutosaveIcon = "system.autosave_icon";
 
     /// <summary>Every group id, in census order.</summary>
     public static IReadOnlyList<string> All { get; } = [
@@ -89,7 +91,7 @@ public static class UiGroups {
         MsgWindow, MsgChoice, MsgMovieText,
         MenuMain, MenuHelpBar, MenuShop, MenuCustomize, MenuNameEntry, MenuSphereGrid, MenuWorldMap, MenuBackdrop,
         Title, IggyMenu, FmvSkipPrompt, EventSprites, Other,
-        BattleInfo, BattleSimpleHelp,
+        BattleInfo, BattleSimpleHelp, SystemAutosaveIcon,
     ];
 
     /// <summary>The index of <paramref name="id"/> in <see cref="All"/>, or -1.</summary>

@@ -26,6 +26,7 @@ internal static class UiAnchors {
         UiGroups.BattleHelp => (Anchor.Left, VerticalAnchor.Top),
         UiGroups.BattleSimpleHelp => (Anchor.Centre, VerticalAnchor.Top),
         UiGroups.BattleInfo => (Anchor.Centre, VerticalAnchor.Top),
+        UiGroups.SystemAutosaveIcon => (Anchor.Right, VerticalAnchor.Bottom),
         _ => (Anchor.Centre, VerticalAnchor.Centre),
     };
 
@@ -139,8 +140,18 @@ internal static class MinimapAnchor {
     public static float GuideDx(float dx_ui) => dx_ui == 0f ? 0f : dx_ui * 512f / 1920f * 4f / 3f;
 
     /// <summary>The scissor's (and a box viewport's) x change in pixels for a target <paramref name="target"/>.</summary>
-    public static int ScissorPx(float dx_ui, SizeI target) =>
-        dx_ui == 0f ? 0 : (int)Math.Round(dx_ui * SpreadMath.PixelsPerUnit(target), MidpointRounding.AwayFromZero);
+    public static int ScissorPx(float dx_ui, SizeI target) => UiPx(dx_ui, target);
+
+    /// <summary>A shift in UI units as whole screen pixels in <paramref name="target"/> (also the Iggy movies' shift).</summary>
+    public static int UiPx(float d_ui, SizeI target) =>
+        d_ui == 0f ? 0 : (int)Math.Round(d_ui * SpreadMath.PixelsPerUnit(target), MidpointRounding.AwayFromZero);
+
+    /// <summary>The projection entry [2][1] (index 9) for a vertical shift of the panel by <paramref name="dy_ui"/> UI
+    ///     units (y down): the content moves dy / 540 box NDC down, i.e. a clip translation of -dy/540/ky in y
+    ///     (ky = how much taller the target is than the box: 1 for 16:9 or wider). Built for step 5b, not wired: with
+    ///     the camera route the y translation goes in [2][1] = +dy/540/ky (w = -z, as for [2][0]).</summary>
+    public static float ProjM21(float dy_ui, double ky = 1.0) =>
+        dy_ui == 0f || !(ky > 0) ? 0f : (float)(dy_ui / 540.0 / ky);
 
     /// <summary>The minimap camera's projection entry [2][0] (step 4's clip translation, MinimapContent) with the panel
     ///     moved by <paramref name="dx_ui"/>: the content goes to the panel's new centre o' = o + dx / 960 (box NDC), which

@@ -67,7 +67,7 @@ public class UiAnchorsTests {
 
     [Fact]
     public void every_group_id_is_known_and_indexed() {
-        Assert.Equal(31, UiGroups.All.Count);
+        Assert.Equal(32, UiGroups.All.Count);
         for (int i = 0; i < UiGroups.All.Count; i++) { Assert.Equal(i, UiGroups.IndexOf(UiGroups.All[i])); }
         Assert.Equal(-1, UiGroups.IndexOf("nope"));
         Assert.True(UiGroups.IsKnown(UiGroups.BattleInfo));
@@ -246,5 +246,21 @@ public class MinimapAnchorTests {
         // at the full left spread the panel's left edge (39/512 of the box) lands 39/512 of the box from the window edge
         double panel_left_box = 39.0 / 256.0 - 1.0 - 320.0 / 960.0;      // box NDC
         Assert.Equal(-1.0 + 39.0 / 256.0 / k, panel_left_box / k, 5);
+    }
+}
+
+public class AutosaveAndVerticalTests {
+    [Fact]
+    public void autosave_icon_anchors_bottom_right() {
+        Assert.Equal((Anchor.Right, VerticalAnchor.Bottom), UiAnchors.Natural(UiGroups.SystemAutosaveIcon));
+        Assert.Equal(320, MinimapAnchor.UiPx(320f, new SizeI(2560, 1080)));
+        Assert.Equal(0, MinimapAnchor.UiPx(0f, new SizeI(2560, 1080)));
+    }
+
+    [Fact]
+    public void minimap_vertical_term_is_zero_without_dy_and_linear() {
+        Assert.Equal(0f, MinimapAnchor.ProjM21(0f));
+        Assert.Equal(180f / 540f, MinimapAnchor.ProjM21(180f), 6);
+        Assert.Equal(180f / 540f / 1.5f, MinimapAnchor.ProjM21(180f, 1.5), 6);
     }
 }

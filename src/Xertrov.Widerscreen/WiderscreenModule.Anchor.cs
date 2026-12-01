@@ -43,6 +43,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private const nint OFF_SHAPE_CURSOR     = 0x4FEB00; // 0x008feb00 TOMakePktShapeCursor, cdecl(kind, x, y)
     private const nint OFF_GUIDE_SCREEN     = 0x51DA30; // 0x0091da30 rcbgGuideGetScreen, cdecl(guide, &scale, &offset)
     private const nint OFF_CUR_POS_COUNT    = 0xF3D6F0; // 0x0133d6f0 i16 queued cursor count
+    private const nint OFF_IGGY_MENU_VIEWPORT = 0x628F40; // 0x00a28f40 IggyMenu_setViewport, thiscall(menu; x, y, w, h) ret 0x10
+    private const int SCENE_AUTOSAVE_MENU = 0x10DDC;          // PhyreScene_showAutoSavingPrompt 0x0066f480's chocobo.swf IggyMenu*
     // TODrawBtlWindow's limit-window test (0x0089b38d / 0x0089b4e2): Auron, Lulu, Tidus i16 state words, Wakka's byte
     private const nint OFF_LIMIT_AURON = 0xF3D6F4, OFF_LIMIT_LULU = 0xF3D708, OFF_LIMIT_TIDUS = 0xF3D734, OFF_LIMIT_WAKKA = 0xF3C93F;
 
@@ -56,6 +58,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void FontDrawFn(nint rec, nint name, float x, float y, int slot);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate nint VertexInfoFn(nint mgr, nint name, int kind);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void GuideScreenFn(nint guide, float* scale, float* offset);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate int IggyMenuViewportFn(nint menu, int x, int y, int w, int h);
 
     /// <summary>One hooked placing function: which group it marks and its hook. Kept alive here (the delegates are
     ///     what Fahrenheit's chain keys on).</summary>
@@ -81,6 +84,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private volatile float _spread_in_force;
     private float _minimap_dx;                              // UI units, field.minimap's x shift now
     private float _minimap_dx_applied;                      // what the minimap camera's projection carries
+    private volatile int _autosave_dx_px;                   // system.autosave_icon's shift in window pixels (Iggy)
+    private int _autosave_dx_applied;                       // the shift the chocobo's viewport was last set with
+    private nint _autosave_menu;
     private long _layout_errors;
 
     // ---- IWiderscreenLayout ----
@@ -106,7 +112,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
                && at<Int3Fn>(OFF_SET_CUR_POS).hook(this, h_set_cur_pos)
                && at<Int0Fn>(OFF_DRAW_CURSORS).hook(this, h_draw_cursors)
                && at<Int3Fn>(OFF_SHAPE_CURSOR).hook(this, h_shape_cursor)
-               && at<GuideScreenFn>(OFF_GUIDE_SCREEN).hook(this, h_guide_screen);
+               && at<GuideScreenFn>(OFF_GUIDE_SCREEN).hook(this, h_guide_screen)
+               && at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).hook(this, h_iggy_menu_viewport);
         // the placing functions: every one cdecl; the delegates return eax as the original left it
         add0(0x496450, "0x00896450", "TOBtlDrawStatusWin", UiGroups.BattlePartyHp);
         add2(0x4A0590, "0x008a0590", "TOBtlDrawCtbWindow", UiGroups.BattleTurnOrder);
@@ -182,6 +189,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         need(at<Int0Fn>(OFF_DRAW_CURSORS).chain_from(h_draw_cursors).fnptr != null, "TOBtlDrawCursors 0x008930f0");
         need(at<Int3Fn>(OFF_SHAPE_CURSOR).chain_from(h_shape_cursor).fnptr != null, "TOMakePktShapeCursor 0x008feb00");
         need(at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr != null, "rcbgGuideGetScreen 0x0091da30");
+        need(at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).chain_from(h_iggy_menu_viewport).fnptr != null, "IggyMenu_setViewport 0x00a28f40");
         foreach (GroupHook g in _group_hooks) {
             bool installed = g.Hook switch {
                 Int0Fn f => at<Int0Fn>(g.Off).chain_from(f).fnptr != null,
@@ -256,6 +264,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         _any_shift = any;
         GroupShift mm = shifts[gid(UiGroups.FieldMinimap)];
         _minimap_dx = mm.Hidden ? 0f : mm.Dx;
+        GroupShift au = shifts[gid(UiGroups.SystemAutosaveIcon)];
+        _autosave_dx_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dx, target);
         if (key != _logged_anchor_key) {
             _logged_anchor_key = key;
             _logger.Info($"ui anchoring: spread {spread:0.###} (setting {cfg.UiSpread:0.###}, anchor {cfg.AnchorMode}), extent {ex:0.#} UI units; " +
@@ -270,8 +280,26 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     /// <summary>Keeps the minimap content's clip translation in step with the minimap's x shift: rewritten at once when
     ///     the shift changed (setCameraAspectRatio rewrites it on every camera set too, via apply_minimap_offset).</summary>
     private void update_minimap_offset(byte* scene) {
+        update_autosave_icon(scene);
         if (scene == null || _minimap_dx == _minimap_dx_applied) { return; }
         apply_minimap_offset(scene);
+    }
+
+    /// <summary>The autosave chocobo is an Iggy movie whose viewport is set only when it opens or the manager's rect
+    ///     changes: when its shift changes while it is up, its stored rect (menu +0x84 x, +0x88 y, +0x8c w, +0x90 h,
+    ///     IggyMenu_setViewport's result, already carrying the old shift) moves by the delta and goes to the player the
+    ///     way the setter hands it over (SetFields 0x00a3dd00).</summary>
+    private void update_autosave_icon(byte* scene) {
+        nint menu = scene == null ? 0 : *(nint*)(scene + SCENE_AUTOSAVE_MENU);
+        if (menu != _autosave_menu) { _autosave_menu = menu; _autosave_dx_applied = 0; }
+        int want = _autosave_dx_px;
+        if (menu == 0 || want == _autosave_dx_applied) { return; }
+        // the menu's own last viewport (ints at +0x84 x, +0x88 y, +0x8c w, +0x90 h) carries the old shift; Iggy itself
+        // takes those through SetFields 0x00a3dd00, so move them by the delta and hand them to Iggy the same way
+        int* r = (int*)(menu + 0x84);
+        r[0] += want - _autosave_dx_applied;
+        _autosave_dx_applied = want;
+        iggy_set_fields(menu, r[0], r[1], r[2], r[3]);
     }
 
     // ---- the Tk writers ----
@@ -387,6 +415,40 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         push(g);
         try { return orig(kind, x, y); }
         finally { pop(); }
+    }
+
+    // ---- Iggy: the autosave chocobo ----
+
+    private const nint OFF_IGGY_SET_FIELDS = 0x63DD00;          // 0x00a3dd00 thiscall(player = menu +0x6c; x, y, w, h) ret 0x10: stores the
+                                                                // player's rect (+0x14 x, +0x18 y, +0xc w, +0x10 h), as IggyMenu_setViewport's tail does (0x00a28fde)
+
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void IggySetFieldsFn(nint player, int x, int y, int w, int h);
+
+    private static void iggy_set_fields(nint menu, int x, int y, int w, int h) {
+        nint player = *(nint*)(menu + 0x6C);
+        if (player == 0) { return; }
+        at<IggySetFieldsFn>(OFF_IGGY_SET_FIELDS).fnptr!(player, x, y, w, h);
+    }
+
+    /// <summary>IggyMenu_setViewport: every Iggy movie's rect from the manager's rect and its own fractions. For the
+    ///     autosave chocobo (scene +0x10ddc) the result is moved by system.autosave_icon's shift.</summary>
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private int h_iggy_menu_viewport(nint menu, int x, int y, int w, int h) {
+        IggyMenuViewportFn orig = at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).chain_from(h_iggy_menu_viewport).fnptr!;
+        int rv = orig(menu, x, y, w, h);
+        try {
+            byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
+            if (scene == null || menu == 0 || menu != *(nint*)(scene + SCENE_AUTOSAVE_MENU)) { return rv; }
+            int dx = _autosave_dx_px;
+            _autosave_menu = menu;
+            _autosave_dx_applied = dx;
+            if (dx == 0) { return rv; }
+            int* r = (int*)(menu + 0x84);
+            r[0] += dx;
+            iggy_set_fields(menu, r[0], r[1], r[2], r[3]);
+        }
+        catch (Exception e) { _logger.Error($"iggy viewport: {e.Message}"); }
+        return rv;
     }
 
     // ---- field minimap ----
