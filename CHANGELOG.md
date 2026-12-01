@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to Widerscreen (`xertrov.widerscreen`) are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), which also follows semver.
+
+## [Unreleased]
+
+### Added
+
+- Any render resolution: settings `render.width` and `render.height` (0 = the game's own Resolution setting) set
+  the size the game starts at, including sizes the Video page does not list (21:9, 32:9, odd sizes). The swap chain
+  and the post-process targets take that size. The picture stays a correct 16:9 pillarbox for now; wide 3D comes
+  in a later version. `GameSetting.ini` is never changed.
+- Settings: `mode` (full / dependency-only), `render.aspect` (16:9 / window / custom) with the custom aspect as
+  `render.aspect_w` and `render.aspect_h`, `ui.anchor` (edges / centre 16:9), the switch `fix.resolution` and an
+  optional on-screen policy readout (`readout.imgui`).
+- Policy readout: a log line on every change of size, scene or policy, with the reason. An error names any
+  resolution hook that Fahrenheit could not install, and the readout says "override NOT applied" while the window is
+  not the size `render.width`/`render.height` ask for.
+- Public API v1.0 (`Xertrov.Widerscreen.Api`): the state (render size, 16:9 box, the game's output viewport, UI
+  region, policy and reason, scene kind; records with init-only properties, so later fields are additive), events on change, resize, policy change and scene change, coordinate helpers between the game's UI spaces
+  (PS2 512x416, 1280x720, 1920x1080) and screen pixels with anchors, and the 29 UI group ids.
+- Release CI: build and tests on every push; a `v*` tag publishes a GitHub Release with the packaged mod.

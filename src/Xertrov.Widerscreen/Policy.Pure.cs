@@ -1,0 +1,163 @@
+// Pure logic behind the module: the settings normalised, the resolution plan, the wide/pillarbox policy, the state
+// snapshot and the readout line. No Fahrenheit or game types; the game side (WiderscreenModule.cs) reads the game and
+// calls these.
+
+using Xertrov.Widerscreen.Api;
+
+namespace Xertrov.Widerscreen;
+
+/// <summary>The settings, normalised: every enum in range, every number clamped.</summary>
+internal sealed record WsConfig(
+    WiderscreenMode Mode,
+    int RenderWidth,
+    int RenderHeight,
+    AspectSetting Aspect,
+    int AspectW,
+    int AspectH,
+    UiAnchorMode AnchorMode,
+    bool FixResolution,
+    bool ReadoutImgui) {
+
+    /// <summary>Render width/height limits. 0 means "the game's own Resolution setting". The upper limit keeps the
+    ///     post-process glow targets (2W x 2H, PGlow_resizeTargets 0x00a233f0 via PostProcessManager_resizeTargets
+    ///     0x00697f20) inside D3D11's 16384 texture limit.</summary>
+    public const int SIZE_MIN = 320;
+    public const int SIZE_MAX = 8192;
+    public const int ASPECT_PART_MIN = 1;
+    public const int ASPECT_PART_MAX = 100;
+
+    public static readonly WsConfig Default = new(
+        WiderscreenMode.Full, 0, 0, AspectSetting.Window, 21, 9, UiAnchorMode.Edges, true, false);
+
+    /// <summary>Normalises raw setting values (as stored by Fahrenheit, which does not clamp on load).</summary>
+    public static WsConfig From(int mode, int width, int height, int aspect, int aspect_w, int aspect_h, int anchor,
+                                bool fix_resolution, bool readout_imgui) => new(
+        mode == 1 ? WiderscreenMode.DependencyOnly : WiderscreenMode.Full,
+        clamp_size(width),
+        clamp_size(height),
+        aspect switch { 0 => AspectSetting.SixteenByNine, 2 => AspectSetting.Custom, _ => AspectSetting.Window },
+        Math.Clamp(aspect_w, ASPECT_PART_MIN, ASPECT_PART_MAX),
+        Math.Clamp(aspect_h, ASPECT_PART_MIN, ASPECT_PART_MAX),
+        anchor == 1 ? UiAnchorMode.Centre16x9 : UiAnchorMode.Edges,
+        fix_resolution,
+        readout_imgui);
+
+    /// <summary>0 (or less) stays 0 = "use the game's size"; anything else is clamped to [SIZE_MIN, SIZE_MAX].</summary>
+    public static int clamp_size(int v) => v <= 0 ? 0 : Math.Clamp(v, SIZE_MIN, SIZE_MAX);
+
+    /// <summary>The custom aspect as width / height.</summary>
+    public double CustomAspect => (double)AspectW / AspectH;
+}
+
+/// <summary>What the resolution override does at window creation.</summary>
+internal readonly record struct ResolutionPlan(bool Apply, SizeI Size, string Why) {
+    /// <summary>Decides the start size. <paramref name="game"/> is the size the game chose (application +0x26c/+0x270,
+    ///     from GameSetting.ini Resolution or the -resolution= argument).</summary>
+    public static ResolutionPlan For(WsConfig cfg, SizeI game) {
+        if (cfg.Mode == WiderscreenMode.DependencyOnly) { return new(false, game, "dependency-only mode"); }
+        if (!cfg.FixResolution) { return new(false, game, "fix.resolution is off"); }
+        if (cfg.RenderWidth == 0 && cfg.RenderHeight == 0) { return new(false, game, "render size 0x0 = the game's Resolution"); }
+        // one side 0: keep the game's value for that side
+        int w = cfg.RenderWidth != 0 ? cfg.RenderWidth : WsConfig.clamp_size(game.W);
+        int h = cfg.RenderHeight != 0 ? cfg.RenderHeight : WsConfig.clamp_size(game.H);
+        if (w == 0 || h == 0) { return new(false, game, "the game's size is unknown"); }
+        var size = new SizeI(w, h);
+        return new(true, size, size == game ? "override equals the game's Resolution" : "override");
+    }
+}
+
+/// <summary>Live inputs to the policy, read from the game each frame.</summary>
+internal readonly record struct PolicyInputs(SceneKind Scene, bool Movie, bool SphereGrid, bool Loading);
+
+/// <summary>The wide/pillarbox decision.</summary>
+internal readonly record struct PolicyDecision(PolicyKind Kind, PolicyReason Reason) {
+    /// <summary>The policy rule: wide iff mode full, the aspect setting asks for wider than 16:9, no loading screen,
+    ///     no movie, no sphere grid and a real-time 3D scene. <paramref name="wide3d_available"/> is false until the
+    ///     wide-3D fix exists (step 3); then a wide decision comes out as pillarbox / WideNotAvailable.</summary>
+    public static PolicyDecision Decide(WsConfig cfg, SizeI render, PolicyInputs inp, bool wide3d_available) {
+        if (cfg.Mode == WiderscreenMode.DependencyOnly) { return new(PolicyKind.Pillarbox16x9, PolicyReason.DependencyOnly); }
+        if (cfg.Aspect == AspectSetting.SixteenByNine) { return new(PolicyKind.Pillarbox16x9, PolicyReason.AspectSetting16x9); }
+        bool wider = cfg.Aspect == AspectSetting.Custom
+            ? cfg.CustomAspect > Coordinates.GameSixteenByNine && Coordinates.WiderThan16x9(render)
+            : Coordinates.WiderThan16x9(render);
+        if (!wider) { return new(PolicyKind.Pillarbox16x9, PolicyReason.NotWiderThan16x9); }
+        if (inp.Loading) { return new(PolicyKind.Pillarbox16x9, PolicyReason.LoadingScreen); }
+        if (inp.Movie) { return new(PolicyKind.Pillarbox16x9, PolicyReason.Movie); }
+        if (inp.SphereGrid) { return new(PolicyKind.Pillarbox16x9, PolicyReason.SphereGrid); }
+        if (inp.Scene != SceneKind.Scene3D) { return new(PolicyKind.Pillarbox16x9, PolicyReason.PreRenderedRoom); }
+        if (!wide3d_available) { return new(PolicyKind.Pillarbox16x9, PolicyReason.WideNotAvailable); }
+        return new(PolicyKind.Wide, PolicyReason.Wide3D);
+    }
+}
+
+/// <summary>Builds state snapshots and the readout text.</summary>
+internal static class WsState {
+    /// <summary>The UI region: the 16:9 box when pillarboxed; when wide, the whole render size (window aspect) or the
+    ///     centred custom-aspect box.</summary>
+    public static RectI UiRegion(WsConfig cfg, SizeI render, PolicyKind kind) {
+        if (kind != PolicyKind.Wide) { return Coordinates.Box16x9(render); }
+        return cfg.Aspect == AspectSetting.Custom
+            ? Coordinates.FitAspect(render, cfg.CustomAspect)
+            : new RectI(0, 0, render.W, render.H);
+    }
+
+    /// <summary>A new snapshot from the live readings; <paramref name="seq"/> is the sequence number to give it.</summary>
+    public static WiderscreenState Build(long seq, WsConfig cfg, SizeI window, SizeI render, SizeI target,
+                                         PolicyInputs inp, bool wide3d_available, ResolutionSource source) {
+        PolicyDecision d = PolicyDecision.Decide(cfg, render, inp, wide3d_available);
+        return new WiderscreenState {
+            Sequence = seq, Mode = cfg.Mode, Aspect = cfg.Aspect, AnchorMode = cfg.AnchorMode,
+            Window = window, Render = render, SceneTarget = target,
+            Box16x9 = Coordinates.Box16x9(render), OutputViewport = Coordinates.OutputViewport(window),
+            UiRegion = UiRegion(cfg, render, d.Kind), Policy = d.Kind, Reason = d.Reason, Scene = inp.Scene,
+            ResolutionSource = source,
+        };
+    }
+
+    /// <summary>Where the render size comes from (review L4): <see cref="ResolutionSource.Game"/> when no override is
+    ///     asked for, <see cref="ResolutionSource.Override"/> only while the window is the size asked for, else
+    ///     <see cref="ResolutionSource.OverrideNotApplied"/> (a hook missing, or the window resized since).</summary>
+    public static ResolutionSource Source(SizeI requested, SizeI window) =>
+        requested.IsEmpty ? ResolutionSource.Game
+        : window == requested ? ResolutionSource.Override
+        : ResolutionSource.OverrideNotApplied;
+
+    /// <summary>Whether two snapshots differ in anything but the sequence number.</summary>
+    public static bool SameContent(WiderscreenState a, WiderscreenState b) => a with { Sequence = 0 } == b with { Sequence = 0 };
+
+    public static string Name(PolicyReason r) => r switch {
+        PolicyReason.Unknown => "unknown",
+        PolicyReason.DependencyOnly => "dependency_only",
+        PolicyReason.AspectSetting16x9 => "aspect_setting_16x9",
+        PolicyReason.NotWiderThan16x9 => "not_wider_than_16x9",
+        PolicyReason.PreRenderedRoom => "prerendered_room",
+        PolicyReason.Movie => "movie",
+        PolicyReason.SphereGrid => "sphere_grid",
+        PolicyReason.LoadingScreen => "loading_screen",
+        PolicyReason.WideNotAvailable => "wide_not_available",
+        PolicyReason.ForcedByConsumer => "forced_by_consumer",
+        PolicyReason.Wide3D => "wide_3d",
+        _ => r.ToString(),
+    };
+
+    public static string Name(PolicyKind k) => k == PolicyKind.Wide ? "wide" : "pillarbox16x9";
+
+    public static string Name(SceneKind s) => s switch { SceneKind.Scene3D => "3d", SceneKind.PreRendered => "prerendered", _ => "unknown" };
+
+    public static string Name(WiderscreenMode m) => m == WiderscreenMode.DependencyOnly ? "dependency-only" : "full";
+
+    public static string Name(AspectSetting a) => a switch { AspectSetting.SixteenByNine => "16:9", AspectSetting.Custom => "custom", _ => "window" };
+
+    /// <summary>One readout line: what is drawn, how big, and why.</summary>
+    public static string Readout(WiderscreenState s, WsConfig cfg) {
+        string aspect = cfg.Aspect == AspectSetting.Custom ? $"custom {cfg.AspectW}:{cfg.AspectH}" : Name(cfg.Aspect);
+        string src = s.ResolutionSource switch {
+            ResolutionSource.Override => "override",
+            ResolutionSource.OverrideNotApplied => "override NOT applied",
+            _ => "game",
+        };
+        return $"widerscreen: render {s.Render} ({src}), window {s.Window}, scene target {s.SceneTarget}, " +
+               $"box {s.Box16x9}, output {s.OutputViewport}, policy {Name(s.Policy)} ({Name(s.Reason)}), scene {Name(s.Scene)}, " +
+               $"mode {Name(s.Mode)}, aspect {aspect}";
+    }
+}

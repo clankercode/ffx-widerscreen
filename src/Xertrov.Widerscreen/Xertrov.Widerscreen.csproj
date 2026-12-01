@@ -1,0 +1,24 @@
+<Project Sdk="Fahrenheit.Sdk/1.0.0-alpha12">
+    <!--
+        xertrov.widerscreen: any render resolution, wide 3D (Hor+) and an unstretched, edge-anchored UI for
+        FINAL FANTASY X HD Remaster (Steam build 25501027), and a platform other mods build on (Xertrov.Widerscreen.Api).
+        The mod ID is permanent. Files named *.Pure.cs use no Fahrenheit or game types; the tests compile them on
+        Linux without the game.
+    -->
+    <PropertyGroup>
+        <WsIsMod>true</WsIsMod>
+        <AssemblyName>xertrov.widerscreen</AssemblyName>
+        <AssemblyTitle>Widerscreen</AssemblyTitle>
+        <Product>Widerscreen</Product>
+        <Description>Any render resolution, wide 3D and an unstretched UI for FFX HD, plus a screen-shape API for other mods.</Description>
+        <!-- no semicolons in Description: the SDK writes the manifest with WriteLinesToFile, which splits lines on them -->
+        <Version>0.1.0</Version>
+        <Authors>XertroV</Authors>
+        <RepositoryUrl>https://github.com/clankercode/ffx-widerscreen</RepositoryUrl>
+        <FhManifestFlags>NONE</FhManifestFlags>
+        <RootNamespace>Xertrov.Widerscreen</RootNamespace>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <!-- public API members are documented; game-side internals are not -->
+        <NoWarn>$(NoWarn);CS1591</NoWarn>
+    </PropertyGroup>
+</Project>
