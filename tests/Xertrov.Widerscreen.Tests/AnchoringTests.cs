@@ -65,6 +65,12 @@ public class UiAnchorsTests {
     [InlineData(7, Anchor.Centre)]
     public void minimap_anchor_follows_its_type(int type, Anchor want) => Assert.Equal(want, UiAnchors.Minimap(type));
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void minimap_stays_centred_in_blitzball(int type) => Assert.Equal(Anchor.Centre, UiAnchors.Minimap(type, blitz: true));
+
     [Fact]
     public void every_group_id_is_known_and_indexed() {
         Assert.Equal(32, UiGroups.All.Count);

@@ -230,8 +230,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         float ey = 0f;                                      // vertical anchoring: step 5b
         float ppu = SpreadMath.PixelsPerUnit(target);
         int mm_type = scene == null ? 0 : *(int*)(scene + SCENE_MINIMAP_TYPE);
+        bool blitz = scene != null && *(byte*)(scene + SCENE_BLITZ) != 0;
         bool callbacks = _layout.Count > 0;
-        string key = $"{active}|{spread}|{ex}|{ppu}|{mm_type}|{cfg.AnchorMode}|{_anchor_hooks}";
+        string key = $"{active}|{spread}|{ex}|{ppu}|{mm_type}|{blitz}|{cfg.AnchorMode}|{_anchor_hooks}";
         if (!callbacks && key == _shift_key) { update_minimap_offset(scene); return; }
         _shift_key = callbacks ? "" : key;
 
@@ -245,7 +246,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         for (int i = 0; i < n; i++) {
             string id = UiGroups.All[i];
             (Anchor ax, VerticalAnchor ay) = id == UiGroups.FieldMinimap
-                ? (UiAnchors.Minimap(mm_type), VerticalAnchor.Centre)
+                ? (UiAnchors.Minimap(mm_type, blitz), VerticalAnchor.Centre)
                 : UiAnchors.Natural(id);
             UiPlacement p = new() { Anchor = ax, VerticalAnchor = ay, Spread = spread };
             if (callbacks && active) {
@@ -270,7 +271,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
             _logged_anchor_key = key;
             _logger.Info($"ui anchoring: spread {spread:0.###} (setting {cfg.UiSpread:0.###}, anchor {cfg.AnchorMode}), extent {ex:0.#} UI units; " +
                          $"command {shifts[gid(UiGroups.BattleCommand)].Dx:0.#}, party_hp {shifts[gid(UiGroups.BattlePartyHp)].Dx:0.#}, " +
-                         $"minimap (type {mm_type}) {_minimap_dx:0.#}" + (callbacks ? $"; {_layout.Count} layout callback(s)" : ""));
+                         $"minimap (type {mm_type}{(blitz ? ", blitz" : "")}) {_minimap_dx:0.#}" + (callbacks ? $"; {_layout.Count} layout callback(s)" : ""));
         }
         update_minimap_offset(scene);
     }

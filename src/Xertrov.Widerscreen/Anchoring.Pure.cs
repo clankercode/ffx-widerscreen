@@ -30,8 +30,10 @@ internal static class UiAnchors {
         _ => (Anchor.Centre, VerticalAnchor.Centre),
     };
 
-    /// <summary>The field minimap's anchor from the game's own minimap type (scene +0x74: 1, 2 left; 3, 4 right).</summary>
-    public static Anchor Minimap(int type) => type switch {
+    /// <summary>The field minimap's anchor from the game's own minimap type (scene +0x74: 1, 2 left; 3, 4 right). In
+    ///     blitzball (scene byte +0x0 set) it stays centred: the panel sits on top of the TIME/score box and next to the
+    ///     player plates, which the blitz code draws outside every hooked group, so it moves only with them (open).</summary>
+    public static Anchor Minimap(int type, bool blitz = false) => blitz ? Anchor.Centre : type switch {
         1 or 2 => Anchor.Left,
         3 or 4 => Anchor.Right,
         _ => Anchor.Centre,
