@@ -1,0 +1,22 @@
+{
+    "name": "Widerscreen",
+    "desc": "Any render resolution, wide 3D scenes and an unstretched UI. Size, mode and fix switches apply at the next game start.",
+    "mode.name": "Mode (0 full, 1 dependency-only)",
+    "mode.desc": "0 = full: widerscreen applies its fixes. 1 = dependency-only: it changes nothing on screen and only serves other mods (state, events, helpers). Applies at the next start.",
+    "render.width.name": "Render width (0 = game's)",
+    "render.width.desc": "The width the game renders at, in pixels (320-8192). 0 keeps the width from the game's own Resolution setting. Applies at the next start; GameSetting.ini is not changed.",
+    "render.height.name": "Render height (0 = game's)",
+    "render.height.desc": "The height the game renders at, in pixels (320-8192). 0 keeps the height from the game's own Resolution setting. Applies at the next start.",
+    "render.aspect.name": "3D aspect (0 16:9, 1 window, 2 custom)",
+    "render.aspect.desc": "0 = 16:9: stock, every scene pillarboxed. 1 = window: wide 3D scenes take the window's aspect. 2 = custom: the aspect below, fitted into the window. (Wide 3D arrives in a later version.)",
+    "render.aspect_w.name": "Custom aspect width",
+    "render.aspect_w.desc": "Width part of the custom aspect (e.g. 21 for 21:9).",
+    "render.aspect_h.name": "Custom aspect height",
+    "render.aspect_h.desc": "Height part of the custom aspect (e.g. 9 for 21:9).",
+    "ui.anchor.name": "UI anchor (0 edges, 1 centre 16:9)",
+    "ui.anchor.desc": "0 = edges: HUD groups move to the left or right edge. 1 = every UI group stays in the centred 16:9 box. (UI anchoring arrives in a later version.)",
+    "fix.resolution.name": "Fix: resolution override",
+    "fix.resolution.desc": "Use the render width and height above instead of the game's Resolution setting. Applies at the next start.",
+    "readout.imgui.name": "Show the policy readout",
+    "readout.imgui.desc": "A line at the bottom left with the render size, the 16:9 box and the current wide/pillarbox policy and its reason."
+}
