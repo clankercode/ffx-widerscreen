@@ -15,9 +15,9 @@
 //   own hooks there (alpha12: loaded first; alpha13: loaded last, CallConvMemberFunction) are unaffected either way.
 // - Wide 3D (fix group "wide3d", step 3), under the policy (Policy.Pure.cs) and only while it says wide:
 //     PhyreScene_setResolutionScale 0x00652910 (hook, always chains; while wide it then overwrites the result): the
-//       scene target is the window (or the custom-aspect box) instead of the largest 16:9 box; the output aspect slot f32 0x00c34154 (its only reader is
-//       PostProcessManager_setNon16By9Viewport 0x00698750) is set to the target's aspect, so the final copy fills
-//       the window instead of pillarboxing.
+//       scene target is the window (or the custom-aspect box) instead of the largest 16:9 box; the output aspect
+//       slot f32 0x00c34154 (its only reader is PostProcessManager_setNon16By9Viewport 0x00698750) is set to the
+//       target's aspect, so the final copy fills the window instead of pillarboxing.
 //     PhyreScene_setCameraAspectRatio 0x0066cbe0 (hook, chains, then corrects): in a 3D scene the main camera (+0xdc)
 //       and the minimap camera (+0x654) get a * 3/4 * target aspect instead of a * 3/4 * 16/9 (Hor+: the vertical
 //       field of view is untouched). Split-screen (+0x10d8c == 1) is left alone.
