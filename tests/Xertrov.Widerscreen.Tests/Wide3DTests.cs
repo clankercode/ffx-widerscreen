@@ -23,6 +23,16 @@ public class Wide3DMathTests {
     }
 
     [Fact]
+    public void camera_aspect_keeps_the_frustum_aspect() {
+        // review M3: a != 4/3 must scale the result (the stock formula's a * 3/4); every other test passes a = 4/3
+        Assert.Equal(0.75f * 2560f / 1080f, Wide3DMath.CameraAspect(1f, 2560f / 1080f), 5);
+        Assert.Equal(2f * 0.75f * 5120f / 1440f, Wide3DMath.CameraAspect(2f, 5120f / 1440f), 5);
+        // stock at a = 1 against f64 0x00b43d68: f32(1 * 3.0 * 0.25 * 1.7777777910232544)
+        Assert.Equal((float)(3.0 * 0.25 * Coordinates.GameSixteenByNine), Wide3DMath.CameraAspect(1f, (float)Coordinates.GameSixteenByNine));
+        Assert.Equal(1.3333334f, Wide3DMath.CameraAspect(1f, (float)Coordinates.GameSixteenByNine));
+    }
+
+    [Fact]
     public void ratio_is_the_f32_quotient_the_copy_compares() {
         // f32(W) / f32(H) in single precision, not a double quotient rounded: the copy's fucomp needs bit equality
         Assert.Equal(2560f / 1080f, Wide3DMath.Ratio(new SizeI(2560, 1080)));
@@ -153,6 +163,22 @@ public class PolicyDebouncerTests {
         d.Step(WIDE, MAP);
         Assert.True(d.Step(MOVIE, MAP with { Movie = true }));
         Assert.True(d.Step(WIDE, MAP));
+    }
+
+    [Fact]
+    public void other_reasons_apply_at_once_while_no_map_is_present() {
+        // review M3: the hold covers only the pre-rendered dip; a movie or a loading screen that starts during a
+        // 3D -> 3D change applies at once even though no map is present
+        PolicyDecision loading = new(PolicyKind.Pillarbox16x9, PolicyReason.LoadingScreen);
+        var d = new PolicyDebouncer(10);
+        d.Step(WIDE, MAP);
+        Assert.True(d.Step(MOVIE, NO_MAP with { Movie = true }));
+        Assert.Equal(MOVIE, d.Applied);
+        var e = new PolicyDebouncer(10);
+        e.Step(WIDE, MAP);
+        Assert.True(e.Step(loading, NO_MAP with { Loading = true }));
+        Assert.False(PolicyDebouncer.IsTransit(loading, NO_MAP));
+        Assert.True(PolicyDebouncer.IsTransit(PRE, NO_MAP));
     }
 
     [Fact]
