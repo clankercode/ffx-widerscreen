@@ -22,3 +22,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   region, policy and reason, scene kind; records with init-only properties, so later fields are additive), events on change, resize, policy change and scene change, coordinate helpers between the game's UI spaces
   (PS2 512x416, 1280x720, 1920x1080) and screen pixels with anchors, and the 29 UI group ids.
 - Release CI: build and tests on every push; a `v*` tag publishes a GitHub Release with the packaged mod.
+- Wide 3D (Hor+): with `render.aspect` = window (or custom) and a window wider than 16:9, real-time 3D scenes
+  (fields, battles, event scenes) fill the window with the same vertical view as 16:9. Pre-rendered rooms, movies,
+  the sphere grid and loading screens stay pillarboxed 16:9, and the Esc menus stay a centred 16:9 rectangle. The
+  switch `fix.wide3d` (default on) turns it off. The 2D UI is not widened yet and looks stretched in wide scenes.
+- Public API v1.1: policy reason `Wide3DFixOff`.

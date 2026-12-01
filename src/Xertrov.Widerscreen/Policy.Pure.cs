@@ -16,7 +16,8 @@ internal sealed record WsConfig(
     int AspectH,
     UiAnchorMode AnchorMode,
     bool FixResolution,
-    bool ReadoutImgui) {
+    bool ReadoutImgui,
+    bool FixWide3D = true) {
 
     /// <summary>Render width/height limits. 0 means "the game's own Resolution setting". The upper limit keeps the
     ///     post-process glow targets (2W x 2H, PGlow_resizeTargets 0x00a233f0 via PostProcessManager_resizeTargets
@@ -27,11 +28,11 @@ internal sealed record WsConfig(
     public const int ASPECT_PART_MAX = 100;
 
     public static readonly WsConfig Default = new(
-        WiderscreenMode.Full, 0, 0, AspectSetting.Window, 21, 9, UiAnchorMode.Edges, true, false);
+        WiderscreenMode.Full, 0, 0, AspectSetting.Window, 21, 9, UiAnchorMode.Edges, true, false, true);
 
     /// <summary>Normalises raw setting values (as stored by Fahrenheit, which does not clamp on load).</summary>
     public static WsConfig From(int mode, int width, int height, int aspect, int aspect_w, int aspect_h, int anchor,
-                                bool fix_resolution, bool readout_imgui) => new(
+                                bool fix_resolution, bool readout_imgui, bool fix_wide3d = true) => new(
         mode == 1 ? WiderscreenMode.DependencyOnly : WiderscreenMode.Full,
         clamp_size(width),
         clamp_size(height),
@@ -40,7 +41,8 @@ internal sealed record WsConfig(
         Math.Clamp(aspect_h, ASPECT_PART_MIN, ASPECT_PART_MAX),
         anchor == 1 ? UiAnchorMode.Centre16x9 : UiAnchorMode.Edges,
         fix_resolution,
-        readout_imgui);
+        readout_imgui,
+        fix_wide3d);
 
     /// <summary>0 (or less) stays 0 = "use the game's size"; anything else is clamped to [SIZE_MIN, SIZE_MAX].</summary>
     public static int clamp_size(int v) => v <= 0 ? 0 : Math.Clamp(v, SIZE_MIN, SIZE_MAX);
@@ -66,16 +68,20 @@ internal readonly record struct ResolutionPlan(bool Apply, SizeI Size, string Wh
     }
 }
 
-/// <summary>Live inputs to the policy, read from the game each frame.</summary>
-internal readonly record struct PolicyInputs(SceneKind Scene, bool Movie, bool SphereGrid, bool Loading);
+/// <summary>Live inputs to the policy, read from the game each frame. <paramref name="MapPresent"/>: the scene holds
+///     the clusters of a loaded map (3D or 2D); false between a map unload and the next map's first cluster, when
+///     the 3D flag reads 0 whatever comes next (used by <see cref="PolicyDebouncer"/>, not by the rule).</summary>
+internal readonly record struct PolicyInputs(SceneKind Scene, bool Movie, bool SphereGrid, bool Loading, bool MapPresent = true);
 
 /// <summary>The wide/pillarbox decision.</summary>
 internal readonly record struct PolicyDecision(PolicyKind Kind, PolicyReason Reason) {
-    /// <summary>The policy rule: wide iff mode full, the aspect setting asks for wider than 16:9, no loading screen,
-    ///     no movie, no sphere grid and a real-time 3D scene. <paramref name="wide3d_available"/> is false until the
-    ///     wide-3D fix exists (step 3); then a wide decision comes out as pillarbox / WideNotAvailable.</summary>
+    /// <summary>The policy rule: wide iff mode full, fix.wide3d on, the aspect setting asks for wider than 16:9, no
+    ///     loading screen, no movie, no sphere grid and a real-time 3D scene. <paramref name="wide3d_available"/> is
+    ///     false when the wide-3D hooks could not be installed; a wide decision then comes out as pillarbox /
+    ///     WideNotAvailable.</summary>
     public static PolicyDecision Decide(WsConfig cfg, SizeI render, PolicyInputs inp, bool wide3d_available) {
         if (cfg.Mode == WiderscreenMode.DependencyOnly) { return new(PolicyKind.Pillarbox16x9, PolicyReason.DependencyOnly); }
+        if (!cfg.FixWide3D) { return new(PolicyKind.Pillarbox16x9, PolicyReason.Wide3DFixOff); }
         if (cfg.Aspect == AspectSetting.SixteenByNine) { return new(PolicyKind.Pillarbox16x9, PolicyReason.AspectSetting16x9); }
         bool wider = cfg.Aspect == AspectSetting.Custom
             ? cfg.CustomAspect > Coordinates.GameSixteenByNine && Coordinates.WiderThan16x9(render)
@@ -92,23 +98,32 @@ internal readonly record struct PolicyDecision(PolicyKind Kind, PolicyReason Rea
 
 /// <summary>Builds state snapshots and the readout text.</summary>
 internal static class WsState {
-    /// <summary>The UI region: the 16:9 box when pillarboxed; when wide, the whole render size (window aspect) or the
-    ///     centred custom-aspect box.</summary>
+    /// <summary>The UI region: the 16:9 box when pillarboxed; when wide, where the output copy puts the wide target:
+    ///     the whole render size (window aspect) or the custom-aspect box, placed with the game's own float maths
+    ///     (<see cref="Coordinates.OutputViewport(SizeI, float)"/> with the slot the hook writes), not a rounded fit.</summary>
     public static RectI UiRegion(WsConfig cfg, SizeI render, PolicyKind kind) {
         if (kind != PolicyKind.Wide) { return Coordinates.Box16x9(render); }
-        return cfg.Aspect == AspectSetting.Custom
-            ? Coordinates.FitAspect(render, cfg.CustomAspect)
-            : new RectI(0, 0, render.W, render.H);
+        return Coordinates.OutputViewport(render, Wide3DMath.SlotAspect(cfg, render, kind));
     }
+
+    /// <summary>The output copy's rectangle in the window under the applied policy (review M1): the stock 16:9 copy
+    ///     when pillarboxed, the slot-aware one while wide (2560x1080 wide: the whole window).</summary>
+    public static RectI OutputViewport(WsConfig cfg, SizeI window, PolicyKind kind) =>
+        Coordinates.OutputViewport(window, Wide3DMath.SlotAspect(cfg, window, kind));
 
     /// <summary>A new snapshot from the live readings; <paramref name="seq"/> is the sequence number to give it.</summary>
     public static WiderscreenState Build(long seq, WsConfig cfg, SizeI window, SizeI render, SizeI target,
-                                         PolicyInputs inp, bool wide3d_available, ResolutionSource source) {
-        PolicyDecision d = PolicyDecision.Decide(cfg, render, inp, wide3d_available);
+                                         PolicyInputs inp, bool wide3d_available, ResolutionSource source) =>
+        Build(seq, cfg, window, render, target, inp, PolicyDecision.Decide(cfg, render, inp, wide3d_available), source);
+
+    /// <summary>A new snapshot with the policy decision in force (<paramref name="d"/>: the applied one, which may lag
+    ///     the rule's answer while a map change is held).</summary>
+    public static WiderscreenState Build(long seq, WsConfig cfg, SizeI window, SizeI render, SizeI target,
+                                         PolicyInputs inp, PolicyDecision d, ResolutionSource source) {
         return new WiderscreenState {
             Sequence = seq, Mode = cfg.Mode, Aspect = cfg.Aspect, AnchorMode = cfg.AnchorMode,
             Window = window, Render = render, SceneTarget = target,
-            Box16x9 = Coordinates.Box16x9(render), OutputViewport = Coordinates.OutputViewport(window),
+            Box16x9 = Coordinates.Box16x9(render), OutputViewport = OutputViewport(cfg, window, d.Kind),
             UiRegion = UiRegion(cfg, render, d.Kind), Policy = d.Kind, Reason = d.Reason, Scene = inp.Scene,
             ResolutionSource = source,
         };
@@ -137,6 +152,7 @@ internal static class WsState {
         PolicyReason.WideNotAvailable => "wide_not_available",
         PolicyReason.ForcedByConsumer => "forced_by_consumer",
         PolicyReason.Wide3D => "wide_3d",
+        PolicyReason.Wide3DFixOff => "fix_wide3d_off",
         _ => r.ToString(),
     };
 

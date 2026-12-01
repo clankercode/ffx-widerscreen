@@ -123,7 +123,7 @@ public class PolicyTests {
     }
 
     [Fact]
-    public void skeleton_has_no_wide_3d_yet() {
+    public void hooks_missing_means_no_wide_3d() {
         Assert.Equal(new PolicyDecision(PolicyKind.Pillarbox16x9, PolicyReason.WideNotAvailable),
                      PolicyDecision.Decide(cfg(), WIDE, FIELD3D, false));
     }

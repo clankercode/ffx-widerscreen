@@ -11,8 +11,8 @@ namespace Xertrov.Widerscreen.Api;
 ///     at runtime (the constants here are baked into the consumer at compile time).</summary>
 public static class ApiVersion {
     public const int Major = 1;
-    public const int Minor = 0;
-    public const string Text = "1.0";
+    public const int Minor = 1;
+    public const string Text = "1.1";
 }
 
 /// <summary>A size in pixels (or units of a UI space).</summary>
@@ -105,12 +105,14 @@ public enum PolicyReason {
     SphereGrid = 6,
     /// <summary>The loading screen is up.</summary>
     LoadingScreen = 7,
-    /// <summary>The scene would be wide, but this build has no wide 3D yet (step 2 skeleton).</summary>
+    /// <summary>The scene would be wide, but the wide-3D hooks are not available (they failed to install).</summary>
     WideNotAvailable = 8,
     /// <summary>A consumer mod forced pillarbox.</summary>
     ForcedByConsumer = 9,
     /// <summary>Wide: a 3D scene, the setting asks for a wider aspect and nothing forbids it.</summary>
     Wide3D = 10,
+    /// <summary>The fix.wide3d switch is off (API 1.1).</summary>
+    Wide3DFixOff = 11,
 }
 
 /// <summary>The kind of scene on screen.</summary>
@@ -157,11 +159,12 @@ public sealed record WiderscreenState {
     ///     (see <see cref="Coordinates.Box16x9"/>). The UI spaces map onto this box.</summary>
     public RectI Box16x9 { get; init; }
     /// <summary>The rectangle the game's output copy draws the scene target into, in screen pixels: its own f32 maths
-    ///     on the window size (<see cref="Coordinates.OutputViewport"/>), which can be 1 px narrower than
-    ///     <see cref="Box16x9"/> or 1 px further left. Compare pixels against this, not the box.</summary>
+    ///     on the window size (<see cref="Coordinates.OutputViewport(SizeI, float)"/>). Pillarboxed, that is the
+    ///     16:9 copy, which can be 1 px narrower than <see cref="Box16x9"/> or 1 px further left; wide, it is where the
+    ///     wide scene shows (the whole window, or the custom-aspect box). Compare pixels against this, not the box.</summary>
     public RectI OutputViewport { get; init; }
-    /// <summary>The part of the screen the UI may use, in screen pixels (the box when pillarboxed, the whole render
-    ///     size when wide).</summary>
+    /// <summary>The part of the screen the UI may use, in screen pixels (the box when pillarboxed; when wide, the
+    ///     whole render size, or the custom-aspect box as the output copy places it).</summary>
     public RectI UiRegion { get; init; }
     /// <summary>What the 3D view does now.</summary>
     public PolicyKind Policy { get; init; }
