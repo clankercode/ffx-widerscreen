@@ -4,12 +4,14 @@
 
 namespace Xertrov.Widerscreen.Api;
 
-/// <summary>The UI element groups widerscreen knows, by stable string id.</summary>
+/// <summary>The UI element groups widerscreen knows, by stable string id. Not every id is placed yet: see
+///     <see cref="IWiderscreenLayout.IsPlaced"/>.</summary>
 public static class UiGroups {
     // battle HUD
     /// <summary>Command window and its sub-lists (Skill, Magic, Item, Summon, Weapon change, gil input). Natural anchor: left.</summary>
     public const string BattleCommand = "battle.command";
-    /// <summary>The right page of the command list; stays attached to <see cref="BattleCommand"/>. Natural anchor: left.</summary>
+    /// <summary>The right page of the command list (TODrawWaitBtlWinRight); by default it moves with
+    ///     <see cref="BattleCommand"/>. Natural anchor: left.</summary>
     public const string BattleCommandRight = "battle.command_right";
     /// <summary>Party HP/MP/limit list, bottom right. Natural anchor: right.</summary>
     public const string BattlePartyHp = "battle.party_hp";
@@ -41,7 +43,7 @@ public static class UiGroups {
     public const string MsgWindow = "msg.window";
     /// <summary>Choice lists and the hand cursor inside a message window. Follows <see cref="MsgWindow"/>.</summary>
     public const string MsgChoice = "msg.choice";
-    /// <summary>Subtitles over movies. Natural anchor: centre.</summary>
+    /// <summary>Subtitles over movies (TODrawMovieMessage). Natural anchor: centre.</summary>
     public const string MsgMovieText = "msg.movie_text";
 
     // menus
@@ -59,7 +61,8 @@ public static class UiGroups {
     public const string MenuSphereGrid = "menu.sphere_grid";
     /// <summary>Airship destination map. Natural anchor: centre.</summary>
     public const string MenuWorldMap = "menu.world_map";
-    /// <summary>Full-screen fills: menu and message dimmers, menu backgrounds, dream overlays.</summary>
+    /// <summary>Full-screen fills: menu and message dimmers, menu backgrounds, dream overlays. Always drawn across the
+    ///     whole picture, outside every group: not placed (a placement for it changes nothing).</summary>
     public const string MenuBackdrop = "menu.backdrop";
 
     // other screens

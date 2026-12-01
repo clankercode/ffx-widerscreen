@@ -108,6 +108,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         return i < 0 || i >= p.Length ? UiPlacement.Identity : p[i];
     }
 
+    public bool IsPlaced(string group_id) => UiGroupSupport.IsPlaced(group_id);
+
     private static int gid(string id) => UiGroups.IndexOf(id);
 
     private void init_anchor() {
@@ -136,10 +138,11 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         add0(0x497240, "0x00897240", "TOBtlDrawTidusLimitWindow", UiGroups.BattleLimit);
         add0(0x495660, "0x00895660", "TOBtlDrawLuluLimitWindow", UiGroups.BattleLimit);
         add0(0x492740, "0x00892740", "TOBtlDrawAuronLimitWindow", UiGroups.BattleLimit);
+        add0(0x4974A0, "0x008974a0", "TOBtlDrawWakkaLimitWindow", UiGroups.BattleLimit);   // via a function table (0x00c65710)
         add0(0x495390, "0x00895390", "TOBtlDrawLibraWindow", UiGroups.BattleScan);
         add1(0x4A49B0, "0x008a49b0", "TODrawWaitBtlWinMain", UiGroups.BattleCommand);
         add1(0x4A3680, "0x008a3680", "TODrawWaitBtlWinLeft", UiGroups.BattleCommand);
-        add1(0x4A6A60, "0x008a6a60", "TODrawWaitBtlWinRight", UiGroups.BattleCommand);
+        add1(0x4A6A60, "0x008a6a60", "TODrawWaitBtlWinRight", UiGroups.BattleCommandRight);
         add1(0x4A7520, "0x008a7520", "TODrawWaitBtlWinSub", UiGroups.BattleCommand);
         add1(0x4A6870, "0x008a6870", "TODrawWaitBtlWinPrepare", UiGroups.BattleCommand);
         add1(0x4A75F0, "0x008a75f0", "TODrawWaitBtlWinSummon", UiGroups.BattleCommand);
@@ -149,6 +152,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         add1(0x506BF0, "0x00906bf0", "TODrawWindow", UiGroups.MsgWindow);
         add1(0x4B5DC0, "0x008b5dc0", "TODrawMessage", UiGroups.MsgWindow);
         add1(0x4B5FB0, "0x008b5fb0", "TODrawSelectCursor", UiGroups.MsgChoice);
+        add0(0x4ABF30, "0x008abf30", "TODrawMovieMessage", UiGroups.MsgMovieText);   // movie_csc's subtitles (window 0)
         add0(0x4AA290, "0x008aa290", "TkMenuDrawAll", UiGroups.MenuMain);
         foreach (GroupHook g in _group_hooks) {
             ok &= g.Hook switch {
@@ -308,6 +312,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
                     if (_layout_errors++ < 20) { _logger.Error($"a layout callback threw for {id}: {e.Message}"); }
                 });
             }
+            p = UiGroupSupport.Applied(id, p);              // review M2: what this group can be drawn with
             placements[i] = p;
             GroupShift s = active && _anchor_hooks ? GroupShift.Resolve(p, ex, ey, ppu) : GroupShift.Identity;
             shifts[i] = s;

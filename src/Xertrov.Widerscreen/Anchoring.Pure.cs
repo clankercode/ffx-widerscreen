@@ -21,6 +21,7 @@ namespace Xertrov.Widerscreen;
 internal static class UiAnchors {
     public static (Anchor X, VerticalAnchor Y) Natural(string id) => id switch {
         UiGroups.BattleCommand or UiGroups.BattleCommandRight => (Anchor.Left, VerticalAnchor.Bottom),
+        UiGroups.MsgMovieText => (Anchor.Centre, VerticalAnchor.Bottom),
         UiGroups.BattlePartyHp => (Anchor.Right, VerticalAnchor.Bottom),
         UiGroups.BattleTurnOrder => (Anchor.Right, VerticalAnchor.Top),
         UiGroups.BattleHelp => (Anchor.Left, VerticalAnchor.Top),
@@ -41,6 +42,38 @@ internal static class UiAnchors {
 
     public static int Sign(Anchor a) => a switch { Anchor.Left => -1, Anchor.Right => 1, _ => 0 };
     public static int Sign(VerticalAnchor a) => a switch { VerticalAnchor.Top => -1, VerticalAnchor.Bottom => 1, _ => 0 };
+}
+
+/// <summary>Which groups widerscreen places, and what each can do (review M2).</summary>
+internal static class UiGroupSupport {
+    /// <summary>What a placed group honours.</summary>
+    [Flags]
+    public enum Caps { None = 0, Offset = 1, Scale = 2, Hide = 4, All = Offset | Scale | Hide }
+
+    /// <summary>The groups a hook marks (Tk quads: everything; the minimap and the autosave icon: offsets only).
+    ///     menu.backdrop is not here: fills always draw full width, outside every group (L8).</summary>
+    public static Caps Of(string id) => id switch {
+        UiGroups.BattleCommand or UiGroups.BattleCommandRight or UiGroups.BattlePartyHp or UiGroups.BattleTurnOrder
+            or UiGroups.BattleHelp or UiGroups.BattleInfo or UiGroups.BattleSimpleHelp or UiGroups.BattleLimit
+            or UiGroups.BattleScan or UiGroups.MsgWindow or UiGroups.MsgChoice or UiGroups.MsgMovieText
+            or UiGroups.MenuMain => Caps.All,
+        UiGroups.FieldMinimap or UiGroups.SystemAutosaveIcon => Caps.Offset,
+        _ => Caps.None,
+    };
+
+    public static bool IsPlaced(string id) => Of(id) != Caps.None;
+
+    /// <summary>The placement as applied: the identity for a group not placed; a scale or hide the group cannot do is
+    ///     dropped. <see cref="UiPlacement.IsApplied"/> says whether nothing had to be dropped.</summary>
+    public static UiPlacement Applied(string id, UiPlacement wanted) {
+        Caps c = Of(id);
+        if (c == Caps.None) { return UiPlacement.Identity; }
+        UiPlacement p = wanted;
+        bool ok = true;
+        if ((c & Caps.Scale) == 0 && p.Scale != 1f) { p = p with { Scale = 1f }; ok = false; }
+        if ((c & Caps.Hide) == 0 && p.Hidden) { p = p with { Hidden = false }; ok = false; }
+        return p with { IsApplied = ok };
+    }
 }
 
 /// <summary>The ui.spread maths.</summary>

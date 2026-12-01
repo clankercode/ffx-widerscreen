@@ -38,6 +38,12 @@ public sealed record UiPlacement {
     public float Scale { get; init; } = 1f;
     /// <summary>Whether the group is hidden (its quads are collapsed, nothing is drawn).</summary>
     public bool Hidden { get; init; }
+    /// <summary>Set by widerscreen on the placements it reports (<see cref="IWiderscreenLayout.GetPlacement"/>): whether
+    ///     this placement is what the group is drawn with. False for a group widerscreen does not place (no hook marks
+    ///     it yet, see <see cref="IWiderscreenLayout.IsPlaced"/>; the identity is reported), and false when a callback
+    ///     asked for something the group cannot do (a scale or hide on the minimap or the autosave icon, which take
+    ///     only offsets): the reported placement is then what is applied. Ignored on input. API 1.2.</summary>
+    public bool IsApplied { get; init; }
 
     /// <summary>The identity: the group exactly where the game draws it.</summary>
     public static readonly UiPlacement Identity = new();
@@ -77,8 +83,17 @@ public interface IWiderscreenLayout {
     ///     unregister. Takes effect at the next game update.</summary>
     IDisposable RegisterLayout(UiLayoutCallback callback, int priority = 0);
 
-    /// <summary>The placement in force for <paramref name="group_id"/> after every callback (the identity for an
-    ///     unknown id or before the first game update). Callbacks run only while widerscreen widens the UI (mode full,
-    ///     fix.ui on, a wide 3D scene); otherwise this is widerscreen's default with spread 0 and nothing moves.</summary>
+    /// <summary>The placement the group is drawn with, after every callback (the identity for an unknown id, a group
+    ///     widerscreen does not place, or before the first game update). Callbacks run only while widerscreen widens the
+    ///     UI (mode full, fix.ui on, a wide 3D scene); otherwise this is widerscreen's default with spread 0 and nothing
+    ///     moves. What a callback asked for and the group cannot do is left out (see
+    ///     <see cref="UiPlacement.IsApplied"/>). Safe from any thread.</summary>
     UiPlacement GetPlacement(string group_id);
+
+    /// <summary>Whether widerscreen places <paramref name="group_id"/>: some hook marks its draws, so a placement for it
+    ///     takes effect (API 1.2). Placed: battle.command, battle.command_right, battle.party_hp, battle.turn_order,
+    ///     battle.help, battle.info, battle.simple_help, battle.limit, battle.scan, msg.window, msg.choice,
+    ///     msg.movie_text, menu.main, field.minimap and system.autosave_icon (the last two: offsets only, no scale or
+    ///     hide). The others are reserved ids: callbacks still see them, nothing moves.</summary>
+    bool IsPlaced(string group_id);
 }

@@ -270,3 +270,52 @@ public class AutosaveAndVerticalTests {
         Assert.Equal(180f / 540f / 1.5f, MinimapAnchor.ProjM21(180f, 1.5), 6);
     }
 }
+
+public class GroupSupportTests {
+    [Fact]
+    public void placed_groups_are_the_marked_ones() {
+        string[] placed = [
+            UiGroups.BattleCommand, UiGroups.BattleCommandRight, UiGroups.BattlePartyHp, UiGroups.BattleTurnOrder,
+            UiGroups.BattleHelp, UiGroups.BattleInfo, UiGroups.BattleSimpleHelp, UiGroups.BattleLimit, UiGroups.BattleScan,
+            UiGroups.MsgWindow, UiGroups.MsgChoice, UiGroups.MsgMovieText, UiGroups.MenuMain,
+            UiGroups.FieldMinimap, UiGroups.SystemAutosaveIcon,
+        ];
+        foreach (string id in UiGroups.All) { Assert.Equal(placed.Contains(id), UiGroupSupport.IsPlaced(id)); }
+        Assert.False(UiGroupSupport.IsPlaced(UiGroups.MenuBackdrop));   // L8: fills are never a group's
+        Assert.False(UiGroupSupport.IsPlaced("no.such.group"));
+    }
+
+    [Fact]
+    public void an_unplaced_group_reports_the_identity_not_applied() {
+        var want = new UiPlacement { Anchor = Anchor.Right, Spread = 1f, Hidden = true };
+        UiPlacement got = UiGroupSupport.Applied(UiGroups.BattleSummon, want);
+        Assert.Equal(UiPlacement.Identity, got);
+        Assert.False(got.IsApplied);
+    }
+
+    [Fact]
+    public void a_tk_group_takes_everything() {
+        var want = new UiPlacement { Anchor = Anchor.Left, Spread = 0.5f, OffsetX = 7f, Scale = 0.8f, Hidden = true };
+        UiPlacement got = UiGroupSupport.Applied(UiGroups.MsgMovieText, want);
+        Assert.True(got.IsApplied);
+        Assert.Equal(want with { IsApplied = true }, got);
+    }
+
+    [Theory]
+    [InlineData(UiGroups.FieldMinimap)]
+    [InlineData(UiGroups.SystemAutosaveIcon)]
+    public void offset_only_groups_drop_scale_and_hide(string id) {
+        var want = new UiPlacement { Anchor = Anchor.Right, Spread = 1f, OffsetX = 12f, Scale = 2f, Hidden = true };
+        UiPlacement got = UiGroupSupport.Applied(id, want);
+        Assert.False(got.IsApplied);
+        Assert.Equal(1f, got.Scale);
+        Assert.False(got.Hidden);
+        Assert.Equal(12f, got.OffsetX);
+        Assert.Equal(Anchor.Right, got.Anchor);
+        Assert.True(UiGroupSupport.Applied(id, want with { Scale = 1f, Hidden = false }).IsApplied);
+    }
+
+    [Fact]
+    public void subtitles_anchor_centre_bottom() =>
+        Assert.Equal((Anchor.Centre, VerticalAnchor.Bottom), UiAnchors.Natural(UiGroups.MsgMovieText));
+}
