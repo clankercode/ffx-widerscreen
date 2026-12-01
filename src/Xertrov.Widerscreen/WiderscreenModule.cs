@@ -325,6 +325,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         // its content keeps its shape only with the target's aspect too (uiwide, aspect note 8.2; census C5 revised).
         set_camera_aspect(*(byte**)(scene + SCENE_CAMERA_MAIN), aspect);
         set_camera_aspect(*(byte**)(scene + SCENE_CAMERA_MINIMAP), aspect);
+        apply_minimap_offset(scene);                        // step 4: the minimap content back over its panel
     }
 
     /// <summary>Sets the cameras again through the game's own function (and so through the hook above) with the last

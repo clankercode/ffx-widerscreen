@@ -89,6 +89,25 @@ internal static class MinimapScissor {
     public static int Y(int w, bool blitz) => (int)((double)(float)w * (blitz ? 111f : 96f) * 0.001953125);
 }
 
+/// <summary>The minimap's 3D content. Its camera (scene +0x654) draws into a viewport the size of the whole target, and
+///     the content sits at a fixed NDC offset o (the panel's centre) that does not scale with the camera aspect, so
+///     in a target k times wider than 16:9 it lands k times further from the centre than the centred panel. A clip
+///     translation of t = o (1/k - 1) (projection row 2, column 0 = -t, since w = -z) puts it back.</summary>
+internal static class MinimapContent {
+    /// <summary>The panel centre's x in stock NDC (-1..1 over the 16:9 box) for a minimap type: x base + half the
+    ///     scissor width (96, blitzball 111), over 512.</summary>
+    public static double PanelNdc(int type, bool blitz) {
+        float xb = MinimapScissor.XBase(type, blitz);
+        if (xb == 0f) { return 0.0; }
+        double half = (blitz ? 111.0 : 96.0) / 2.0;
+        return (xb + half) / 256.0 - 1.0;
+    }
+
+    /// <summary>The projection entry [2][0] (index 8) for widen factor <paramref name="k"/>: -t, t = o (1/k - 1).</summary>
+    public static float ProjM20(int type, bool blitz, double k) =>
+        k <= 1.0 ? 0f : (float)(-(PanelNdc(type, blitz) * (1.0 / k - 1.0)));
+}
+
 /// <summary>The damage-number cull, widened: actors' x are biased by <c>Bias</c> before MsNumberDrawProcess runs and
 ///     the records it appends are moved back by the same amount; the two upper bounds grow by 2 x Bias.</summary>
 internal static class NumberCull {

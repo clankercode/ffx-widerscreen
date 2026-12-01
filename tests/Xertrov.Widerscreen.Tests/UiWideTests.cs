@@ -214,3 +214,24 @@ public class ConfigUiTests {
         Assert.False(c.FixFills);
     }
 }
+
+public class MinimapContentTests {
+    [Fact]
+    public void panel_centre_in_stock_ndc() {
+        Assert.Equal((39 + 48) / 256.0 - 1.0, MinimapContent.PanelNdc(1, false), 6);   // top-left panel: -0.66
+        Assert.Equal((377 + 48) / 256.0 - 1.0, MinimapContent.PanelNdc(4, false), 6);  // right panel: +0.66
+        Assert.Equal(0.0, MinimapContent.PanelNdc(0, false));
+    }
+
+    [Fact]
+    public void clip_translation_brings_the_content_back_over_the_panel() {
+        // content at NDC o in the wide target lands at o (stock offset does not shrink with the aspect); the panel is
+        // at o / k. The translation t = o (1/k - 1) moves it there: o + t == o / k. Entry [2][0] = -t (w = -z).
+        foreach (double k in new[] { 4.0 / 3.0, 2.0 }) {
+            double o = MinimapContent.PanelNdc(1, false);
+            float m20 = MinimapContent.ProjM20(1, false, k);
+            Assert.Equal(o / k, o + -m20, 5);
+        }
+        Assert.Equal(0f, MinimapContent.ProjM20(1, false, 1.0));
+    }
+}

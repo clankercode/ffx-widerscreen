@@ -63,6 +63,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     private const int SCENE_UI_CAMERA = 0xA84, SCENE_VFX2D_CAMERA = 0x4FC;  // embedded PCameraOrthographic
     private const int SCENE_BLITZ = 0x0, SCENE_MINIMAP_TYPE = 0x74;
+    private const int CAMERA_PROJ = 0x34;                   // the camera's projection matrix (row-major, row vectors)
     private const int CHR_SIZE = 0xF90, CHR_COUNT = 0x1F, CHR_SHOWN = 0x10;
     private const int CHR_TARGET_X = 0xF3C, CHR_NUMBER_X = 0xF44, CHR_NUMBER_X_CLAMP = 0xF4C;
 
@@ -154,6 +155,17 @@ public sealed unsafe partial class WiderscreenModule {
             _logger.Info($"UI cameras: aspect {aspect:0.######} ({(_ui_active ? $"centred 16:9 box, k {_ui_k:0.####}" : "stock 16:9")})");
         }
         _ui_cam_written = aspect;
+    }
+
+    /// <summary>The minimap content's clip translation (UiWide.Pure.cs MinimapContent): projection entry [2][0] of
+    ///     the minimap camera, written right after its projection is rebuilt (widen_cameras, every camera set). The
+    ///     rebuild itself puts 0 back, so nothing needs undoing when the fix stops.</summary>
+    private void apply_minimap_offset(byte* scene) {
+        if (!_ui_active) { return; }
+        byte* cam = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
+        if (cam == null) { return; }
+        *(float*)(cam + CAMERA_PROJ + 8 * 4) =
+            MinimapContent.ProjM20(*(int*)(scene + SCENE_MINIMAP_TYPE), *(byte*)(scene + SCENE_BLITZ) != 0, _ui_k);
     }
 
     /// <summary>Writes the two cull immediates for <paramref name="bias"/> (0 = the original values). Before every
