@@ -91,6 +91,7 @@ public sealed unsafe partial class WiderscreenModule {
     private bool _fill_hooks;
     private volatile bool _ui_active;                       // the UI fix applies now (hooks read it)
     private volatile bool _fills_active;
+    private bool _fills_failed;                             // a fill draw threw: fills stay off until the game restarts (review L3)
     private double _ui_k = 1.0;                             // target aspect / 16:9 while active
     private int _cull_bias;                                 // PS2 units the damage-number cull is widened by each side
     private int _cull_applied;                              // the bias the immediates hold now (0 = original bytes)
@@ -156,7 +157,7 @@ public sealed unsafe partial class WiderscreenModule {
         _cull_bias = active ? NumberCull.Bias(k) : 0;
         _bar_bias = active ? LimitBarCull.Bias(k) : 0;
         _ui_active = active;
-        _fills_active = active && _fill_hooks && cfg.FixFills;
+        _fills_active = active && _fill_hooks && cfg.FixFills && !_fills_failed;
         if (scene != null) {
             set_ui_cameras(scene, UiMath.CameraAspect(active, target));
             // review M1: the minimap camera follows the UI fix; on a flip (fix.ui toggled, first wide frame) set the
@@ -359,6 +360,14 @@ public sealed unsafe partial class WiderscreenModule {
 
     // ---- flat dims ----
 
+    /// <summary>A fill draw threw (logged by the caller): latch the fills off so the error is not logged every frame.</summary>
+    private void fills_failed() {
+        _fills_failed = true;
+        _fills_active = false;
+        _esc_strips = false;
+        _logger.Error("full-screen fills turned off after the error above (restart the game to retry)");
+    }
+
     /// <summary>The PS2 side extent while the fills apply, 0 otherwise (also 0 while the sphere grid draws: its UI
     ///     goes through graphicDrawUIAbmapElement with its own camera).</summary>
     private float fill_extent() {
@@ -377,7 +386,7 @@ public sealed unsafe partial class WiderscreenModule {
             draw_flat(l, 0x80, 0x80, 0);
             draw_flat(r, 0x80, 0x80, 0);
         }
-        catch (Exception ex) { _logger.Error($"black_bg: {ex.Message}"); _fills_active = false; }
+        catch (Exception ex) { _logger.Error($"black_bg: {ex.Message}"); fills_failed(); }
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -392,7 +401,7 @@ public sealed unsafe partial class WiderscreenModule {
                 draw_flat(r, b.Alpha0, b.Alpha1, 2);
             }
         }
-        catch (Exception ex) { _logger.Error($"alpha_bg: {ex.Message}"); _fills_active = false; }
+        catch (Exception ex) { _logger.Error($"alpha_bg: {ex.Message}"); fills_failed(); }
     }
 
     /// <summary>One black NoTexture quad in PS2 units, colours black with alphas a0 (record colour 0) and a1 (colour
@@ -447,7 +456,7 @@ public sealed unsafe partial class WiderscreenModule {
                 draw_flat(dst, Fills.DARKEN_ALPHA, Fills.DARKEN_ALPHA, 0);
             }
         }
-        catch (Exception ex) { _logger.Error($"menu_bg sides: {ex.Message}"); _fills_active = false; }
+        catch (Exception ex) { _logger.Error($"menu_bg sides: {ex.Message}"); fills_failed(); }
         finally { *scissor = scissor_was; }
     }
 
