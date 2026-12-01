@@ -19,9 +19,10 @@
 //       slot f32 0x00c34154 (its only reader is PostProcessManager_setNon16By9Viewport 0x00698750) is set to the
 //       target's aspect, so the final copy fills the window instead of pillarboxing.
 //     PhyreScene_setCameraAspectRatio 0x0066cbe0 (hook, chains, then corrects): in a 3D scene the main camera (+0xdc)
-//       and the minimap camera (+0x654) get a * 3/4 * target aspect instead of a * 3/4 * 16/9 (Hor+: the vertical
-//       field of view is untouched); step 4 then moves the minimap content back over its centred panel with a clip
-//       translation (WiderscreenModule.Ui.cs). Split-screen (+0x10d8c == 1) is left alone.
+//       gets a * 3/4 * target aspect instead of a * 3/4 * 16/9 (Hor+: the vertical field of view is untouched). The
+//       minimap camera (+0x654) keeps the stock 16/9 value (step 3 review M4) unless the step 4 UI fix is active:
+//       then it gets the target aspect too, with a clip translation that puts its content over the centred panel
+//       (WiderscreenModule.Ui.cs). Split-screen (+0x10d8c == 1) is left alone.
 //     IggyMenuManager_setViewportRect 0x00a26bd0 (hook): while the copy fills the window, the Iggy menus still get
 //       the stock centred 16:9 rectangle (the same maths the game uses for a pillarbox).
 //     Re-fit on every applied policy change, and while wide on a change of the wanted target (render.aspect or the
@@ -308,11 +309,12 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     }
 
     /// <summary>PhyreScene_setCameraAspectRatio: the game's own work first, then, while wide in a 3D scene, the main
-    ///     camera gets the target's aspect in place of 16:9 (the minimap camera keeps 16:9).</summary>
+    ///     camera gets the target's aspect in place of 16:9 (the minimap camera only while the UI fix is active).</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_set_camera_aspect(nint scene, float a) {
         _last_frustum_aspect = a;
         at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).chain_from(h_set_camera_aspect).fnptr!(scene, a);
+        _minimap_widened = false;                           // the original just stored the stock aspect
         if (!_wide || scene == 0) { return; }
         try { widen_cameras((byte*)scene, a); }
         catch (Exception e) { _logger.Error($"set_camera_aspect: {e.Message}"); }
@@ -324,13 +326,18 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         if (*FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) == 0 || *(int*)(scene + SCENE_SPLIT_SCREEN) == 1) { return; }
         if (!Coordinates.WiderThan16x9(target)) { return; }
         float aspect = Wide3DMath.CameraAspect(a, Wide3DMath.Ratio(target));
-        // The minimap camera (+0x654) gets the target aspect too, then a clip translation (step 4, apply_minimap_offset)
-        // puts its content back over the centred panel: measured live at 21:9 and 32:9 in Djose and Luca room 123.
-        // Step 3's review M4 (stock 16/9 here) goes with the other route, a centred box viewport around
-        // RenderMinimapStencil (aspect note 8.8); step 4 keeps this one until its review judges both.
         set_camera_aspect(*(byte**)(scene + SCENE_CAMERA_MAIN), aspect);
-        set_camera_aspect(*(byte**)(scene + SCENE_CAMERA_MINIMAP), aspect);
-        apply_minimap_offset(scene);                        // step 4: the minimap content back over its panel
+        // Minimap camera (review M1): the target aspect plus the clip translation only while the UI fix is active
+        // (decided here from the same inputs as update_ui, so it never lags an update); otherwise the stock value
+        // the chained original stored (step 3 review M4).
+        bool ui = ui_active_now(scene, target);
+        if (ui) {
+            byte* mm = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
+            float stock = mm == null ? aspect : *(float*)(mm + CAMERA_ASPECT);
+            set_camera_aspect(mm, MinimapContent.CameraAspect(ui, stock, aspect));
+            apply_minimap_offset(scene, target);
+        }
+        _minimap_widened = ui;
     }
 
     /// <summary>Sets the cameras again through the game's own function (and so through the hook above) with the last

@@ -236,6 +236,24 @@ public class MinimapContentTests {
         }
         Assert.Equal(0f, MinimapContent.ProjM20(1, false, 1.0));
     }
+
+    [Fact]
+    public void minimap_camera_keeps_the_stock_aspect_unless_the_ui_fix_is_active() {
+        // review M1: fix.ui off / UI hooks missing -> step 3's M4 (stock 16/9 from the chained original)
+        float stock = (float)(1.0 * 3.0 * 0.25 * (16.0 / 9.0));
+        float wide = Wide3DMath.CameraAspect(1f, 2560f / 1080f);
+        Assert.Equal(stock, MinimapContent.CameraAspect(false, stock, wide));
+        Assert.Equal(wide, MinimapContent.CameraAspect(true, stock, wide));
+    }
+
+    [Fact]
+    public void ui_fix_is_inactive_with_fix_ui_off_or_not_wide() {
+        var t = new SizeI(2560, 1080);
+        Assert.True(UiMath.Active(WsConfig.Default, true, t));
+        Assert.False(UiMath.Active(WsConfig.Default with { FixUi = false }, true, t));
+        Assert.False(UiMath.Active(WsConfig.Default, false, t));
+        Assert.False(UiMath.Active(WsConfig.Default with { Mode = WiderscreenMode.DependencyOnly }, true, t));
+    }
 }
 
 public class GameSideAddressTests {

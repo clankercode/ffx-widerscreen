@@ -103,6 +103,13 @@ internal static class MinimapContent {
         return (xb + half) / 256.0 - 1.0;
     }
 
+    /// <summary>The minimap camera's aspect (+0x654, +0x150) in a wide 3D scene (review M1). While the UI fix is
+    ///     active: the target's, like the main camera (<paramref name="widened"/>), with the clip translation
+    ///     (<see cref="ProjM20"/>) moving the content over the centred panel. Otherwise the stock value the chained
+    ///     original stored (<paramref name="stock"/>): in the full-target viewport the map then scales with the
+    ///     stretched panel (step 3 review M4).</summary>
+    public static float CameraAspect(bool ui_active, float stock, float widened) => ui_active ? widened : stock;
+
     /// <summary>The projection entry [2][0] (index 8) for widen factor <paramref name="k"/>: -t, t = o (1/k - 1).</summary>
     public static float ProjM20(int type, bool blitz, double k) =>
         k <= 1.0 ? 0f : (float)(-(PanelNdc(type, blitz) * (1.0 / k - 1.0)));

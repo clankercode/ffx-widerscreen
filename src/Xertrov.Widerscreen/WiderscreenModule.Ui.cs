@@ -89,6 +89,7 @@ public sealed unsafe partial class WiderscreenModule {
     private bool _cull_patch_ok = true;                     // the original bytes matched at the first patch
     private float _ui_cam_written = Wide3DMath.SIXTEEN_BY_NINE_F32;  // the aspect last written to the UI cameras
     private SizeI _ui_target = SizeI.Zero;
+    private bool _minimap_widened;                          // the minimap camera holds the target aspect + translation
     private readonly int[] _num_saved = new int[CHR_COUNT * 3];
     private volatile bool _esc_strips;                      // the render thread draws the Esc strips
     private RectI _esc_rect = RectI.Empty;
@@ -141,7 +142,15 @@ public sealed unsafe partial class WiderscreenModule {
         _cull_bias = active ? NumberCull.Bias(k) : 0;
         _ui_active = active;
         _fills_active = active && _fill_hooks && cfg.FixFills;
-        if (scene != null) { set_ui_cameras(scene, UiMath.CameraAspect(active, target)); }
+        if (scene != null) {
+            set_ui_cameras(scene, UiMath.CameraAspect(active, target));
+            // review M1: the minimap camera follows the UI fix; on a flip (fix.ui toggled, first wide frame) set the
+            // cameras again so it does not wait for the game's next camera set
+            if (active != _minimap_widened && *FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) != 0
+                && *(int*)(scene + SCENE_SPLIT_SCREEN) != 1) {
+                reapply_camera(scene);
+            }
+        }
         apply_cull_patch(_cull_bias);
         update_esc_strips();
     }
@@ -159,15 +168,19 @@ public sealed unsafe partial class WiderscreenModule {
         _ui_cam_written = aspect;
     }
 
+    /// <summary>Whether the UI fix applies for this scene target now (the same inputs update_ui uses; callable from
+    ///     the camera hook, which can run before update_ui in the same update).</summary>
+    private bool ui_active_now(byte* scene, SizeI target) =>
+        _ui_hooks && scene != null && UiMath.Active(_cfg, _wide, target);
+
     /// <summary>The minimap content's clip translation (UiWide.Pure.cs MinimapContent): projection entry [2][0] of
     ///     the minimap camera, written right after its projection is rebuilt (widen_cameras, every camera set). The
     ///     rebuild itself puts 0 back, so nothing needs undoing when the fix stops.</summary>
-    private void apply_minimap_offset(byte* scene) {
-        if (!_ui_active) { return; }
+    private void apply_minimap_offset(byte* scene, SizeI target) {
         byte* cam = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
         if (cam == null) { return; }
-        *(float*)(cam + CAMERA_PROJ + 8 * 4) =
-            MinimapContent.ProjM20(*(int*)(scene + SCENE_MINIMAP_TYPE), *(byte*)(scene + SCENE_BLITZ) != 0, _ui_k);
+        *(float*)(cam + CAMERA_PROJ + 8 * 4) = MinimapContent.ProjM20(*(int*)(scene + SCENE_MINIMAP_TYPE),
+            *(byte*)(scene + SCENE_BLITZ) != 0, UiMath.Widen(true, target));
     }
 
     /// <summary>Writes the two cull immediates for <paramref name="bias"/> (0 = the original values). Before every
