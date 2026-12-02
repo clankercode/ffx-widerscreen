@@ -205,11 +205,12 @@ Ask for the minor of the newest member you use (section 10). The sample uses mem
 Widerscreen with one line in the log. When `start()` has its Widerscreen, it sets `_loaded`, and that flag is all
 that `render_imgui` reads (section 4).
 
-Checked on 2026-12-02 with a small .NET 10 program (a compile-only reference whose dll was left out; tiered
+Checked on 2026-12-02 with a small .NET 10 x64 Linux program (a compile-only reference whose dll was left out; tiered
 compilation on and off gave the same results): every case in the list above threw `FileNotFoundException`, and the
 flag-plus-call shape ran without the assembly, also after 200 000 calls (tier-1 compilation), with and without
 `NoInlining`. A typed method that is reached throws, and the type-free caller can catch it: that is what the `try`
-in the sample's `init` is for.
+in the sample's `init` is for. Live matrix row D on 2026-12-02 also confirmed that this sample's `init` and
+`render_imgui` run without Widerscreen in the x86 game under Wine.
 
 ## 3. Reading the screen
 
