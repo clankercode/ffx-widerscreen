@@ -338,31 +338,23 @@ public class GroupSupportTests {
         string[] placed = [
             UiGroups.BattleCommand, UiGroups.BattleCommandRight, UiGroups.BattlePartyHp, UiGroups.BattleTurnOrder,
             UiGroups.BattleHelp, UiGroups.BattleInfo, UiGroups.BattleSimpleHelp, UiGroups.BattleLimit, UiGroups.BattleScan,
-            UiGroups.MsgWindow, UiGroups.MsgChoice, UiGroups.MenuMain,
+            UiGroups.MsgWindow, UiGroups.MsgChoice, UiGroups.MenuMain, UiGroups.MsgMovieText,
             UiGroups.FieldMinimap, UiGroups.SystemAutosaveIcon,
             UiGroups.BlitzPlates, UiGroups.BlitzScore, UiGroups.BlitzNarration, UiGroups.BlitzChoices,
         ];
         foreach (string id in UiGroups.All) { Assert.Equal(placed.Contains(id), UiGroupSupport.IsPlaced(id)); }
         Assert.False(UiGroupSupport.IsPlaced(UiGroups.MenuBackdrop));   // L8: fills are never a group's
-        Assert.False(UiGroupSupport.IsPlaced(UiGroups.MsgMovieText));   // re-review M2: not moved live yet
         Assert.False(UiGroupSupport.IsPlaced("no.such.group"));
     }
 
     [Fact]
-    public void the_movie_subtitle_is_placed_only_with_the_switch() {
-        // step 6c: the hook that marks the FMV subtitle is in; the group stays "not placed" until that is seen live
-        Assert.Equal(UiGroupSupport.Caps.None, UiGroupSupport.Of(UiGroups.MsgMovieText));
-        Assert.Equal(UiGroupSupport.Caps.All, UiGroupSupport.Of(UiGroups.MsgMovieText, movie_text: true));
-        Assert.False(UiGroupSupport.IsPlaced(UiGroups.MsgMovieText));
-        Assert.True(UiGroupSupport.IsPlaced(UiGroups.MsgMovieText, movie_text: true));
-        foreach (string id in UiGroups.All) {
-            if (id == UiGroups.MsgMovieText) { continue; }
-            Assert.Equal(UiGroupSupport.Of(id), UiGroupSupport.Of(id, movie_text: true));
-        }
-        var ask = new UiPlacement { OffsetY = 40f, Scale = 2f, Hidden = true };
-        Assert.Equal(UiPlacement.Identity, UiGroupSupport.Applied(UiGroups.MsgMovieText, ask));
-        Assert.Equal(ask with { IsApplied = true }, UiGroupSupport.Applied(UiGroups.MsgMovieText, ask, movie_text: true));
-        Assert.Equal(UiGroupSupport.Caps.None, UiGroupSupport.Of("no.such.group", movie_text: true));
+    public void the_movie_subtitle_takes_everything_a_placed_group_can() {
+        // step 6c fix 1: the FMV subtitle moved live (lane 6d), so msg.movie_text is placed like the other Tk groups
+        Assert.Equal(UiGroupSupport.Caps.All, UiGroupSupport.Of(UiGroups.MsgMovieText));
+        Assert.True(UiGroupSupport.IsPlaced(UiGroups.MsgMovieText));
+        var ask = new UiPlacement { OffsetY = -100f, Scale = 2f, Hidden = true };
+        Assert.Equal(ask with { IsApplied = true }, UiGroupSupport.Applied(UiGroups.MsgMovieText, ask));
+        Assert.Equal(UiGroupSupport.Caps.None, UiGroupSupport.Of("no.such.group"));
     }
 
     [Fact]

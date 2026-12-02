@@ -196,7 +196,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private void add_window(nint off, string va, string name, string group) {
         int g = gid(group), msg_window = gid(UiGroups.MsgWindow), movie = gid(UiGroups.MsgMovieText); Int1Fn? self = null, next = null;
         self = a => {
-            push(GroupStack.Window(current_group(), blitz_window_group(a, g), msg_window, movie, _movie_text_on));
+            // fmv_playing() again here: _movie_text_on is this update's value, and a window drawn after the movie ended
+            // in the same update must not take the subtitle's placement (step 6c review L2)
+            push(GroupStack.Window(current_group(), blitz_window_group(a, g), msg_window, movie, _movie_text_on && fmv_playing()));
             try { return (next ??= at<Int1Fn>(off).chain_from(self!).fnptr!)(a); } finally { pop(); }
         };
         _group_hooks.Add(new GroupHook(off, va, name, group, self));
@@ -260,7 +262,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
 
     private IDisposable? _probe_reg;
     private float _probe_dy;
-    // step 6c: the FMV subtitle's group is placeable and a movie plays (update_anchor writes it, the window hooks read it)
+    // step 6c: fix.ui is on and a movie plays, as of this update (update_anchor writes it, the window hooks read it)
     private volatile bool _movie_text_on;
 
     /// <summary>The FMV player is playing (graphicIsVideoPlaying's byte, g_FMVPlayerManager +0x6d0): the event script's
@@ -270,10 +272,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         return fmv != null && *(fmv + FMV_PLAYING) != 0;
     }
 
-    /// <summary>Dev (step 6c): while non-zero, msg.movie_text is placeable and one layout callback (through
-    ///     RegisterLayout, as a consumer would) asks for the FMV subtitle down by this many UI units. At 0 the group is
-    ///     reported not placed: the hook that marks it (TODrawWindow / TODrawMessage at top level while a movie plays)
-    ///     waits for a live check; then placement becomes unconditional and this is the offset probe only.</summary>
+    /// <summary>Dev (step 6c): while non-zero, one layout callback (through RegisterLayout, as a consumer would) asks
+    ///     for the FMV subtitle down by this many UI units. The group is placed whenever a movie plays, whatever this is
+    ///     set to; at 0 the callback is unregistered and nothing moves it.</summary>
     private void update_probe(float dy) {
         if (dy == _probe_dy) { return; }
         _probe_dy = dy;
@@ -282,7 +283,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         if (dy != 0f) {
             _probe_reg = RegisterLayout((ctx, cur) => ctx.GroupId == UiGroups.MsgMovieText ? cur with { OffsetY = cur.OffsetY + _probe_dy } : cur);
         }
-        _logger.Info($"dev probe: msg.movie_text {(dy == 0f ? "not placed" : $"placed, offset y {dy:0.#} UI units")} (the FMV subtitle; positive moves down)");
+        _logger.Info($"dev probe: msg.movie_text {(dy == 0f ? "probe off" : $"offset y {dy:0.#} UI units")} (the FMV subtitle is a placed group while a movie plays; positive moves down)");
     }
 
     // ---- dev.hook_timing: frame-time measurement (step 6c; replaces step 5's chain-lookup microbenchmark) ----
@@ -367,7 +368,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         bool callbacks = _layout.Count > 0;
         // step 6c: the FMV subtitle's group is placed while a movie plays, although the picture is pillarboxed then (the
         // 3D UI fix is off): the group is "on" by itself, with zero extents, so only what a consumer asks for applies
-        bool movie_text = _movie_text_on = _probe_dy != 0f && UiMath.UiFixOn(cfg) && fmv_playing();
+        // (the spread has nothing to move it against). _movie_text_on carries this to the window hooks
+        bool movie_text = _movie_text_on = UiMath.UiFixOn(cfg) && fmv_playing();
         var key = new AnchorKey(active, spread, ex, ey, ppu, mm_type, blitz, cfg.AnchorMode, _anchor_hooks, movie_text);
         if (!callbacks && key == _shift_key) { update_minimap_offset(scene, target); return; }
         _shift_key = callbacks ? null : key;
@@ -392,7 +394,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
                     }
                 });
             }
-            p = UiGroupSupport.Applied(id, p, movie_text);    // review M2: what this group can be drawn with
+            p = UiGroupSupport.Applied(id, p);                // review M2: what this group can be drawn with
             placements[i] = p;
             GroupShift s = on && _anchor_hooks ? GroupShift.Resolve(p, ex, ey, ppu) : GroupShift.Identity;
             shifts[i] = s;
@@ -412,7 +414,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
             _logger.Info($"ui anchoring: spread {spread:0.###} ({(cfg.UiSpreadAuto ? $"auto {cfg.UiSpread21x9:0.##} at 21:9 .. {cfg.UiSpread32x9:0.##} at 32:9" : $"setting {cfg.UiSpread:0.###}")}, anchor {cfg.AnchorMode}), extent {ex:0.#}×{ey:0.#} UI units; " +
                          $"command {shifts[gid(UiGroups.BattleCommand)].Dx:0.#}, party_hp {shifts[gid(UiGroups.BattlePartyHp)].Dx:0.#}, " +
                          $"minimap (type {mm_type}{(blitz ? ", blitz" : "")}) {_minimap_dx:0.#}" + (callbacks ? $"; {_layout.Count} layout callback(s)" : "") +
-                         (movie_text ? $"; FMV subtitle group placed (msg.movie_text {shifts[gid(UiGroups.MsgMovieText)].Dy:0.#})" : ""));
+                         (movie_text ? $"; FMV subtitle group on (msg.movie_text dy {shifts[gid(UiGroups.MsgMovieText)].Dy:0.#})" : ""));
         }
         update_minimap_offset(scene, target);
     }

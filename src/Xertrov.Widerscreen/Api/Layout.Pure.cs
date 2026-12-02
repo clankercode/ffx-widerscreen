@@ -68,9 +68,11 @@ public sealed record UiLayoutContext {
 
 /// <summary>A layout callback: gets the placement so far (widerscreen's default, then each earlier callback's result)
 ///     and returns the placement to use. Return <paramref name="current"/> to leave the group alone. Runs on the game
-///     thread once per game update per group while the UI is widened (mode full, fix.ui on, a wide 3D scene); keep it
-///     cheap and never throw (a callback that throws is skipped and logged). A spread or offset moves the group only
-///     inside the widened UI; a scale or hide applies there too.</summary>
+///     thread once per game update per group while the UI is widened (mode full, fix.ui on, a wide 3D scene), and for
+///     <see cref="UiGroups.MsgMovieText"/> while a movie plays with fix.ui on (the picture is the 16:9 box then: the
+///     extents and the spread are 0, so only an offset, a scale or a hide does anything); keep it cheap and never throw
+///     (a callback that throws is skipped and logged). A spread or offset moves the group only inside the widened UI; a
+///     scale or hide applies there too.</summary>
 public delegate UiPlacement UiLayoutCallback(UiLayoutContext context, UiPlacement current);
 
 /// <summary>The layout layer of the live widerscreen module (API 1.2). The module implements this interface next to
@@ -87,15 +89,17 @@ public interface IWiderscreenLayout {
 
     /// <summary>The placement the group is drawn with, after every callback (the identity for an unknown id, a group
     ///     widerscreen does not place, or before the first game update). Callbacks run only while widerscreen widens the
-    ///     UI (mode full, fix.ui on, a wide 3D scene); otherwise this is widerscreen's default with spread 0 and nothing
-    ///     moves. What a callback asked for and the group cannot do is left out (see
+    ///     UI (mode full, fix.ui on, a wide 3D scene), and for msg.movie_text while a movie plays with fix.ui on;
+    ///     otherwise this is widerscreen's default with spread 0 and nothing moves. What a callback asked for and the
+    ///     group cannot do is left out (see
     ///     <see cref="UiPlacement.IsApplied"/>). Safe from any thread.</summary>
     UiPlacement GetPlacement(string group_id);
 
     /// <summary>Whether widerscreen places <paramref name="group_id"/>: some hook marks its draws, so a placement for it
     ///     takes effect (API 1.2). Placed: battle.command, battle.command_right, battle.party_hp, battle.turn_order,
-    ///     battle.help, battle.info, battle.simple_help, battle.limit, battle.scan, msg.window, msg.choice,
-    ///     menu.main, blitz.narration, blitz.choices, and with offsets only (no scale or hide)
-    ///     field.minimap, system.autosave_icon, blitz.plates and blitz.score. The others are reserved ids: callbacks still see them, nothing moves.</summary>
+    ///     battle.help, battle.info, battle.simple_help, battle.limit, battle.scan, msg.window, msg.choice, menu.main,
+    ///     blitz.narration, blitz.choices, msg.movie_text (while a movie plays and fix.ui is on), and with offsets only
+    ///     (no scale or hide) field.minimap, system.autosave_icon, blitz.plates and blitz.score. The others are reserved
+    ///     ids: callbacks still see them, nothing moves.</summary>
     bool IsPlaced(string group_id);
 }
