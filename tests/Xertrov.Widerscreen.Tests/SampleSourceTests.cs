@@ -24,6 +24,13 @@ public class SampleSourceTests {
     private static string SampleDir => Path.Combine(Repo(), "samples", PROJECT);
 
     [Fact]
+    public void the_sample_syncs_its_patch_in_game_updates_even_without_the_quad_hook() {
+        string module = File.ReadAllText(Path.Combine(SampleDir, "SampleModule.cs"));
+        Assert.Contains("PreUpdate.subscribe(_ => update_patch_demo(ws))", module);
+        Assert.Contains("_patch?.Dispose();", module[module.IndexOf("void update_patch_demo", StringComparison.Ordinal)..]);
+    }
+
+    [Fact]
     public void the_sample_project_is_the_designed_one() {
         string csproj = File.ReadAllText(Path.Combine(SampleDir, PROJECT + ".csproj"));
         Assert.StartsWith("""<Project Sdk="Fahrenheit.Sdk/1.0.0-alpha12">""", csproj);

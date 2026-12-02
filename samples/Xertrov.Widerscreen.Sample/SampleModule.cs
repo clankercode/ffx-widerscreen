@@ -95,7 +95,10 @@ public sealed class SampleModule : FhModule {
             // docs:subscribe end
             move_party_list(ws);
             force_pillarbox_in_room(ws);
-            register_a_patch(ws);
+            if (ws is IWiderscreenPatches patches && patches.Find(0x0079f7f8, 4) is { } site) {
+                _logger.Info($"0x0079f7f8 is {site.Id} ({site.Status}); the sample does not patch it");
+            }
+            FhApi.Events.Common.GameLoop.PreUpdate.subscribe(_ => update_patch_demo(ws));
             if (_settings?.quad_counter.get() == true) { queue_quad_counter(); }
         } catch (Exception e) {
             _logger.Error($"widerscreen sample: {e}");
@@ -255,16 +258,15 @@ public sealed class SampleModule : FhModule {
     // ---- 8. patches ----
 
     // docs:patches begin
-    private void register_a_patch(IWiderscreen ws) {
+    private void update_patch_demo(IWiderscreen ws) {
         if (ws is not IWiderscreenPatches patches) { return; }                   // API older than 1.4
 
-        // Before patching an address of your own: a hit means Widerscreen owns that range. It may hold the game's
-        // bytes there now and be written later (another mode, another scene): stay off it.
-        if (patches.Find(0x0079f7f8, 4) is { } site) {
-            _logger.Info($"0x0079f7f8 is {site.Id} ({site.Status}); the sample does not patch it");
+        if (_settings?.patch_demo.get() != true) {
+            _patch?.Dispose();                      // restores the expected bytes, if the replacement is still there
+            _patch = null;
+            return;
         }
-
-        if (_settings?.patch_demo.get() != true) { return; }
+        if (_patch != null) { return; }              // do not register again on the next update
         // A patch of our own, through Widerscreen's checks. This one is a demo: a reserved byte of the image's DOS
         // header, which nothing reads while the game runs.
         _patch = patches.Register(new PatchRequest {

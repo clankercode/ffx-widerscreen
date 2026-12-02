@@ -564,16 +564,15 @@ through.
 
 ```csharp
 // docs:patches
-private void register_a_patch(IWiderscreen ws) {
+private void update_patch_demo(IWiderscreen ws) {
     if (ws is not IWiderscreenPatches patches) { return; }                   // API older than 1.4
 
-    // Before patching an address of your own: a hit means Widerscreen owns that range. It may hold the game's
-    // bytes there now and be written later (another mode, another scene): stay off it.
-    if (patches.Find(0x0079f7f8, 4) is { } site) {
-        _logger.Info($"0x0079f7f8 is {site.Id} ({site.Status}); the sample does not patch it");
+    if (_settings?.patch_demo.get() != true) {
+        _patch?.Dispose();                      // restores the expected bytes, if the replacement is still there
+        _patch = null;
+        return;
     }
-
-    if (_settings?.patch_demo.get() != true) { return; }
+    if (_patch != null) { return; }              // do not register again on the next update
     // A patch of our own, through Widerscreen's checks. This one is a demo: a reserved byte of the image's DOS
     // header, which nothing reads while the game runs.
     _patch = patches.Register(new PatchRequest {
@@ -586,8 +585,9 @@ private void register_a_patch(IWiderscreen ws) {
 }
 ```
 
-The registration in that example is behind the sample's `sample.patch_demo` switch (off by default): the `Find`
-half runs always, and writes nothing.
+The sample logs a `Find` on a Widerscreen-owned site during `init` as a reminder to stay off reserved ranges.
+It calls `update_patch_demo` from `GameLoop.PreUpdate`: `sample.patch_demo` (off by default) registers once when
+on, and disposes the handle when off. Toggle it off and back on to retry a registration that was refused or failed.
 
 ### Looking before you patch
 
