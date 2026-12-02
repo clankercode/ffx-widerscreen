@@ -60,8 +60,19 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   `battle.help`'s natural anchor is now left (with the command window; it was centre).
 - `settings.tiers.json` next to the manifest: each setting tagged standard, advanced or dev for settings UIs.
 
+### Changed
+
+- Dev: `dev.hook_timing` now logs frame-time windows (count, fps, mean, median, p95, p99, max, slow frames, hook calls
+  per frame, allocations) instead of a chain-lookup microbenchmark; 2 adds one line per frame.
+
 ### Fixed
 
+- Flashback / dream filter: the layers now reach at least as far as the full-screen fills (no unfiltered sliver at a
+  fractional side extent), and with the fills switched off while the game is paused the filter is the game's own again.
+
+- Subtitles over movies are a placed UI group (`msg.movie_text`; `IsPlaced` is true for it): a layout callback can
+  move, scale or hide them while a movie plays and fix.ui is on, inside the movie's 16:9 picture. They are marked
+  where the subtitle is really drawn: the message-window draw while a movie plays.
 - Video-page crash guard (`fix.videopage`, default on): at a resolution the game's Video page does not list (any size
   outside the display's modes, such as 5120x1440), the game itself could exit with 0xC0000409 as the title loaded. Its
   Video page selected entry -1 of the mode list and formatted the junk before the list into a 12-byte buffer. The page

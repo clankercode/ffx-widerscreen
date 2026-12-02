@@ -338,14 +338,23 @@ public class GroupSupportTests {
         string[] placed = [
             UiGroups.BattleCommand, UiGroups.BattleCommandRight, UiGroups.BattlePartyHp, UiGroups.BattleTurnOrder,
             UiGroups.BattleHelp, UiGroups.BattleInfo, UiGroups.BattleSimpleHelp, UiGroups.BattleLimit, UiGroups.BattleScan,
-            UiGroups.MsgWindow, UiGroups.MsgChoice, UiGroups.MenuMain,
+            UiGroups.MsgWindow, UiGroups.MsgChoice, UiGroups.MenuMain, UiGroups.MsgMovieText,
             UiGroups.FieldMinimap, UiGroups.SystemAutosaveIcon,
             UiGroups.BlitzPlates, UiGroups.BlitzScore, UiGroups.BlitzNarration, UiGroups.BlitzChoices,
         ];
         foreach (string id in UiGroups.All) { Assert.Equal(placed.Contains(id), UiGroupSupport.IsPlaced(id)); }
         Assert.False(UiGroupSupport.IsPlaced(UiGroups.MenuBackdrop));   // L8: fills are never a group's
-        Assert.False(UiGroupSupport.IsPlaced(UiGroups.MsgMovieText));   // re-review M2: not moved live yet
         Assert.False(UiGroupSupport.IsPlaced("no.such.group"));
+    }
+
+    [Fact]
+    public void the_movie_subtitle_takes_everything_a_placed_group_can() {
+        // step 6c fix 1: the FMV subtitle moved live (lane 6d), so msg.movie_text is placed like the other Tk groups
+        Assert.Equal(UiGroupSupport.Caps.All, UiGroupSupport.Of(UiGroups.MsgMovieText));
+        Assert.True(UiGroupSupport.IsPlaced(UiGroups.MsgMovieText));
+        var ask = new UiPlacement { OffsetY = -100f, Scale = 2f, Hidden = true };
+        Assert.Equal(ask with { IsApplied = true }, UiGroupSupport.Applied(UiGroups.MsgMovieText, ask));
+        Assert.Equal(UiGroupSupport.Caps.None, UiGroupSupport.Of("no.such.group"));
     }
 
     [Fact]
@@ -444,21 +453,33 @@ public class BlitzHudTests {
 
 public class GroupStackTests {
     private static int G(string id) => UiGroups.IndexOf(id);
-    private const int NONE = -1;
+    private const int NONE = GroupStack.NO_GROUP;
 
     [Fact]
     public void a_window_inside_the_movie_subtitle_keeps_movie_text() {
-        // TODrawMovieMessage pushes msg.movie_text, then its TODrawWindow(0) / TODrawMessage(0) hooks ask for msg.window
-        int movie = G(UiGroups.MsgMovieText);
-        Assert.Equal(movie, GroupStack.Window(movie, G(UiGroups.MsgWindow), movie));
-        Assert.Equal(movie, GroupStack.Window(movie, G(UiGroups.MsgChoice), movie));
+        int movie = G(UiGroups.MsgMovieText), window = G(UiGroups.MsgWindow);
+        Assert.Equal(movie, GroupStack.Window(movie, window, window, movie, false));
+        Assert.Equal(movie, GroupStack.Window(movie, G(UiGroups.MsgChoice), window, movie, true));
     }
 
     [Fact]
     public void a_window_elsewhere_keeps_its_own_group() {
-        int movie = G(UiGroups.MsgMovieText);
-        Assert.Equal(G(UiGroups.MsgWindow), GroupStack.Window(NONE, G(UiGroups.MsgWindow), movie));
-        Assert.Equal(G(UiGroups.BlitzPlates), GroupStack.Window(G(UiGroups.MsgWindow), G(UiGroups.BlitzPlates), movie));
-        Assert.Equal(G(UiGroups.MsgWindow), GroupStack.Window(G(UiGroups.BattleHelp), G(UiGroups.MsgWindow), movie));
+        int movie = G(UiGroups.MsgMovieText), window = G(UiGroups.MsgWindow);
+        Assert.Equal(window, GroupStack.Window(NONE, window, window, movie, false));
+        Assert.Equal(G(UiGroups.BlitzPlates), GroupStack.Window(window, G(UiGroups.BlitzPlates), window, movie, true));
+        Assert.Equal(window, GroupStack.Window(G(UiGroups.BattleHelp), window, window, movie, true));
+    }
+
+    [Fact]
+    public void a_top_level_message_window_while_a_movie_plays_is_the_subtitle() {
+        // step 6c: TODrawMessageWindow 0x008abd30 calls TODrawWindow(i) / TODrawMessage(i) with nothing pushed
+        int movie = G(UiGroups.MsgMovieText), window = G(UiGroups.MsgWindow);
+        Assert.Equal(movie, GroupStack.Window(NONE, window, window, movie, true));
+        // not a blitz window, a choice list, or a window inside another group
+        Assert.Equal(G(UiGroups.BlitzNarration), GroupStack.Window(NONE, G(UiGroups.BlitzNarration), window, movie, true));
+        Assert.Equal(G(UiGroups.MsgChoice), GroupStack.Window(NONE, G(UiGroups.MsgChoice), window, movie, true));
+        Assert.Equal(window, GroupStack.Window(G(UiGroups.MenuMain), window, window, movie, true));
+        // no movie playing: the ordinary message window
+        Assert.Equal(window, GroupStack.Window(NONE, window, window, movie, false));
     }
 }

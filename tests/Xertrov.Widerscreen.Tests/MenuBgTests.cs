@@ -128,4 +128,60 @@ public class MenuBgTests {
         Assert.Equal(five[1].C, five[1].D);                         // odd tail: a repeated vertex (a triangle)
         Assert.Single(MenuBg.FanQuads([V(0, 0), V(1, 0), V(1, 1)]));
     }
+
+    // ---- step 6c: the geometry is built once per change, not once per draw ----
+
+    [Fact]
+    public void geometry_is_what_the_draw_built_per_call() {
+        // per tap, the quads the per-draw code built (the pieces' fan quads, same order), with the tap's offset
+        foreach (float blur in new[] { 0f, 18f }) {
+            var t = new MenuBgTransform(1f, 1f, 30f, 0f, 0f);
+            MenuBgDraw[] draws = MenuBg.Geometry(blur, 4.0 / 3.0, t, 320f, 0f);
+            (float Du, float Dv)[] taps = MenuBg.TapOffsets(blur);
+            var flat = new List<MenuBgQuad>();
+            foreach (BgVertex[] poly in MenuBg.Pieces(4.0 / 3.0, t, 320f, AU, AV, blur)) {
+                foreach ((BgVertex a, BgVertex b, BgVertex c, BgVertex d) in MenuBg.FanQuads(poly)) { flat.Add(new(a, b, c, d)); }
+            }
+            Assert.NotEmpty(flat);
+            Assert.Equal(taps.Length, draws.Length);
+            for (int i = 0; i < taps.Length; i++) {
+                Assert.Equal(taps[i], draws[i].Tap);
+                Assert.Equal(flat.ToArray(), draws[i].Quads);
+            }
+        }
+        Assert.Empty(MenuBg.Geometry(18f, 2.0, MenuBgTransform.Identity, 0f, 0f));                    // no strips
+        Assert.NotEmpty(MenuBg.Geometry(18f, 1.5, MenuBgTransform.Identity, 0f, 540f));                // a tall window
+    }
+
+    [Fact]
+    public void the_geometry_is_kept_until_an_input_changes() {
+        var cache = new MenuBgGeometryCache();
+        MenuBgDraw[] a = cache.Get(18f, 2.0, MenuBgTransform.Identity, 320f, 0f);
+        Assert.NotEmpty(a);
+        Assert.Same(a, cache.Get(18f, 2.0, MenuBgTransform.Identity, 320f, 0f));                       // nothing rebuilt
+        MenuBgDraw[] b = cache.Get(36f, 2.0, MenuBgTransform.Identity, 320f, 0f);                       // another blur
+        Assert.NotSame(a, b);
+        Assert.Equal(36f, b.Max(d => Math.Abs(d.Tap.Du)));
+        Assert.Same(b, cache.Get(36f, 2.0, MenuBgTransform.Identity, 320f, 0f));
+        var moved = new MenuBgTransform(1f, 1f, 0f, 5f, 0f);
+        MenuBgDraw[] c = cache.Get(36f, 2.0, moved, 320f, 0f);                                         // the transform
+        Assert.NotSame(b, c);
+        Assert.Same(c, cache.Get(36f, 2.0, moved, 320f, 0f));
+        MenuBgDraw[] d = cache.Get(36f, 2.0, moved, 400f, 0f);                                         // the side width
+        Assert.NotSame(c, d);
+        MenuBgDraw[] e = cache.Get(36f, 2.4, moved, 400f, 0f);                                         // the fill scale
+        Assert.NotSame(d, e);
+        MenuBgDraw[] v = cache.Get(36f, 2.4, moved, 400f, 540f);                                       // the vertical extent (review L3)
+        Assert.NotSame(e, v);
+        Assert.Same(v, cache.Get(36f, 2.4, moved, 400f, 540f));
+        Assert.Empty(cache.Get(18f, 2.0, MenuBgTransform.Identity, 0f, 0f));                           // nothing to draw
+        Assert.Same(cache.Get(18f, 2.0, MenuBgTransform.Identity, 0f, 0f), cache.Get(18f, 2.0, MenuBgTransform.Identity, 0f, 0f));
+        // out-of-range inputs read as the sane ones (the game side clamps the blur; NaN never matches NaN)
+        MenuBgDraw[] sane = cache.Get(18f, 2.0, MenuBgTransform.Identity, 320f, 0f);
+        Assert.Same(sane, cache.Get(18f, 2.0, new MenuBgTransform(float.NaN, 1f, 0f, 0f, 0f), 320f, 0f));
+        MenuBgDraw[] max = cache.Get(1000f, 2.0, MenuBgTransform.Identity, 320f, 0f);                     // blur clamped
+        Assert.Equal(MenuBg.MAX_BLUR, max.Max(d => Math.Abs(d.Tap.Du)));
+        Assert.Same(max, cache.Get(MenuBg.MAX_BLUR, 2.0, MenuBgTransform.Identity, 320f, 0f));
+        Assert.NotSame(sane, cache.Get(19f, 2.0, MenuBgTransform.Identity, 320f, 0f));
+    }
 }
