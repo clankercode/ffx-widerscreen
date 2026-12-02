@@ -141,6 +141,19 @@ public sealed unsafe partial class WiderscreenModule {
     private bool _minimap_widened;                          // the minimap camera holds the target aspect + translation
     private bool _camera_failed;                            // widen_cameras threw once (logged once; step 4 re-review L3)
     private readonly int[] _num_saved = new int[CHR_COUNT * 6];
+    // Step 6c: every hook's next link and every direct callee is resolved once, on first use, and kept in a field. The
+    // per-call at<T>(..).chain_from(..) cost a module dictionary lookup, a lock and two dictionary lookups per hook
+    // call; hooks cannot be added to a hooked function after init, so a chain never changes, and a callee's entry never
+    // moves. GameSideAddressTests.every_hook_call_uses_a_cached_link keeps it so.
+    private SceneIntFn? _mm_size_next, _mm_x_next, _mm_y_next;
+    private ProjectFn? _project_next;
+    private VoidFn? _number_draw_next, _black_bg_next, _menu_bg_next, _dream_draw_next;
+    private LimitBarFlagFn? _limit_bar_flag_next;
+    private AlphaBgFn? _alpha_bg_next;
+    private MenuBgC2Fn? _menu_bgc2_next;
+    private IntFn? _get_abmap, _scenario_flag, _is_esc_menu;          // not hooked here: the function's entry
+    private Int1Fn? _shape_tex_name;                                 // not hooked here: the function's entry
+    private DrawUiElementFn? _draw_ui_element_entry;                  // graphicDrawUIElement's entry (step 5 hooks it)
     // Publish the output and Iggy rect together to the render thread, only when they change.
     private sealed record EscBackdrop(RectI Output, RectI Iggy);
     private volatile EscBackdrop? _esc_backdrop;
@@ -350,7 +363,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_mm_size(nint scene) {
-        int game = at<SceneIntFn>(OFF_MM_SIZE).chain_from(h_mm_size).fnptr!(scene);   // always chained (review L5)
+        int game = (_mm_size_next ??= at<SceneIntFn>(OFF_MM_SIZE).chain_from(h_mm_size).fnptr!)(scene);   // always chained (review L5)
         if (!_ui_active || scene == 0) { return game; }
         (int w, _) = MinimapScissor.Box(_ui_target);
         return MinimapScissor.Size(w, *(byte*)(scene + SCENE_BLITZ) != 0);
@@ -358,7 +371,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_mm_x(nint scene) {
-        int game = at<SceneIntFn>(OFF_MM_X).chain_from(h_mm_x).fnptr!(scene);   // always chained (review L5)
+        int game = (_mm_x_next ??= at<SceneIntFn>(OFF_MM_X).chain_from(h_mm_x).fnptr!)(scene);   // always chained (review L5)
         if (!_ui_active || scene == 0) { return game; }
         (int w, int left) = MinimapScissor.Box(_ui_target);
         return MinimapScissor.X(w, left, *(int*)(scene + SCENE_MINIMAP_TYPE), *(byte*)(scene + SCENE_BLITZ) != 0)
@@ -367,7 +380,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_mm_y(nint scene) {
-        int game = at<SceneIntFn>(OFF_MM_Y).chain_from(h_mm_y).fnptr!(scene);   // always chained (review L5)
+        int game = (_mm_y_next ??= at<SceneIntFn>(OFF_MM_Y).chain_from(h_mm_y).fnptr!)(scene);   // always chained (review L5)
         if (!_ui_active || scene == 0) { return game; }
         (int w, _) = MinimapScissor.Box(_ui_target);
         return MinimapScissor.Y(w, *(byte*)(scene + SCENE_BLITZ) != 0);
@@ -387,7 +400,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private float h_project(nint scene, int* out_xy, nint p, int mode) {
-        float inv_w = at<ProjectFn>(OFF_PROJECT_3D).chain_from(h_project).fnptr!(scene, out_xy, p, mode);
+        float inv_w = (_project_next ??= at<ProjectFn>(OFF_PROJECT_3D).chain_from(h_project).fnptr!)(scene, out_xy, p, mode);
         if (_ui_active && mode != 2 && out_xy != null) {
             out_xy[0] = UiMath.ProjectX(out_xy[0], _ui_k) + _project_shift;
             out_xy[1] = UiMath.ProjectY(out_xy[1], _ui_ky);
@@ -404,7 +417,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_number_draw() {
-        VoidFn orig = at<VoidFn>(OFF_MS_NUMBER_DRAW).chain_from(h_number_draw).fnptr!;
+        VoidFn orig = _number_draw_next ??= at<VoidFn>(OFF_MS_NUMBER_DRAW).chain_from(h_number_draw).fnptr!;
         int bias = _ui_active && _cull_applied == _cull_bias ? _cull_bias : 0;
         int y_bias = _ui_active && _cull_y_applied == _cull_y_bias ? _cull_y_bias : 0;
         byte* top = bias == 0 && y_bias == 0 ? null : chr_top();
@@ -462,7 +475,7 @@ public sealed unsafe partial class WiderscreenModule {
     ///     cull bound widened by 2 x bias, and the x it stores at +0xF54 moved back into the 0..512 frame.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_limit_bar_flag(byte actor) {
-        LimitBarFlagFn orig = at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).chain_from(h_limit_bar_flag).fnptr!;
+        LimitBarFlagFn orig = _limit_bar_flag_next ??= at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).chain_from(h_limit_bar_flag).fnptr!;
         int bias = _ui_active && _bar_applied == _bar_bias ? _bar_bias : 0;
         if ((bias == 0 && _cull_y_bias == 0) || actor >= CHR_COUNT) { return orig(actor); }
         byte* top = chr_top();
@@ -533,7 +546,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     /// <summary>The PS2 side extent while the fills apply, 0 otherwise (also 0 while the sphere grid draws: its UI
     ///     goes through graphicDrawUIAbmapElement with its own camera).</summary>
-    private (float X, float Y) fill_extent() => !_fills_active || at<IntFn>(OFF_GET_ABMAP).fnptr!() == 1
+    private (float X, float Y) fill_extent() => !_fills_active || (_get_abmap ??= at<IntFn>(OFF_GET_ABMAP).fnptr!)() == 1
         ? (0f, 0f) : (UiMath.SideExtentPs2Ceil(_ui_k), UiMath.VerticalExtentPs2Ceil(_ui_ky));
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -543,7 +556,7 @@ public sealed unsafe partial class WiderscreenModule {
     }
 
     private void black_bg() {
-        at<VoidFn>(OFF_DRAW_BLACK_BG).chain_from(h_black_bg).fnptr!();
+        (_black_bg_next ??= at<VoidFn>(OFF_DRAW_BLACK_BG).chain_from(h_black_bg).fnptr!)();
         var (extent_x, ey) = fill_extent();
         if (extent_x <= 0 && ey <= 0) { return; }
         try {
@@ -561,7 +574,7 @@ public sealed unsafe partial class WiderscreenModule {
     }
 
     private void alpha_bg(byte alpha) {
-        at<AlphaBgFn>(OFF_DRAW_ALPHA_BG).chain_from(h_alpha_bg).fnptr!(alpha);
+        (_alpha_bg_next ??= at<AlphaBgFn>(OFF_DRAW_ALPHA_BG).chain_from(h_alpha_bg).fnptr!)(alpha);
         var (extent_x, ey) = fill_extent();
         if (extent_x <= 0 && ey <= 0) { return; }
         try {
@@ -592,7 +605,7 @@ public sealed unsafe partial class WiderscreenModule {
         ((int*)q)[7] = a0;                                  // colour 0: r, g, b = 0 at +0x10..+0x18, a at +0x1c
         ((int*)q)[15] = a1;                                 // colour 1 alpha at +0x3c
         ((int*)q)[0x20] = 1000;
-        at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).fnptr!(q, 0, 1, kind, 0);
+        (_draw_ui_element_entry ??= at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).fnptr!)(q, 0, 1, kind, 0);
     }
 
     // ---- textured menu backgrounds ----
@@ -601,7 +614,7 @@ public sealed unsafe partial class WiderscreenModule {
     private void h_menu_bg() {
         push(NO_GROUP);                                    // L8: fills draw outside every group
         try {
-            at<VoidFn>(OFF_DRAW_MENU_BG).chain_from(h_menu_bg).fnptr!();
+            (_menu_bg_next ??= at<VoidFn>(OFF_DRAW_MENU_BG).chain_from(h_menu_bg).fnptr!)();
             draw_menu_sides(0x80808080u, 0x80808080u);
         }
         finally { pop(); }
@@ -611,7 +624,7 @@ public sealed unsafe partial class WiderscreenModule {
     private void h_menu_bgc2(uint c0, uint c1) {
         push(NO_GROUP);                                    // L8: fills draw outside every group
         try {
-            at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).chain_from(h_menu_bgc2).fnptr!(c0, c1);
+            (_menu_bgc2_next ??= at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).chain_from(h_menu_bgc2).fnptr!)(c0, c1);
             draw_menu_sides(c0 & 0xFF000000u, c1 & 0xFF000000u);
         }
         finally { pop(); }
@@ -620,10 +633,12 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_SHAPE_TEX_NAME = 0x4AC8C0;       // 0x008ac8c0 TOGetShapTextureName, cdecl(sheet) -> texture name
     private const int MENU_ART_SHEET = 0x3E82;              // TODrawMenuBG's shape -2: sheet 0x3e82, 2048 x 1024 texels
     private const float MENU_SHEET_W = 2048f, MENU_SHEET_H = 1024f;
-    private volatile MenuBgLook _menubg = MenuBgLook.Default;
+    private MenuBgLook _menubg = MenuBgLook.Default;        // written by on_update, read by the menu draws (game thread)
+    private readonly MenuBgGeometryCache _menubg_geom = new();  // step 6c: the taps and quads, kept until an input changes
 
-    /// <summary>The menu background's look (dev settings, read each update so it applies live).</summary>
-    internal sealed record MenuBgLook(float Blur, MenuBgTransform Transform) {
+    /// <summary>The menu background's look (dev settings, read each update so it applies live). A value type: reading
+    ///     the settings every update allocates nothing.</summary>
+    internal readonly record struct MenuBgLook(float Blur, MenuBgTransform Transform) {
         public static readonly MenuBgLook Default = new(MenuBg.DEFAULT_BLUR, MenuBgTransform.Identity);
     }
 
@@ -639,25 +654,25 @@ public sealed unsafe partial class WiderscreenModule {
         if (fade <= 0) { return; }
         try {
             MenuBgLook look = _menubg;
-            (float Du, float Dv)[] taps = MenuBg.TapOffsets(look.Blur);
-            float inset = Math.Min(look.Blur, MenuBg.MAX_BLUR);
-            List<BgVertex[]> pieces = MenuBg.Pieces(MenuBg.FillScale(_ui_k, _ui_ky), look.Transform, extent_x * 3.75f,
-                                                    Fills.ART_U, Fills.ART_V, Math.Max(inset, 0f), ey * (1080f / 416f));
-            if (pieces.Count == 0) { return; }
-            nint tex = at<Int1Fn>(OFF_SHAPE_TEX_NAME).fnptr!(MENU_ART_SHEET);
+            // step 6c: the taps and quads depend on the look and the extents only, so they are built once per change
+            // (MenuBgGeometryCache); per draw just the taps' colours follow the fade, and nothing is allocated
+            MenuBgDraw[] draws = _menubg_geom.Get(look.Blur, MenuBg.FillScale(_ui_k, _ui_ky), look.Transform,
+                                                  extent_x * 3.75f, ey * (1080f / 416f));
+            if (draws.Length == 0) { return; }
+            nint tex = (_shape_tex_name ??= at<Int1Fn>(OFF_SHAPE_TEX_NAME).fnptr!)(MENU_ART_SHEET);
+            DrawUiElementFn draw = _draw_ui_element_entry ??= at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).fnptr!;
             float* q = stackalloc float[0x98 / 4];
-            for (int i = 0; i < taps.Length; i++) {
-                uint c = Fills.TapColour(Fills.TapAlpha(i, taps.Length, fade));
-                foreach (BgVertex[] poly in pieces) {
-                    foreach ((BgVertex a, BgVertex b, BgVertex cc, BgVertex d) in MenuBg.FanQuads(poly)) {
-                        new Span<byte>(q, 0x98).Clear();
-                        put_corner(q, 0x00, a, taps[i], c);
-                        put_corner(q, 0x20, b, taps[i], c);
-                        put_corner(q, 0x40, cc, taps[i], c);
-                        put_corner(q, 0x60, d, taps[i], c);
-                        ((int*)q)[0x20] = 1000;
-                        at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).fnptr!(q, tex, 1, 4, 0);
-                    }
+            for (int i = 0; i < draws.Length; i++) {
+                MenuBgDraw d = draws[i];                        // tap offset + the quads' array: a copy is two references
+                uint c = Fills.TapColour(Fills.TapAlpha(i, draws.Length, fade));
+                foreach (MenuBgQuad quad in d.Quads) {
+                    new Span<byte>(q, 0x98).Clear();
+                    put_corner(q, 0x00, quad.A, d.Tap, c);
+                    put_corner(q, 0x20, quad.B, d.Tap, c);
+                    put_corner(q, 0x40, quad.C, d.Tap, c);
+                    put_corner(q, 0x60, quad.D, d.Tap, c);
+                    ((int*)q)[0x20] = 1000;
+                    draw(q, tex, 1, 4, 0);
                 }
             }
         }
@@ -694,11 +709,11 @@ public sealed unsafe partial class WiderscreenModule {
         var (extent_x, ey) = fill_extent();
         bool wide = (extent_x > 0 || ey > 0) && set_dream_alphas(true);
         if (!wide) { set_dream_alphas(false); }
-        at<VoidFn>(OFF_DRAW_DREAM).chain_from(h_draw_dream).fnptr!();
+        (_dream_draw_next ??= at<VoidFn>(OFF_DRAW_DREAM).chain_from(h_draw_dream).fnptr!)();
         if (!wide || *FhUtil.ptr_at<int>(OFF_G_PAUSE_ON) != 0) { return; }   // paused: the saved (widened) records drew
         try {
             int map = *FhUtil.ptr_at<int>(OFF_G_MAP_ID), level = *FhUtil.ptr_at<int>(OFF_G_DREAM_LEVEL);
-            int scen = (ushort)at<IntFn>(OFF_SCENARIO_FLAG).fnptr!();
+            int scen = (ushort)(_scenario_flag ??= at<IntFn>(OFF_SCENARIO_FLAG).fnptr!)();
             float fade = *FhUtil.ptr_at<float>(OFF_G_DREAM_FADE);
             if (!Dream.Draws(map, scen, level, *FhUtil.ptr_at<int>(OFF_G_DREAM_FLAG), fade)) { return; }
             bool gated = Dream.Gated(map, scen, level);
@@ -764,12 +779,12 @@ public sealed unsafe partial class WiderscreenModule {
 
     /// <summary>A saved 0x98-byte record drawn as the game draws it: graphicDrawUIElement(rec, texture name, 1, 0, 0).</summary>
     private void draw_ui_record(nint rec_off, nint tex) =>
-        at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).fnptr!(FhUtil.ptr_at<float>(rec_off), tex, 1, 0, 0);
+        (_draw_ui_element_entry ??= at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).fnptr!)(FhUtil.ptr_at<float>(rec_off), tex, 1, 0, 0);
 
     // ---- Esc (Iggy) backdrop ----
 
     private void update_esc_strips() {
-        if (!_fills_active || at<IntFn>(OFF_IS_ESC_MENU).fnptr!() == 0) {
+        if (!_fills_active || (_is_esc_menu ??= at<IntFn>(OFF_IS_ESC_MENU).fnptr!)() == 0) {
             _esc_backdrop = null;
             return;
         }

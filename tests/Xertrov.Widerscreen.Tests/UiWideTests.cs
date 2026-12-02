@@ -414,6 +414,30 @@ public class GameSideAddressTests {
         Assert.Contains("OFF_CULL_COUNTER    = 0x39F7F8", s);   // 0x0079f7f7 3d 09 02 00 00
         Assert.Contains("OFF_CULL_POPUP      = 0x39F947", s);   // 0x0079f945 81 fb 00 02 00 00
     }
+
+    private static string SrcDir() {
+        string dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Xertrov.Widerscreen.slnx"))) { dir = Path.GetDirectoryName(dir)!; }
+        return Path.Combine(dir, "src/Xertrov.Widerscreen");
+    }
+
+    [Fact]
+    public void every_hook_call_uses_a_cached_link() {
+        // step 6c: no FhCallHandle, chain_from, lock or dictionary lookup per hook call. Every call through fnptr
+        // goes through a field resolved once (??=). The "was the hook installed" checks (fnptr != null, never
+        // called, run once from check_hooks) and the menu background's first build are left as they are.
+        int calls = 0;
+        foreach (string file in Directory.GetFiles(SrcDir(), "WiderscreenModule*.cs").Order()) {
+            string[] lines = File.ReadAllLines(file);
+            for (int i = 0; i < lines.Length; i++) {
+                string line = lines[i];
+                if (!line.Contains(".fnptr!")) { continue; }
+                calls++;
+                Assert.True(line.Contains("??="), $"{Path.GetFileName(file)}:{i + 1} resolves per call: {line.Trim()}");
+            }
+        }
+        Assert.True(calls >= 30, $"the scan found only {calls} calls through fnptr");
+    }
 }
 
 public class DreamTests {

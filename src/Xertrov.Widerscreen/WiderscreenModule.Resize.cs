@@ -59,6 +59,12 @@ public sealed unsafe partial class WiderscreenModule {
     private SizeI _failed_resize;
     private long _last_frame_start, _window_frames;
     private bool _window_hooks;
+    // step 6c: the window-procedure and frame hooks' next links and the commit path's callees, resolved once (every
+    // window message, mouse moves included, goes through the first)
+    private WndProcFn? _wnd_proc_next;
+    private FhCall.d_Phyre_PFramework_PApplication_frame? _frame_next;
+    private SubmitRendererFn? _submit_render;
+    private AppResizeFn? _app_resize;
 
     private void init_resize() {
         if (_start_cfg.Mode != WiderscreenMode.Full || !_start_cfg.FixResize) { return; }
@@ -138,7 +144,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvStdcall)])]
     private nint h_resize_wnd_proc(nint hwnd, uint msg, nuint wparam, nint lparam) {
-        var next = at<WndProcFn>(OFF_WND_PROC).chain_from(h_resize_wnd_proc).fnptr!;
+        WndProcFn next = _wnd_proc_next ??= at<WndProcFn>(OFF_WND_PROC).chain_from(h_resize_wnd_proc).fnptr!;
         // Only WM_SIZE and WM_GETMINMAXINFO need the window style. Every other message of the game window (mouse
         // move, keys, timers) goes straight to the game without a user32 call (review L1).
         if (hwnd == 0 || hwnd != _resize_window || (msg != WM_SIZE && msg != WM_GETMINMAXINFO)
@@ -207,7 +213,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private uint h_window_frame(PApplication* instance) {
-        var next = FhCall.Phyre_PFramework_PApplication_frame.chain_from(h_window_frame).fnptr!;
+        var next = _frame_next ??= FhCall.Phyre_PFramework_PApplication_frame.chain_from(h_window_frame).fnptr!;
         if (_in_frame || !_window_hooks || _resize_window == 0 || GetCurrentThreadId() != _window_thread) {
             return next(instance);
         }
@@ -256,9 +262,9 @@ public sealed unsafe partial class WiderscreenModule {
         byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
         if (scene == null || *(byte**)(scene + SCENE_POSTPROCESS) == null) { return 0; }
         long resize_start = Stopwatch.GetTimestamp();
-        int submit = at<SubmitRendererFn>(OFF_SUBMIT_RENDER).fnptr!(app + APP_RENDERER);
+        int submit = (_submit_render ??= at<SubmitRendererFn>(OFF_SUBMIT_RENDER).fnptr!)(app + APP_RENDERER);
         if (submit != 0) { return submit; }
-        at<VoidFn>(OFF_SYNC_RENDER).fnptr!();
+        (_sync_render ??= at<VoidFn>(OFF_SYNC_RENDER).fnptr!)();
         SizeI previous_client = app_client(app);
         PolicyKind previous_kind = _policy_kind;
         set_app_client(app, size);
@@ -266,7 +272,7 @@ public sealed unsafe partial class WiderscreenModule {
         PolicyInputs inputs = policy_inputs(app, scene);
         PolicyDecision desired = PolicyDecision.Decide(_cfg, WindowResizePolicy.PolicySize(old, size), inputs, _wide3d_hooks);
         if (!PolicyDebouncer.IsTransit(desired, inputs)) { _policy_kind = desired.Kind; }
-        int result = at<AppResizeFn>(OFF_APP_RESIZE).fnptr!((PApplication*)app);
+        int result = (_app_resize ??= at<AppResizeFn>(OFF_APP_RESIZE).fnptr!)((PApplication*)app);
         SizeI actual = back_buffer();
         if (result != 0 || actual != size) {
             _failed_resize = size;
@@ -275,7 +281,7 @@ public sealed unsafe partial class WiderscreenModule {
                 // Rebuild scene-dependent state at the last committed size rather than drawing into mismatched targets.
                 set_app_client(app, old);
                 _policy_kind = previous_kind;
-                result = at<AppResizeFn>(OFF_APP_RESIZE).fnptr!((PApplication*)app);
+                result = (_app_resize ??= at<AppResizeFn>(OFF_APP_RESIZE).fnptr!)((PApplication*)app);
             }
             _logger.Error($"resize: asked for {size} but back buffer is {actual} (FFX resize result {result})");
             return result;

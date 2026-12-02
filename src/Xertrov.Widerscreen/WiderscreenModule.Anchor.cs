@@ -75,7 +75,11 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private bool _anchor_hooks;
     private readonly List<GroupHook> _group_hooks = [];
     private readonly LayoutPipeline _layout = new();
-    private string _shift_key = "";
+    /// <summary>What update_anchor's result depends on (step 6c: compared as values, no string built per update;
+    ///     null while layout callbacks are registered, when every update recomputes).</summary>
+    private readonly record struct AnchorKey(bool Active, float Spread, float Ex, float Ey, float Ppu, int MmType, bool Blitz,
+                                             UiAnchorMode AnchorMode, bool Hooks);
+    private AnchorKey? _shift_key;
     private volatile float _spread_in_force;
     private float _minimap_dy, _minimap_dy_applied;
     private float _minimap_dx;                              // UI units, field.minimap's x shift now
@@ -90,7 +94,13 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private DrawUiElementFn? _hd_ui_element, _nx_ui_element;
     private FontDrawFn? _hd_font_draw, _nx_font_draw;
     private VertexInfoFn? _hd_vertex_info, _nx_vertex_info;
-    // dev.hook_timing: 1 = per-second counters in the log, 2 = the same with step 5's per-call chain resolve (A/B)
+    // step 6c: every other hook's next link, resolved the same way (on first use, then kept)
+    private Int0Fn? _btl_window_next, _draw_cursors_next;
+    private Int3Fn? _seq_draw_next, _set_cur_pos_next, _shape_cursor_next;
+    private IggyMenuViewportFn? _iggy_menu_viewport_next;
+    private GuideScreenFn? _guide_screen_next;
+    private int _gid_command = -1, _gid_limit = -1;                // UiGroups.IndexOf results (init_anchor)
+    // dev.hook_timing: 1 = per-second counters in the log, 2 = the same plus a lookup microbenchmark (see update_hook_timing)
     private int _hook_timing;
     private long _n_ui_element, _n_font_draw, _n_vertex_info;
 
@@ -114,6 +124,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         _hd_ui_element = h_ui_element;
         _hd_font_draw = h_font_draw;
         _hd_vertex_info = h_vertex_info;
+        _gid_command = gid(UiGroups.BattleCommand);
+        _gid_limit = gid(UiGroups.BattleLimit);
         bool ok = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).hook(this, _hd_ui_element)
                && at<FontDrawFn>(OFF_FONT_DRAW).hook(this, _hd_font_draw)
                && at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).hook(this, _hd_vertex_info)
@@ -295,7 +307,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         double ns_cached = (t1 - t0) * 1e9 / System.Diagnostics.Stopwatch.Frequency / N, ns_legacy = (t2 - t1) * 1e9 / System.Diagnostics.Stopwatch.Frequency / N;
         long calls = _n_ui_element + _n_font_draw + _n_vertex_info;
         double per_frame = _ht_frames == 0 ? 0 : calls / (double)_ht_frames;
-        _logger.Info($"hook timing ({(mode == 2 ? "per-call resolve, step 5" : "cached")}): {_ht_frames / sec:0.#} updates/s; " +
+        _logger.Info($"hook timing (cached links{(mode == 2 ? "; lookup benchmark on" : "")}): {_ht_frames / sec:0.#} updates/s; " +
                      $"per update {per_frame:0} calls (ui_element {_n_ui_element / Math.Max(_ht_frames, 1)}, font_draw {_n_font_draw / Math.Max(_ht_frames, 1)}, " +
                      $"vertex_info {_n_vertex_info / Math.Max(_ht_frames, 1)}); game thread alloc {(alloc - _ht_last_alloc) / sec / 1024:0.#} KB/s, " +
                      $"gen0 GCs {(gc0 - _ht_last_gc0) / sec:0.##}/s; chain lookup {ns_cached:0.#} ns cached vs {ns_legacy:0.#} ns per call " +
@@ -330,9 +342,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         int mm_type = scene == null ? 0 : *(int*)(scene + SCENE_MINIMAP_TYPE);
         bool blitz = scene != null && *(byte*)(scene + SCENE_BLITZ) != 0;
         bool callbacks = _layout.Count > 0;
-        string key = $"{active}|{spread}|{ex}|{ey}|{ppu}|{mm_type}|{blitz}|{cfg.AnchorMode}|{_anchor_hooks}";
+        var key = new AnchorKey(active, spread, ex, ey, ppu, mm_type, blitz, cfg.AnchorMode, _anchor_hooks);
         if (!callbacks && key == _shift_key) { update_minimap_offset(scene, target); return; }
-        _shift_key = callbacks ? "" : key;
+        _shift_key = callbacks ? null : key;
 
         int n = UiGroups.All.Count;
         var shifts = new GroupShift[n];
@@ -377,7 +389,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         update_minimap_offset(scene, target);
     }
 
-    private string _logged_anchor_key = "";
+    private AnchorKey? _logged_anchor_key;                     // the last key logged (one "ui anchoring" line per change)
 
     /// <summary>Keeps the minimap content's clip translation in step with the minimap's x shift: rewritten at once when
     ///     the shift changed, but only while the minimap camera holds step 4's widened projection (review M3; the
@@ -413,9 +425,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_ui_element(float* quad, nint name, int ps2, int kind, int vkind) {
         if (_hook_timing != 0) { _n_ui_element++; }
-        DrawUiElementFn orig = _hook_timing == 2
-            ? at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(h_ui_element).fnptr!
-            : _nx_ui_element ??= at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(_hd_ui_element!).fnptr!;
+        DrawUiElementFn orig = _nx_ui_element ??= at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(_hd_ui_element!).fnptr!;
         if (!_any_shift) { orig(quad, name, ps2, kind, vkind); return; }
         int g = current_group();
         if (g == NO_GROUP || _shifts[g].IsIdentity) { orig(quad, name, ps2, kind, vkind); return; }
@@ -428,9 +438,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_font_draw(nint rec, nint name, float x, float y, int slot) {
         if (_hook_timing != 0) { _n_font_draw++; }
-        FontDrawFn orig = _hook_timing == 2
-            ? at<FontDrawFn>(OFF_FONT_DRAW).chain_from(h_font_draw).fnptr!
-            : _nx_font_draw ??= at<FontDrawFn>(OFF_FONT_DRAW).chain_from(_hd_font_draw!).fnptr!;
+        FontDrawFn orig = _nx_font_draw ??= at<FontDrawFn>(OFF_FONT_DRAW).chain_from(_hd_font_draw!).fnptr!;
         if (!_any_shift) { orig(rec, name, x, y, slot); return; }
         int g = current_group();
         if (g == NO_GROUP || _shifts[g].IsIdentity) { orig(rec, name, x, y, slot); return; }
@@ -458,9 +466,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private nint h_vertex_info(nint mgr, nint name, int kind) {
         if (_hook_timing != 0) { _n_vertex_info++; }
-        VertexInfoFn orig = _hook_timing == 2
-            ? at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(h_vertex_info).fnptr!
-            : _nx_vertex_info ??= at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(_hd_vertex_info!).fnptr!;
+        VertexInfoFn orig = _nx_vertex_info ??= at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(_hd_vertex_info!).fnptr!;
         nint rec = orig(mgr, name, kind);
         if (_cap.Armed && (nuint)rec > 0x10000) {
             int* hdr = *(int**)((byte*)rec + 0x94);
@@ -474,7 +480,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_btl_window() {
         _btl_window_depth++;
-        try { return at<Int0Fn>(OFF_BTL_WINDOW).chain_from(h_btl_window).fnptr!(); }
+        try { return (_btl_window_next ??= at<Int0Fn>(OFF_BTL_WINDOW).chain_from(h_btl_window).fnptr!)(); }
         finally { _btl_window_depth--; }
     }
 
@@ -487,9 +493,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     ///     limit window's own call, menus) it keeps the caller's group.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_seq_draw(int i, int a, int b) {
-        Int3Fn orig = at<Int3Fn>(OFF_SEQ_DRAW).chain_from(h_seq_draw).fnptr!;
+        Int3Fn orig = _seq_draw_next ??= at<Int3Fn>(OFF_SEQ_DRAW).chain_from(h_seq_draw).fnptr!;
         if (_btl_window_depth == 0 || _group_depth != 0) { return orig(i, a, b); }
-        push(gid(limit_window_up() ? UiGroups.BattleLimit : UiGroups.BattleCommand));
+        push(limit_window_up() ? _gid_limit : _gid_command);
         try { return orig(i, a, b); }
         finally { pop(); }
     }
@@ -498,7 +504,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private int h_set_cur_pos(int kind, int x, int y) {
         short* count = FhUtil.ptr_at<short>(OFF_CUR_POS_COUNT);
         int before = *count;
-        int r = at<Int3Fn>(OFF_SET_CUR_POS).chain_from(h_set_cur_pos).fnptr!(kind, x, y);
+        int r = (_set_cur_pos_next ??= at<Int3Fn>(OFF_SET_CUR_POS).chain_from(h_set_cur_pos).fnptr!)(kind, x, y);
         _cursors.Queued(before, *count, current_group());
         return r;
     }
@@ -506,13 +512,13 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_draw_cursors() {
         int was = _cursors.BeginDraw();
-        try { return at<Int0Fn>(OFF_DRAW_CURSORS).chain_from(h_draw_cursors).fnptr!(); }
+        try { return (_draw_cursors_next ??= at<Int0Fn>(OFF_DRAW_CURSORS).chain_from(h_draw_cursors).fnptr!)(); }
         finally { _cursors.EndDraw(was); }
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_shape_cursor(int kind, int x, int y) {
-        Int3Fn orig = at<Int3Fn>(OFF_SHAPE_CURSOR).chain_from(h_shape_cursor).fnptr!;
+        Int3Fn orig = _shape_cursor_next ??= at<Int3Fn>(OFF_SHAPE_CURSOR).chain_from(h_shape_cursor).fnptr!;
         int g = _cursors.NextShape();
         if (g == CursorSlots.NONE) { return orig(kind, x, y); }
         push(g);
@@ -526,18 +532,19 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
                                                                 // player's rect (+0x14 x, +0x18 y, +0xc w, +0x10 h), as IggyMenu_setViewport's tail does (0x00a28fde)
 
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void IggySetFieldsFn(nint player, int x, int y, int w, int h);
+    private static IggySetFieldsFn? _iggy_set_fields;             // not hooked here: the function's entry (resolved once)
 
     private static void iggy_set_fields(nint menu, int x, int y, int w, int h) {
         nint player = *(nint*)(menu + 0x6C);
         if (player == 0) { return; }
-        at<IggySetFieldsFn>(OFF_IGGY_SET_FIELDS).fnptr!(player, x, y, w, h);
+        (_iggy_set_fields ??= at<IggySetFieldsFn>(OFF_IGGY_SET_FIELDS).fnptr!)(player, x, y, w, h);
     }
 
     /// <summary>IggyMenu_setViewport: every Iggy movie's rect from the manager's rect and its own fractions. For the
     ///     autosave chocobo (scene +0x10ddc) the result is moved by system.autosave_icon's shift.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_iggy_menu_viewport(nint menu, int x, int y, int w, int h) {
-        IggyMenuViewportFn orig = at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).chain_from(h_iggy_menu_viewport).fnptr!;
+        IggyMenuViewportFn orig = _iggy_menu_viewport_next ??= at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).chain_from(h_iggy_menu_viewport).fnptr!;
         int rv = orig(menu, x, y, w, h);
         try {
             byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
@@ -594,7 +601,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_guide_screen(nint guide, float* scale, float* offset) {
-        at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr!(guide, scale, offset);
+        (_guide_screen_next ??= at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr!)(guide, scale, offset);
         float dx = _minimap_dx;
         if (offset != null) {
             if (dx != 0f) { offset[0] += MinimapAnchor.GuideDx(dx); }

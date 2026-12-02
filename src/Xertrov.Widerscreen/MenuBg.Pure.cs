@@ -26,6 +26,29 @@ internal readonly record struct MenuBgTransform(float ScaleX, float ScaleY, floa
 /// <summary>One vertex of a piece: position in PS2 units (the draw's screen mapping) and the art texel it shows.</summary>
 internal readonly record struct BgVertex(float X, float Y, float U, float V);
 
+/// <summary>One kind-4 quad of a piece, as <see cref="MenuBg.FanQuads"/> builds it (step 6c).</summary>
+internal readonly record struct MenuBgQuad(BgVertex A, BgVertex B, BgVertex C, BgVertex D);
+
+/// <summary>One blur tap with every quad drawn with it (step 6c): the cached geometry of a menu background.</summary>
+internal readonly record struct MenuBgDraw((float Du, float Dv) Tap, MenuBgQuad[] Quads);
+
+/// <summary>The menu background's geometry for the last inputs (step 6c): rebuilt only when the blur, the fill scale,
+///     the transform or a strip width changes. The menu draw takes it from here, so nothing is allocated per draw.</summary>
+internal sealed class MenuBgGeometryCache {
+    private readonly record struct Key(float Blur, double Fill, MenuBgTransform Transform, float SideUi, float VerticalUi);
+    private Key _key = new(float.NaN, 0.0, MenuBgTransform.Identity, -1f, -1f);
+    private MenuBgDraw[] _draws = [];
+
+    /// <summary>The draws for these inputs: the same array until an input changes (treat it as read-only).</summary>
+    public MenuBgDraw[] Get(float blur, double fill, MenuBgTransform transform, float side_ui, float vertical_ui) {
+        blur = float.IsFinite(blur) ? Math.Clamp(blur, 0f, MenuBg.MAX_BLUR) : 0f;
+        transform = transform.Sane();
+        var key = new Key(blur, fill, transform, side_ui, vertical_ui);
+        if (key != _key) { _key = key; _draws = MenuBg.Geometry(blur, fill, transform, side_ui, vertical_ui); }
+        return _draws;
+    }
+}
+
 internal static class MenuBg {
     public const float UI_W = 1920f, UI_H = 1080f;
     public const float PS2_PER_UI_X = 1f / 3.75f, PS2_PER_UI_Y = 1f / 2.5961537f;
@@ -45,6 +68,25 @@ internal static class MenuBg {
         int i = 0;
         for (int dy = -1; dy <= 1; dy++) { for (int dx = -1; dx <= 1; dx++) { o[i++] = (dx * s, dy * s); } }
         return o;
+    }
+
+    /// <summary>Everything the background's draw needs that does not depend on the fade (step 6c): per tap, its offset
+    ///     and the pieces' quads, in draw order (taps outer, pieces, fan quads inner, as before the cache). Empty when
+    ///     nothing draws (no strips, or the transform moves the art off both strips).</summary>
+    public static MenuBgDraw[] Geometry(float blur, double fill, MenuBgTransform t, float side_ui, float vertical_ui) {
+        (float Du, float Dv)[] taps = TapOffsets(blur);
+        float inset = Math.Min(Math.Max(float.IsFinite(blur) ? blur : 0f, 0f), MAX_BLUR);
+        List<BgVertex[]> pieces = Pieces(fill, t, side_ui, Fills.ART_U, Fills.ART_V, inset, vertical_ui);
+        if (pieces.Count == 0) { return []; }
+        var draws = new MenuBgDraw[taps.Length];
+        for (int i = 0; i < taps.Length; i++) {
+            var quads = new List<MenuBgQuad>();
+            foreach (BgVertex[] poly in pieces) {
+                foreach ((BgVertex a, BgVertex b, BgVertex c, BgVertex d) in FanQuads(poly)) { quads.Add(new(a, b, c, d)); }
+            }
+            draws[i] = new(taps[i], quads.ToArray());
+        }
+        return draws;
     }
 
     /// <summary>The affine map from the unscaled art (UI units about the box centre, y down) to the screen (UI units):

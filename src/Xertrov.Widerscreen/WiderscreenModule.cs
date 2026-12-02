@@ -211,6 +211,16 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate float GetCamFovFn();
     private MagicLoadFn? _magic_load_next;
     private GetCamFovFn? _get_cam_fov_next;
+    // step 6c: the other hooks' next links and the direct callees of the update path, resolved once on first use (a
+    // chain never changes after init and a callee's entry never moves; see WiderscreenModule.Ui.cs)
+    private SetResScaleFn? _set_res_scale_next;
+    private SetCamAspectFn? _set_cam_aspect_next, _set_cam_aspect_entry, _set_cam_fov_entry;
+    private IggyViewportFn? _iggy_viewport_next;
+    private CreateWindowFn? _create_window_next;
+    private ApplyScreenModeFn? _apply_screen_mode_next;
+    private SetDisplayModeFn? _set_display_mode_next;
+    private VideoPageInitFn? _video_page_init_next;
+    private VoidFn? _sync_render, _graphic_resize;
     private int _magic_load_depth;
     private nint _last_fov_camera;
     private CameraFovSample _last_fov_sample;
@@ -293,7 +303,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             }
         }
         catch (Exception e) { _logger.Error($"create_window: {e.Message}"); }
-        int result = at<CreateWindowFn>(OFF_CREATE_WINDOW).chain_from(h_create_window).fnptr!(window, suffix);
+        int result = (_create_window_next ??= at<CreateWindowFn>(OFF_CREATE_WINDOW).chain_from(h_create_window).fnptr!)(window, suffix);
         if (_window_hooks && result >= 0 && window != 0 && *(byte**)window is var desc && desc != null
             && *(nint*)(desc + 0x28) == 0) {               // do not modify a supplied HWND
             _resize_window = *FhUtil.ptr_at<nint>(OFF_G_HWND);
@@ -318,7 +328,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             res[0] = (short)want.H; res[1] = (short)want.W;
         }
         try {
-            at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).chain_from(h_apply_screen_mode).fnptr!();
+            (_apply_screen_mode_next ??= at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).chain_from(h_apply_screen_mode).fnptr!)();
             if (_window_hooks) { make_window_resizable(); }
             // The window now takes the size the game asked for, not a dragged one: the commit that applies it
             // must not make it the session size.
@@ -345,7 +355,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _logger.Info(DisplayModePolicy.Log(plan, pick, _session_size));
         _session_size = plan.DropsSession ? SizeI.Zero : _session_size;
         _game_sized = true;
-        return at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!(renderer, plan.Size.W, plan.Size.H);
+        return (_set_display_mode_next ??= at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!)(renderer, plan.Size.W, plan.Size.H);
     }
 
     /// <summary>Video-page crash guard (header, VideoPage.Pure.cs): before the page is built, an out-of-range selected
@@ -368,7 +378,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         }
         catch (Exception e) { _logger.Error($"video page guard: {e.Message}"); }
         try {
-            at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).chain_from(h_video_page_init).fnptr!(menu);
+            (_video_page_init_next ??= at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).chain_from(h_video_page_init).fnptr!)(menu);
         }
         finally {
             // the stand-in was for this call only: the game gets its own list and count back (it frees the list on a
@@ -471,7 +481,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     ///     slot follows it; otherwise the slot goes back to 16/9.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_set_resolution_scale(nint scene) {
-        at<SetResScaleFn>(OFF_SET_RES_SCALE).chain_from(h_set_resolution_scale).fnptr!(scene);
+        (_set_res_scale_next ??= at<SetResScaleFn>(OFF_SET_RES_SCALE).chain_from(h_set_resolution_scale).fnptr!)(scene);
         if (expands_scene && scene != 0) {
             try {
                 byte* app = app_ptr();
@@ -494,7 +504,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_set_camera_aspect(nint scene, float a) {
         _last_frustum_aspect = a;
-        at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).chain_from(h_set_camera_aspect).fnptr!(scene, a);
+        (_set_cam_aspect_next ??= at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).chain_from(h_set_camera_aspect).fnptr!)(scene, a);
         _minimap_widened = false;                           // the original just stored the stock aspect
         if (!expands_scene || scene == 0) { return; }
         try { widen_cameras((byte*)scene, a); }
@@ -587,9 +597,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     ///     frustum aspect the game used.</summary>
     private void reapply_camera(byte* scene) {
         if (scene == null || float.IsNaN(_last_frustum_aspect)) { return; }
-        at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).fnptr!((nint)scene, _last_frustum_aspect);
+        (_set_cam_aspect_entry ??= at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).fnptr!)((nint)scene, _last_frustum_aspect);
         if ((nint)scene == _last_fov_scene && _wide3d_hooks) {
-            at<SetCamAspectFn>(OFF_SET_CAM_FOV).fnptr!((nint)scene, _last_fov_input);
+            (_set_cam_fov_entry ??= at<SetCamAspectFn>(OFF_SET_CAM_FOV).fnptr!)((nint)scene, _last_fov_input);
         }
     }
 
@@ -614,7 +624,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                 : Coordinates.OutputViewport(new SizeI(full_w, full_h));
             if (!r.Size.IsEmpty) { x = r.X; y = r.Y; w = r.W; h = r.H; }
         }
-        at<IggyViewportFn>(OFF_IGGY_VIEWPORT).chain_from(h_iggy_viewport).fnptr!(iggy, x, y, w, h, full_w, full_h);
+        (_iggy_viewport_next ??= at<IggyViewportFn>(OFF_IGGY_VIEWPORT).chain_from(h_iggy_viewport).fnptr!)(iggy, x, y, w, h, full_w, full_h);
     }
 
     private void set_output_aspect(float aspect) {
@@ -636,8 +646,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             if (!expands_scene) { restore_output_aspect(); }
             return;                                         // no scene yet: setResolutionScale applies it at init
         }
-        at<VoidFn>(OFF_SYNC_RENDER).fnptr!();
-        at<VoidFn>(OFF_GRAPHIC_RESIZE).fnptr!();
+        (_sync_render ??= at<VoidFn>(OFF_SYNC_RENDER).fnptr!)();
+        (_graphic_resize ??= at<VoidFn>(OFF_GRAPHIC_RESIZE).fnptr!)();
         reapply_camera(scene);
         _refits++;
         _logger.Info($"re-fit #{_refits}: {WsState.Name(applied.Kind)} ({WsState.Name(applied.Reason)}), scene target " +
