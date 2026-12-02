@@ -375,26 +375,34 @@ internal static class Dream {
 ///     fill error) the stock records are put back and the filter is the game's own box-sized one again.</summary>
 internal sealed class DreamStock {
     private readonly float[] _recs = new float[Dream.REC_FLOATS * Dream.REC_COUNT];
-    private bool _saved;
+    private bool _saved, _spark_saved;
 
     public bool Saved => _saved;
 
-    /// <summary>Keeps the four records (grain, vignette, sepia, spark) as they are now.</summary>
-    public void Save(ReadOnlySpan<float> grain, ReadOnlySpan<float> vignette, ReadOnlySpan<float> sepia, ReadOnlySpan<float> spark) {
+    /// <summary>Keeps the three layer records (grain, vignette, sepia) as they are now: the game rewrites them every
+    ///     frame it draws, so right after its call they are its own.</summary>
+    public void Save(ReadOnlySpan<float> grain, ReadOnlySpan<float> vignette, ReadOnlySpan<float> sepia) {
         grain.CopyTo(_recs.AsSpan(0 * Dream.REC_FLOATS, Dream.REC_FLOATS));
         vignette.CopyTo(_recs.AsSpan(1 * Dream.REC_FLOATS, Dream.REC_FLOATS));
         sepia.CopyTo(_recs.AsSpan(2 * Dream.REC_FLOATS, Dream.REC_FLOATS));
-        spark.CopyTo(_recs.AsSpan(3 * Dream.REC_FLOATS, Dream.REC_FLOATS));
         _saved = true;
     }
 
-    /// <summary>Puts the kept records back. False (and nothing written) when none were kept.</summary>
+    /// <summary>Keeps the spark record as it is now. The game rewrites it only on its spark frames, so the caller does
+    ///     this right after one, before it moves the sparks.</summary>
+    public void SaveSpark(ReadOnlySpan<float> spark) {
+        spark.CopyTo(_recs.AsSpan(3 * Dream.REC_FLOATS, Dream.REC_FLOATS));
+        _spark_saved = true;
+    }
+
+    /// <summary>Puts the kept records back (the spark record only if one was kept). False (and nothing written) when
+    ///     no layer was kept.</summary>
     public bool Restore(Span<float> grain, Span<float> vignette, Span<float> sepia, Span<float> spark) {
         if (!_saved) { return false; }
         _recs.AsSpan(0 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(grain);
         _recs.AsSpan(1 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(vignette);
         _recs.AsSpan(2 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(sepia);
-        _recs.AsSpan(3 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(spark);
+        if (_spark_saved) { _recs.AsSpan(3 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(spark); }
         _saved = false;
         return true;
     }

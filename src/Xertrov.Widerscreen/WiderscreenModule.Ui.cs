@@ -737,6 +737,7 @@ public sealed unsafe partial class WiderscreenModule {
             if (*FhUtil.ptr_at<ushort>(OFF_G_SPARK_COUNTER) == 1) {
                 nint* dirt = FhUtil.ptr_at<nint>(OFF_DREAM_TEX_DIRT);
                 float* rec = FhUtil.ptr_at<float>(OFF_DREAM_REC_SPARK);
+                _dream_stock.SaveSpark(dream_rec(3));          // the game's own spark record, before it is moved
                 int a = Dream.Alpha(Dream.SPARK_BYTE, gated, fade);
                 for (int i = 0; i < 3; i++) {
                     float x = Dream.SparkX(_spark_rng.NextDouble(), k), y = Dream.TallY((float)(_spark_rng.NextDouble() * UiMath.PS2_H), _ui_ky);
@@ -753,8 +754,9 @@ public sealed unsafe partial class WiderscreenModule {
 
     /// <summary>Step 6c: the pause branch (g_PauseOn) draws the saved records as they are. The stock records are kept
     ///     from every widened frame and put back whenever the fills stop (update_ui, a fill error), so the filter is the
-    ///     game's own box-sized one again if fix.fills or fix.ui goes off while the game is paused.</summary>
-    private void save_dream_stock() => _dream_stock.Save(dream_rec(0), dream_rec(1), dream_rec(2), dream_rec(3));
+    ///     game's own box-sized one again if fix.fills or fix.ui goes off while the game is paused. The spark record is
+    ///     kept on the game's spark frames only (it is rewritten then and the mod moves it afterwards).</summary>
+    private void save_dream_stock() => _dream_stock.Save(dream_rec(0), dream_rec(1), dream_rec(2));
 
     private void restore_dream_stock() {
         if (_dream_stock.Saved) { _dream_stock.Restore(dream_rec(0), dream_rec(1), dream_rec(2), dream_rec(3)); }

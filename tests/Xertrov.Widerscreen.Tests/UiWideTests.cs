@@ -545,7 +545,7 @@ public class DreamTests {
         sepia[7] = 1.5f; spark[0] = 100f;
         Assert.False(stock.Restore(grain, vignette, sepia, spark));   // nothing kept yet: nothing is touched
         Assert.Equal(StockRecord(), grain);
-        stock.Save(grain, vignette, sepia, spark);
+        stock.Save(grain, vignette, sepia);
         Dream.Widen(grain, 0x1e, 2.0, 16.0 / 9.0, true);
         Dream.Widen(vignette, 0xc8, 2.0, 16.0 / 9.0, false);
         Assert.True(stock.Saved);
@@ -553,9 +553,20 @@ public class DreamTests {
         Assert.Equal(StockRecord(), grain);
         Assert.Equal(StockRecord(), vignette);
         Assert.Equal(1.5f, sepia[7]);                                 // untouched records are copied as they were
-        Assert.Equal(100f, spark[0]);
+        Assert.Equal(100f, spark[0]);                                 // no spark record kept: the spark is left alone
         Assert.False(stock.Saved);
         Assert.False(stock.Restore(grain, vignette, sepia, spark));   // once
+
+        // the spark record is kept on the game's spark frames only: back to the game's, not to an older frame's
+        stock.Save(grain, vignette, sepia);
+        stock.SaveSpark(spark);
+        spark[0] = 700f;
+        Assert.True(stock.Restore(grain, vignette, sepia, spark));
+        Assert.Equal(100f, spark[0]);
+        stock.Save(grain, vignette, sepia);                           // a later frame, no spark: the last kept spark returns
+        spark[0] = 900f;
+        Assert.True(stock.Restore(grain, vignette, sepia, spark));
+        Assert.Equal(100f, spark[0]);
     }
 
     [Fact]
