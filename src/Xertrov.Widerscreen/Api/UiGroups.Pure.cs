@@ -43,7 +43,9 @@ public static class UiGroups {
     public const string MsgWindow = "msg.window";
     /// <summary>Choice lists and the hand cursor inside a message window. Follows <see cref="MsgWindow"/>.</summary>
     public const string MsgChoice = "msg.choice";
-    /// <summary>Subtitles over movies (TODrawMovieMessage). Natural anchor: centre. Reserved: not placed yet (IsPlaced false).</summary>
+    /// <summary>Subtitles over movies: the message window the event script opens during an FMV. Natural anchor: centre
+    ///     (bottom, step 5b). Reserved: <see cref="IWiderscreenLayout.IsPlaced"/> is false until the hook that marks it is
+    ///     confirmed live (step 6c); callbacks still see it.</summary>
     public const string MsgMovieText = "msg.movie_text";
 
     // menus

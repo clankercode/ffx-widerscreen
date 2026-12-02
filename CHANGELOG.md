@@ -60,6 +60,11 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   `battle.help`'s natural anchor is now left (with the command window; it was centre).
 - `settings.tiers.json` next to the manifest: each setting tagged standard, advanced or dev for settings UIs.
 
+### Changed
+
+- Internal: the movie subtitle's UI group (`msg.movie_text`) is now marked where the subtitle is really drawn (the
+  message-window draw while a movie plays); it is still reported as not placed until that is confirmed live.
+
 ### Fixed
 
 - Video-page crash guard (`fix.videopage`, default on): at a resolution the game's Video page does not list (any size

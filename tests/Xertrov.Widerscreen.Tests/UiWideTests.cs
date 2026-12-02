@@ -492,3 +492,17 @@ public class DreamTests {
         Assert.Equal(768f, Dream.SparkX(1.0, 2.0));
     }
 }
+
+public class UiFixSwitchTests {
+    [Theory]
+    [InlineData(WiderscreenMode.Full, true, true)]
+    [InlineData(WiderscreenMode.Full, false, false)]
+    [InlineData(WiderscreenMode.DependencyOnly, true, false)]
+    [InlineData(WiderscreenMode.DependencyOnly, false, false)]
+    public void ui_fix_is_on_in_full_mode_with_fix_ui(WiderscreenMode mode, bool fix_ui, bool want) {
+        // step 6c: the FMV subtitle's group needs "fix.ui on" whatever the picture (movies are pillarboxed)
+        WsConfig cfg = WsConfig.Default with { Mode = mode, FixUi = fix_ui };
+        Assert.Equal(want, UiMath.UiFixOn(cfg));
+        Assert.False(UiMath.Active(cfg, true, new SizeI(2560, 1080)) && !want);   // active implies on
+    }
+}

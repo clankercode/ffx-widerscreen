@@ -99,9 +99,18 @@ internal static class BlitzHud {
 ///     draws its subtitle through TODrawWindow(0) and TODrawMessage(0), whose hooks would mark it msg.window; inside
 ///     msg.movie_text they keep msg.movie_text, so that group's placement reaches the subtitle (fix round 1 re-review M2).</summary>
 internal static class GroupStack {
-    /// <summary>The group for a TO window draw whose own group is <paramref name="own"/>, while
-    ///     <paramref name="current"/> is the innermost pushed group (-1 for none).</summary>
-    public static int Window(int current, int own, int movie_text) => current == movie_text ? movie_text : own;
+    public const int NO_GROUP = -1;
+
+    /// <summary>The group for a TO window draw (the TODrawWindow / TODrawMessage hooks) whose own group is
+    ///     <paramref name="own"/>, while <paramref name="current"/> is the innermost pushed group (<see cref="NO_GROUP"/>
+    ///     for none). Inside the movie subtitle's draw (<paramref name="current"/> is <paramref name="movie_text"/>) it
+    ///     stays there. Step 6c: TODrawMessageWindow draws the message windows at top level (nothing pushed), and while a
+    ///     movie plays that window is the FMV subtitle, so with <paramref name="movie_subtitle"/> it takes
+    ///     <paramref name="movie_text"/>; everything else keeps its own group.</summary>
+    public static int Window(int current, int own, int msg_window, int movie_text, bool movie_subtitle) =>
+        current == movie_text ? movie_text
+        : current == NO_GROUP && own == msg_window && movie_subtitle ? movie_text
+        : own;
 }
 
 /// <summary>Which groups widerscreen places, and what each can do (review M2).</summary>
@@ -111,27 +120,30 @@ internal static class UiGroupSupport {
     public enum Caps { None = 0, Offset = 1, Scale = 2, Hide = 4, All = Offset | Scale | Hide }
 
     /// <summary>The groups a hook marks (Tk quads: everything; the minimap and the autosave icon: offsets only).
-    ///     menu.backdrop is not here: fills always draw full width, outside every group (L8).</summary>
-    public static Caps Of(string id) => id switch {
+    ///     menu.backdrop is not here: fills always draw full width, outside every group (L8).
+    ///     <paramref name="movie_text"/>: whether msg.movie_text is placeable now (step 6c: the hook that marks the FMV
+    ///     subtitle is in, but the group stays "not placed" until that is shown live; a dev setting is the switch).</summary>
+    public static Caps Of(string id, bool movie_text = false) => id switch {
         UiGroups.BattleCommand or UiGroups.BattleCommandRight or UiGroups.BattlePartyHp or UiGroups.BattleTurnOrder
             or UiGroups.BattleHelp or UiGroups.BattleInfo or UiGroups.BattleSimpleHelp or UiGroups.BattleLimit
             or UiGroups.BattleScan or UiGroups.MsgWindow or UiGroups.MsgChoice
             or UiGroups.MenuMain => Caps.All,
-        // msg.movie_text is marked (TODrawMovieMessage, GroupStack.Window) but not placed: live (fix round 2, 5120x1440,
-        // dev.probe.movie_text_dy 200) the movie subtitle did not move, so its quads do not reach the captured Tk record
-        // path; reported not placed until a hook that moves it is shown live (re-review M2)
+        // msg.movie_text (the FMV subtitle): step 6c found the draw that reaches the Tk record path (TODrawWindow /
+        // TODrawMessage at top level while a movie plays; the old TODrawMovieMessage hook never ran on PC) and hooks
+        // it; placed only with the switch above until a live check shows the subtitle move (re-review M2, step 5)
+        UiGroups.MsgMovieText when movie_text => Caps.All,
         UiGroups.BlitzNarration or UiGroups.BlitzChoices => Caps.All,
         // plates mix Tk names and event sprites (offset only), so the pair takes offsets only and stays together
         UiGroups.FieldMinimap or UiGroups.SystemAutosaveIcon or UiGroups.BlitzPlates or UiGroups.BlitzScore => Caps.Offset,
         _ => Caps.None,
     };
 
-    public static bool IsPlaced(string id) => Of(id) != Caps.None;
+    public static bool IsPlaced(string id, bool movie_text = false) => Of(id, movie_text) != Caps.None;
 
     /// <summary>The placement as applied: the identity for a group not placed; a scale or hide the group cannot do is
     ///     dropped. <see cref="UiPlacement.IsApplied"/> says whether nothing had to be dropped.</summary>
-    public static UiPlacement Applied(string id, UiPlacement wanted) {
-        Caps c = Of(id);
+    public static UiPlacement Applied(string id, UiPlacement wanted, bool movie_text = false) {
+        Caps c = Of(id, movie_text);
         if (c == Caps.None) { return UiPlacement.Identity; }
         UiPlacement p = wanted;
         bool ok = true;
