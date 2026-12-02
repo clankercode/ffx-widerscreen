@@ -8,7 +8,11 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ### Added
 
-- Public API v1.4, additive: `UiGroupCaps` and the UI group facts `UiGroups.Capabilities(id)` (what a placement for a
+- Public API v1.4, additive (the member-by-member list is in docs/api.md): `WiderscreenState.IsWide`;
+  `IWiderscreenPolicy.ForcePillarbox`; `IWiderscreenPatches` (`Patches`, `Find`, `Register`) with `PatchRequest`,
+  `PatchInfo` (with `Owner`), `PatchStatus`, `PatchKind` and `WiderscreenPatchIds`; `IWiderscreenHooks.CurrentUiGroup`;
+  the UI group facts and the coordinate overloads below.
+- UI group facts (API 1.4): `UiGroupCaps` and the UI group facts `UiGroups.Capabilities(id)` (what a placement for a
   group can do: offsets only, everything, or nothing for a reserved id) and `UiGroups.NaturalAnchor(id)` (where the
   ui.spread setting moves a group); `Coordinates.AnchorShiftPx`, `ToScreen` and `FromScreen` with an anchor on each
   axis and a spread (to place an overlay where widerscreen places a group, tall pictures included; the 1.0 members are
