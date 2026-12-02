@@ -234,7 +234,7 @@ public sealed unsafe partial class WiderscreenModule {
         _cull_y_bias = UiMath.VerticalExtentPs2Ceil(_ui_ky);
         apply_cull_y_patch(_cull_y_bias);
         apply_bar_patch(_bar_bias);
-        if (!_fills_active) { set_dream_alphas(false); }   // the game's own draws back whenever the fills stop
+        if (!_fills_active) { set_dream_alphas(false); restore_dream_stock(); }   // the game's own draws back whenever the fills stop
         update_esc_strips();
     }
 
@@ -694,6 +694,8 @@ public sealed unsafe partial class WiderscreenModule {
     private readonly Random _spark_rng = new();             // the game's rand() sequence is left alone
     private bool _dream_patch_ok = true;
     private bool _dream_zeroed;                             // the alpha imm32 at 0x0063df89 holds 0 now
+    private readonly DreamStock _dream_stock = new();       // step 6c: the game's own records, put back when the fills stop
+    private static readonly nint[] DREAM_RECS = [OFF_DREAM_REC_NOISE, OFF_DREAM_REC_VIGN, OFF_DREAM_REC_SEPIA, OFF_DREAM_REC_SPARK];
 
     /// <summary>graphicDrawDream, wide (Max's rule: a translucent filter covers 100 % of the target). While the fills
     ///     apply, the layer alphas' imm32 is 0, so the game's box-sized draws are invisible; after the call the layers
@@ -708,13 +710,14 @@ public sealed unsafe partial class WiderscreenModule {
     private void draw_dream() {
         var (extent_x, ey) = fill_extent();
         bool wide = (extent_x > 0 || ey > 0) && set_dream_alphas(true);
-        if (!wide) { set_dream_alphas(false); }
+        if (!wide) { set_dream_alphas(false); restore_dream_stock(); }   // step 6c: stock records while the fills are off
         (_dream_draw_next ??= at<VoidFn>(OFF_DRAW_DREAM).chain_from(h_draw_dream).fnptr!)();
         if (!wide || *FhUtil.ptr_at<int>(OFF_G_PAUSE_ON) != 0) { return; }   // paused: the saved (widened) records drew
         try {
             int map = *FhUtil.ptr_at<int>(OFF_G_MAP_ID), level = *FhUtil.ptr_at<int>(OFF_G_DREAM_LEVEL);
             int scen = (ushort)(_scenario_flag ??= at<IntFn>(OFF_SCENARIO_FLAG).fnptr!)();
             float fade = *FhUtil.ptr_at<float>(OFF_G_DREAM_FADE);
+            save_dream_stock();                             // step 6c: as the game just wrote them, before widening
             if (!Dream.Draws(map, scen, level, *FhUtil.ptr_at<int>(OFF_G_DREAM_FLAG), fade)) { return; }
             bool gated = Dream.Gated(map, scen, level);
             double k = _ui_k;
@@ -739,7 +742,18 @@ public sealed unsafe partial class WiderscreenModule {
                 }
             }
         }
-        catch (Exception ex) { _logger.Error($"dream filter: {ex.Message}"); fills_failed(); set_dream_alphas(false); }
+        catch (Exception ex) { _logger.Error($"dream filter: {ex.Message}"); fills_failed(); set_dream_alphas(false); restore_dream_stock(); }
+    }
+
+    private Span<float> dream_rec(int i) => new(FhUtil.ptr_at<float>(DREAM_RECS[i]), Dream.REC_FLOATS);
+
+    /// <summary>Step 6c: the pause branch (g_PauseOn) draws the saved records as they are. The stock records are kept
+    ///     from every widened frame and put back whenever the fills stop (update_ui, a fill error), so the filter is the
+    ///     game's own box-sized one again if fix.fills or fix.ui goes off while the game is paused.</summary>
+    private void save_dream_stock() => _dream_stock.Save(dream_rec(0), dream_rec(1), dream_rec(2), dream_rec(3));
+
+    private void restore_dream_stock() {
+        if (_dream_stock.Saved) { _dream_stock.Restore(dream_rec(0), dream_rec(1), dream_rec(2), dream_rec(3)); }
     }
 
     /// <summary>The layer alphas' imm32 at 0x0063df89: 0 (<paramref name="zero"/>) or the original 0x5ac81e6e, checked
@@ -764,18 +778,10 @@ public sealed unsafe partial class WiderscreenModule {
         return zero;
     }
 
-    /// <summary>One saved dream record widened in place: x0/x1 about the centre by k, its two colour alphas set, and
-    ///     for the tiled grain the u span scaled by k (a 0..1 texture stretches with the quad).</summary>
-    private static void widen_dream_record(nint rec_off, int alpha, double k, double ky, bool tiled) {
-        float* q = FhUtil.ptr_at<float>(rec_off);
-        q[0] = Dream.WideX(0f, k); q[8] = Dream.WideX(UiMath.PS2_W, k);
-        q[1] = Dream.TallY(0f, ky); q[9] = Dream.TallY(UiMath.PS2_H, ky);
-        if (tiled) {
-            (q[2], q[10]) = Dream.WideU(q[2], q[10], k);
-            (q[3], q[11]) = Dream.WideU(q[3], q[11], ky);
-        }
-        ((int*)q)[7] = alpha; ((int*)q)[15] = alpha;
-    }
+    /// <summary>One saved dream record widened in place (Dream.Widen: the window edges, at least as far as the flat
+    ///     fills' strips; the two colour alphas; the tiled grain's u and v spans scaled).</summary>
+    private static void widen_dream_record(nint rec_off, int alpha, double k, double ky, bool tiled) =>
+        Dream.Widen(new Span<float>(FhUtil.ptr_at<float>(rec_off), Dream.REC_FLOATS), alpha, k, ky, tiled);
 
     /// <summary>A saved 0x98-byte record drawn as the game draws it: graphicDrawUIElement(rec, texture name, 1, 0, 0).</summary>
     private void draw_ui_record(nint rec_off, nint tex) =>

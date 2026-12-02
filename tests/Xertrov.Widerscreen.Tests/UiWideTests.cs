@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Xertrov.Widerscreen.Api;
 using Xunit;
 
@@ -415,6 +416,14 @@ public class GameSideAddressTests {
         Assert.Contains("OFF_CULL_POPUP      = 0x39F947", s);   // 0x0079f945 81 fb 00 02 00 00
     }
 
+    [Fact]
+    public void dream_alpha_immediate_is_the_layer_alphas_mov() {
+        // 0x0063df83 c7 85 90 fd ff ff 6e 1e c8 5a: the imm32 sits 6 bytes after the opcode pair set_dream_alphas checks
+        string s = Ui();
+        Assert.Contains("OFF_DREAM_ALPHAS    = 0x23DF89", s);
+        Assert.Contains("OFF_DRAW_DREAM      = 0x23DF70", s);
+    }
+
     private static string SrcDir() {
         string dir = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(dir, "Xertrov.Widerscreen.slnx"))) { dir = Path.GetDirectoryName(dir)!; }
@@ -476,6 +485,77 @@ public class DreamTests {
             Assert.Equal(512f + e, Dream.WideX(512f, k), 3);          // right window edge
             Assert.Equal(256f, Dream.WideX(256f, k));
         }
+    }
+
+    // ---- step 6c: bd4a024 review L2, L4, L5 ----
+
+    private static float[] StockRecord() {
+        // a layer record as the game writes it: the box 0,0..512,416; uv 0..1.875 x 0..1 (the grain's tiling)
+        var r = new float[Dream.REC_FLOATS];
+        r[8] = 512f; r[9] = 416f; r[10] = 1.875f; r[11] = 1f;
+        return r;
+    }
+
+    [Fact]
+    public void layers_reach_at_least_the_flat_fills_strips() {
+        // the flat fills cover the side extent rounded up; a filter layer must never stop inside them (L4), and goes
+        // no further than one PS2 unit past them
+        foreach (double k in new[] { 1.0, (21.0 / 9.0) / (16.0 / 9.0), 4.0 / 3.0, (32.0 / 9.0) / (16.0 / 9.0), 2.0 }) {
+            int e = UiMath.SideExtentPs2Ceil(k);
+            (float x0, float x1) = Dream.LayerX(k);
+            Assert.True(x0 <= -e && x1 >= 512 + e, $"k {k:0.####}: {x0}..{x1}, strips to {-e}..{512 + e}");
+            Assert.True(x0 >= -e - 1 && x1 <= 512f + e + 1, $"k {k:0.####}: past the strips: {x0}..{x1}");
+        }
+        foreach (double ky in new[] { 1.0, 16.0 / 9.0, 2.0 }) {
+            int e = UiMath.VerticalExtentPs2Ceil(ky);
+            (float y0, float y1) = Dream.LayerY(ky);
+            Assert.True(y0 <= -e && y1 >= 416 + e, $"ky {ky:0.####}: {y0}..{y1}, strips to {-e}..{416 + e}");
+            Assert.True(y0 >= -e - 1 && y1 <= 416f + e + 1, $"ky {ky:0.####}: past the strips: {y0}..{y1}");
+        }
+        Assert.Equal((0f, 512f), Dream.LayerX(1.0));                  // 16:9: the game's own record, untouched
+        Assert.Equal((0f, 416f), Dream.LayerY(1.0));
+    }
+
+    [Fact]
+    public void widen_sets_the_edges_alphas_and_the_grain_span() {
+        float[] grain = StockRecord();
+        Dream.Widen(grain, 0x1e, 2.0, 1.0, tiled: true);
+        Assert.Equal(-256f, grain[0]);                                // 21:9..: the whole window
+        Assert.Equal(512f + 256f, grain[8]);
+        Assert.Equal(0f, grain[1]);
+        Assert.Equal(416f, grain[9]);
+        Assert.Equal(1.875f * 2f, grain[10] - grain[2], 4);           // the grain keeps its texel size
+        Assert.Equal(1f, grain[11] - grain[3], 4);
+        Assert.Equal(0x1e, MemoryMarshal.Cast<float, int>(grain)[7]);
+        Assert.Equal(0x1e, MemoryMarshal.Cast<float, int>(grain)[15]);
+
+        float[] vignette = StockRecord();                             // a 0..1 texture: the quad stretches, not the texels
+        vignette[10] = 1f;
+        Dream.Widen(vignette, 0xc8, 2.0, 1.0, tiled: false);
+        Assert.Equal((0f, 0f, 1f, 1f), (vignette[2], vignette[3], vignette[10], vignette[11]));
+        Assert.Equal(-256f, vignette[0]);
+        Assert.Equal(0xc8, MemoryMarshal.Cast<float, int>(vignette)[7]);
+    }
+
+    [Fact]
+    public void the_stock_records_come_back_when_the_fills_stop() {
+        // L2: the pause branch draws the saved records as they are, so they must be the game's own once the fills are off
+        var stock = new DreamStock();
+        float[] grain = StockRecord(), vignette = StockRecord(), sepia = StockRecord(), spark = StockRecord();
+        sepia[7] = 1.5f; spark[0] = 100f;
+        Assert.False(stock.Restore(grain, vignette, sepia, spark));   // nothing kept yet: nothing is touched
+        Assert.Equal(StockRecord(), grain);
+        stock.Save(grain, vignette, sepia, spark);
+        Dream.Widen(grain, 0x1e, 2.0, 16.0 / 9.0, true);
+        Dream.Widen(vignette, 0xc8, 2.0, 16.0 / 9.0, false);
+        Assert.True(stock.Saved);
+        Assert.True(stock.Restore(grain, vignette, sepia, spark));
+        Assert.Equal(StockRecord(), grain);
+        Assert.Equal(StockRecord(), vignette);
+        Assert.Equal(1.5f, sepia[7]);                                 // untouched records are copied as they were
+        Assert.Equal(100f, spark[0]);
+        Assert.False(stock.Saved);
+        Assert.False(stock.Restore(grain, vignette, sepia, spark));   // once
     }
 
     [Fact]

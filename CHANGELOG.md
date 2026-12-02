@@ -67,6 +67,9 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ### Fixed
 
+- Flashback / dream filter: the layers now reach at least as far as the full-screen fills (no unfiltered sliver at a
+  fractional side extent), and with the fills switched off while the game is paused the filter is the game's own again.
+
 - Video-page crash guard (`fix.videopage`, default on): at a resolution the game's Video page does not list (any size
   outside the display's modes, such as 5120x1440), the game itself could exit with 0xC0000409 as the title loaded. Its
   Video page selected entry -1 of the mode list and formatted the junk before the list into a 12-byte buffer. The page

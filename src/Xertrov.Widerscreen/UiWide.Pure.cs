@@ -22,6 +22,7 @@
 // - Menu backgrounds: TODrawMenuBG 0x008f5c10 = TOMkpShapeXYWHUV(-2, 0, 0, 512, 416, 0, 0, 1920, 1024) (sheet 0x3e82,
 //   u /2048, v /1024); TODrawMenuBGC2 0x008f5c60 the same through TOMkpShapeXYWHUVC2 with colours c0, c1 & 0xff000000.
 
+using System.Runtime.InteropServices;
 using Xertrov.Widerscreen.Api;
 
 namespace Xertrov.Widerscreen;
@@ -330,4 +331,71 @@ internal static class Dream {
 
     /// <summary>A spark's left x for a uniform r in 0..1: the game's r x 512, spread over the window (size kept).</summary>
     public static float SparkX(double r, double k) => WideX((float)(r * UiMath.PS2_W), k);
+
+    // ---- the layer records (step 6c) ----
+
+    /// <summary>One 0x98-byte element record as floats: x0, y0, u0, v0 at +0, colour 0 at +0x10, x1, y1, u1, v1 at +0x20,
+    ///     colour 1 at +0x30.</summary>
+    public const int REC_FLOATS = 0x98 / 4;
+    /// <summary>grain, vignette, sepia, spark.</summary>
+    public const int REC_COUNT = 4;
+
+    /// <summary>A widened layer's x range (PS2 units): the window's edges, and never inside the flat fills' side
+    ///     strips, which reach the side extent rounded up (step 6c, bd4a024 review L4: a fractional extent left an
+    ///     unfiltered sliver at each window edge).</summary>
+    public static (float X0, float X1) LayerX(double k) {
+        int e = UiMath.SideExtentPs2Ceil(k);
+        return (Math.Min(WideX(0f, k), -e), Math.Max(WideX(UiMath.PS2_W, k), UiMath.PS2_W + e));
+    }
+
+    /// <summary>The same above and below the box in a taller window.</summary>
+    public static (float Y0, float Y1) LayerY(double ky) {
+        int e = UiMath.VerticalExtentPs2Ceil(ky);
+        return (Math.Min(TallY(0f, ky), -e), Math.Max(TallY(UiMath.PS2_H, ky), UiMath.PS2_H + e));
+    }
+
+    /// <summary>One layer record widened in place: the window edges (<see cref="LayerX"/>, <see cref="LayerY"/>), the two
+    ///     colour alphas, and for the tiled grain its u and v spans scaled by k / ky (a 0..1 texture stretches with
+    ///     the quad).</summary>
+    public static void Widen(Span<float> rec, int alpha, double k, double ky, bool tiled) {
+        (rec[0], rec[8]) = LayerX(k);
+        (rec[1], rec[9]) = LayerY(ky);
+        if (tiled) {
+            (rec[2], rec[10]) = WideU(rec[2], rec[10], k);
+            (rec[3], rec[11]) = WideU(rec[3], rec[11], ky);
+        }
+        Span<int> words = MemoryMarshal.Cast<float, int>(rec);
+        words[7] = alpha;
+        words[15] = alpha;
+    }
+}
+
+/// <summary>The layer records as the game last wrote them (step 6c, bd4a024 review L2). The game's pause branch draws
+///     the saved records as they are, so when the fills stop while the game is paused (fix.fills or fix.ui off, or a
+///     fill error) the stock records are put back and the filter is the game's own box-sized one again.</summary>
+internal sealed class DreamStock {
+    private readonly float[] _recs = new float[Dream.REC_FLOATS * Dream.REC_COUNT];
+    private bool _saved;
+
+    public bool Saved => _saved;
+
+    /// <summary>Keeps the four records (grain, vignette, sepia, spark) as they are now.</summary>
+    public void Save(ReadOnlySpan<float> grain, ReadOnlySpan<float> vignette, ReadOnlySpan<float> sepia, ReadOnlySpan<float> spark) {
+        grain.CopyTo(_recs.AsSpan(0 * Dream.REC_FLOATS, Dream.REC_FLOATS));
+        vignette.CopyTo(_recs.AsSpan(1 * Dream.REC_FLOATS, Dream.REC_FLOATS));
+        sepia.CopyTo(_recs.AsSpan(2 * Dream.REC_FLOATS, Dream.REC_FLOATS));
+        spark.CopyTo(_recs.AsSpan(3 * Dream.REC_FLOATS, Dream.REC_FLOATS));
+        _saved = true;
+    }
+
+    /// <summary>Puts the kept records back. False (and nothing written) when none were kept.</summary>
+    public bool Restore(Span<float> grain, Span<float> vignette, Span<float> sepia, Span<float> spark) {
+        if (!_saved) { return false; }
+        _recs.AsSpan(0 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(grain);
+        _recs.AsSpan(1 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(vignette);
+        _recs.AsSpan(2 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(sepia);
+        _recs.AsSpan(3 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(spark);
+        _saved = false;
+        return true;
+    }
 }
