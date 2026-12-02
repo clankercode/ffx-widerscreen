@@ -81,7 +81,7 @@ internal static class MinimapScissor {
     /// <summary>Stock minimap top recomputed in the centred band, including the offset where tall.</summary>
     public static int Top(SizeI target, int type, bool blitz) {
         RectI band = Coordinates.Box16x9(target);
-        double base_y = type switch { 1 or 3 => 136, 2 or 4 => blitz ? 316.125 : 384, _ => 0 };
+        double base_y = type switch { 1 or 2 or 3 or 4 when blitz => 316.125, 1 or 3 => 136, 2 or 4 => 384, _ => 0 };
         return band.Y + band.H - (int)(band.H - base_y * band.H / 416.0) - Size(band.W, blitz);
     }
 

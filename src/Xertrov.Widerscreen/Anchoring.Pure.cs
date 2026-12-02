@@ -50,7 +50,7 @@ internal static class UiAnchors {
     };
 
     public static int Sign(Anchor a) => a switch { Anchor.Left => -1, Anchor.Right => 1, _ => 0 };
-    public static VerticalAnchor MinimapVertical(int type, bool blitz) => type switch {
+    public static VerticalAnchor MinimapVertical(int type, bool blitz) => blitz ? VerticalAnchor.Bottom : type switch {
         1 or 3 => VerticalAnchor.Top,
         2 or 4 => VerticalAnchor.Bottom,
         _ => VerticalAnchor.Centre,
