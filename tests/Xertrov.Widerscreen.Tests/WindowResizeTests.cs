@@ -50,6 +50,33 @@ public sealed class WindowResizeTests {
         Assert.False(pending.TryTake(new SizeI(1280, 720), out _));
     }
 
+    [Theory]
+    [InlineData(true, 3440, 1440)]
+    [InlineData(false, 1600, 900)]
+    public void Only_a_mode_switch_discards_the_staged_restore_size(bool switched, int w, int h) {
+        var pending = new PendingWindowSize();
+        pending.Offer(new(1600, 900)); // WM_SIZE from SW_RESTORE, before applyScreenMode
+        SizeI current = new(3440, 1440);
+        pending.Reconcile(switched, current, current); // game WndProc already updated the app size
+        Assert.True(pending.TryTake(new(3400, 1390), out SizeI size));
+        Assert.Equal(new SizeI(w, h), size);
+    }
+
+    [Fact]
+    public void Mode_switch_drops_the_staged_size_even_when_client_cannot_be_polled() {
+        var pending = new PendingWindowSize();
+        pending.Offer(new(1600, 900));
+        pending.Reconcile(true, SizeI.Zero, SizeI.Zero);
+        Assert.True(pending.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData(0x96000000u, false, 1600, 900)] // borderless
+    [InlineData(0x16cf0000u, true, 1600, 900)]  // maximized windowed
+    [InlineData(0x16cf0000u, false, 3440, 1440)]
+    public void Only_an_unmaximized_windowed_commit_updates_the_normal_size(uint style, bool zoomed, int w, int h) =>
+        Assert.Equal(new SizeI(w, h), WindowResizePolicy.NormalAfterCommit(new(1600, 900), new(3440, 1440), style, zoomed));
+
     [Fact]
     public void Policy_uses_next_size_when_crossing_aspect_threshold() {
         var scene = new PolicyInputs(SceneKind.Scene3D, false, false, false);
@@ -160,11 +187,19 @@ public sealed class AltEnterTests {
         Assert.Equal(next, AltEnterPolicy.Next(current, last, enabled: true, busy: false));
 
     [Theory]
-    [InlineData(0, 1600)]
-    [InlineData(1, 0)]
-    [InlineData(2, 0)]
-    public void client_override_is_only_for_returning_to_windowed(int target, int expectedWidth) =>
-        Assert.Equal(expectedWidth, AltEnterPolicy.WindowedOverride(target, new(1600, 900)).W);
+    [InlineData(0, true, true, true, 1600, 900)]
+    [InlineData(0, false, true, true, 2560, 1080)]
+    [InlineData(0, false, false, true, 1920, 1080)]
+    [InlineData(1, true, false, true, 3440, 1440)]
+    [InlineData(2, true, false, true, 3440, 1440)]
+    [InlineData(1, true, true, true, 2560, 1080)]
+    [InlineData(2, true, true, true, 2560, 1080)]
+    [InlineData(1, true, false, false, 1920, 1080)]
+    [InlineData(2, false, false, false, 1920, 1080)]
+    public void chooses_restore_or_override_then_monitor_for_nonwindowed(int target, bool restore, bool explicitSize,
+        bool monitor, int width, int height) =>
+        Assert.Equal(new SizeI(width, height), AltEnterPolicy.RequestedSize(target, restore ? new(1600, 900) : default,
+            explicitSize ? new(2560, 1080) : default, monitor ? new(3440, 1440) : default, new(1920, 1080)));
 
     [Theory]
     [InlineData(0, 1, 1)]
