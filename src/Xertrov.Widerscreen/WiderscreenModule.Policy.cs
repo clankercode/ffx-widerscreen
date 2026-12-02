@@ -7,7 +7,9 @@ namespace Xertrov.Widerscreen;
 ///     stock pillarbox (PolicyOutcome). Called from the game update and from the resize commit path (which covers the
 ///     frames the Esc menu skips the main loop).</summary>
 public sealed unsafe partial class WiderscreenModule : IWiderscreenPolicy {
-    private const nint OFF_SAVE_DATA = 0xD2CA90;    // 0x0112ca90 Globals.save_data (pointer): current_room_id, a ushort, at +0x0
+    // 0x0112ca90: Globals.save_data, a struct in place (not a pointer to one): current_room_id, a ushort, is its
+    // first field. Fahrenheit's own gstate.cs reads it the same way: save_data => FhUtil.ptr_at<SaveData>(0xD2CA90)
+    private const nint OFF_SAVE_DATA = 0xD2CA90;
 
     private readonly PolicyRequests _policy_requests = new();
     private bool _forced_logged;
@@ -16,11 +18,11 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenPolicy {
     /// <inheritdoc />
     public IDisposable ForcePillarbox(PolicyPredicate when, int priority = 0) => _policy_requests.Add(when, priority);
 
-    /// <summary>The save data's current room id (<see cref="PolicyContext.RoomId"/>); 0 before a save is loaded.</summary>
-    private static int room_id() {
-        byte* save = *(byte**)FhUtil.ptr_at<nint>(OFF_SAVE_DATA);
-        return save == null ? 0 : *(ushort*)save;
-    }
+    /// <summary>The save data's current room id (<see cref="PolicyContext.RoomId"/>): a ushort inside the image,
+    ///     so it reads 0 before the game sets it. (The first build of this lane read the struct's first 8 bytes as a
+    ///     pointer and followed it: an access violation on the title screen at boot, which stopped the readout for
+    ///     the session. Found by the live check of item 9.)</summary>
+    private static int room_id() => *FhUtil.ptr_at<ushort>(OFF_SAVE_DATA);
 
     /// <summary>The decision for this update: widerscreen's rule, then the consumer requests (their predicates run
     ///     here, once). One log line when a request starts or stops holding the picture, and one when the holding

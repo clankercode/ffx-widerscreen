@@ -187,6 +187,19 @@ public class PolicyRequestTests {
     }
 
     [Fact]
+    public void the_room_id_is_read_in_place() {
+        // Globals.save_data is a struct at 0x0112ca90 whose first field is the ushort current_room_id (Fahrenheit
+        // gstate.cs: save_data => FhUtil.ptr_at<SaveData>(0xD2CA90)). It is not a pointer to follow: the live check
+        // of item 9 hit an access violation on the title screen at boot when the first build did.
+        string dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Xertrov.Widerscreen.slnx"))) { dir = Path.GetDirectoryName(dir)!; }
+        string policy = File.ReadAllText(Path.Combine(dir, "src", "Xertrov.Widerscreen", "WiderscreenModule.Policy.cs"));
+        Assert.Contains("private static int room_id() => *FhUtil.ptr_at<ushort>(OFF_SAVE_DATA);", policy);
+        Assert.DoesNotContain("*(byte**)FhUtil.ptr_at<nint>(OFF_SAVE_DATA)", policy);
+        Assert.DoesNotContain("*(nint*)FhUtil.ptr_at", policy);
+    }
+
+    [Fact]
     public void the_published_state_says_whether_the_view_is_wide() {
         // IsWide (API 1.4): a computed convenience over Policy
         foreach (PolicyKind kind in Enum.GetValues<PolicyKind>()) {
