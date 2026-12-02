@@ -165,6 +165,13 @@ public class NumberCullTests {
 
 public class FillsTests {
     [Fact]
+    public void esc_dim_covers_square_strips_but_never_the_iggy_band() {
+        var (top, bottom) = Fills.EscStrips(new SizeI(1080, 1080), new RectI(0, 236, 1080, 607));
+        Assert.Equal(new RectI(0, 0, 1080, 236), top);
+        Assert.Equal(new RectI(0, 843, 1080, 237), bottom);
+    }
+
+    [Fact]
     public void side_strips_cover_the_extent_each_side() {
         (Ps2Rect l, Ps2Rect r) = Fills.Sides(86f, 0f, 416f);
         Assert.Equal(new Ps2Rect(-86f, 0f, 0f, 416f), l);

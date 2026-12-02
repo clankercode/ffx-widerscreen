@@ -7,6 +7,18 @@ public class MenuBgTests {
     private const float AU = 1920f, AV = 1024f;
 
     [Theory]
+    [InlineData(960f, -161.7778f, 577.7778f)]
+    [InlineData(1706.6667f, -449.3827f, 865.3827f)]
+    public void menu_art_fills_tall_strips_without_covering_the_page(float half_height, float y0, float y1) {
+        var p = MenuBg.Pieces(half_height / 540.0, MenuBgTransform.Identity, 0, AU, AV, 18, half_height - 540f);
+        Assert.Equal(2, p.Count);
+        Assert.Equal(y0, p[0].Min(v => v.Y), 3);
+        Assert.Equal(0f, p[0].Max(v => v.Y), 3);
+        Assert.Equal(416f, p[1].Min(v => v.Y), 3);
+        Assert.Equal(y1, p[1].Max(v => v.Y), 3);
+    }
+
+    [Theory]
     [InlineData(1.0, 1.0, 1.0)]
     [InlineData(4.0 / 3.0, 1.0, 4.0 / 3.0)]   // 21:9: fills the width
     [InlineData(2.0, 1.0, 2.0)]               // 32:9

@@ -215,6 +215,9 @@ internal static class Fills {
     public static (Ps2Rect Left, Ps2Rect Right) Sides(float e, float y0, float y1) =>
         (new Ps2Rect(-e, y0, 0f, y1), new Ps2Rect(UiMath.PS2_W, y0, UiMath.PS2_W + e, y1));
 
+    public static (Ps2Rect Top, Ps2Rect Bottom) VerticalStrips(float extent) =>
+        (new(0f, -extent, UiMath.PS2_W, 0f), new(0f, UiMath.PS2_H, UiMath.PS2_W, UiMath.PS2_H + extent));
+
     // ---- the menu background beside the page (MenuBg.Pure.cs): the art sheet, taps, darkening ----
 
     /// <summary>The menu art's sheet coordinates (TODrawMenuBG: u 0..1920 of 2048, v 0..1024 of 1024).</summary>
@@ -258,7 +261,11 @@ internal static class Fills {
     /// <summary>The window strips beside the Iggy rect (window pixels): left and right; empty when the rect fills the
     ///     window.</summary>
     public static (RectI Left, RectI Right) EscStrips(SizeI window, RectI iggy) {
-        if (window.IsEmpty || iggy.W <= 0 || iggy.W >= window.W) { return (RectI.Empty, RectI.Empty); }
+        if (window.IsEmpty || iggy.Size.IsEmpty) { return (RectI.Empty, RectI.Empty); }
+        if (iggy.H < window.H && iggy.W == window.W) {
+            return (new RectI(0, 0, window.W, iggy.Y), new RectI(0, iggy.Bottom, window.W, window.H - iggy.Bottom));
+        }
+        if (iggy.W >= window.W) { return (RectI.Empty, RectI.Empty); }
         return (new RectI(0, 0, iggy.X, window.H), new RectI(iggy.Right, 0, window.W - iggy.Right, window.H));
     }
 }
@@ -294,6 +301,8 @@ internal static class Dream {
 
     /// <summary>A PS2 x widened about the screen centre (256) by k.</summary>
     public static float WideX(float x, double k) => (float)(256.0 + (x - 256.0) * k);
+
+    public static float TallY(float y, double ky) => (float)(208.0 + (y - 208.0) * ky);
 
     /// <summary>A tiled texture's u range scaled about its centre by k (the texel size on screen is kept).</summary>
     public static (float U0, float U1) WideU(float u0, float u1, double k) {

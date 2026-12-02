@@ -6,6 +6,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ## [Unreleased]
 
+- Taller windows show more above and below in real-time 3D scenes without losing horizontal framing. The unstretched HUD can move toward the top and bottom, while pre-rendered rooms, movies, and the Sphere Grid keep their original framing.
+
 ### Added
 
 - Resizable window (`fix.resize`, default on; windowed mode, full mode only): drag the window frame, or maximize.

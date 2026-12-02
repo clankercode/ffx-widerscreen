@@ -516,11 +516,8 @@ public sealed unsafe partial class WiderscreenModule {
 
     /// <summary>The PS2 side extent while the fills apply, 0 otherwise (also 0 while the sphere grid draws: its UI
     ///     goes through graphicDrawUIAbmapElement with its own camera).</summary>
-    private float fill_extent() {
-        if (!_fills_active) { return 0f; }
-        if (at<IntFn>(OFF_GET_ABMAP).fnptr!() == 1) { return 0f; }
-        return UiMath.SideExtentPs2Ceil(_ui_k);
-    }
+    private (float X, float Y) fill_extent() => !_fills_active || at<IntFn>(OFF_GET_ABMAP).fnptr!() == 1
+        ? (0f, 0f) : (UiMath.SideExtentPs2Ceil(_ui_k), UiMath.VerticalExtentPs2Ceil(_ui_ky));
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_black_bg() {
@@ -530,10 +527,10 @@ public sealed unsafe partial class WiderscreenModule {
 
     private void black_bg() {
         at<VoidFn>(OFF_DRAW_BLACK_BG).chain_from(h_black_bg).fnptr!();
-        float e = fill_extent();
-        if (e <= 0) { return; }
+        var (extent_x, ey) = fill_extent();
+        if (extent_x <= 0 && ey <= 0) { return; }
         try {
-            (Ps2Rect l, Ps2Rect r) = Fills.Sides(e, 0f, UiMath.PS2_H);
+            (Ps2Rect l, Ps2Rect r) = ey > 0 ? Fills.VerticalStrips(ey) : Fills.Sides(extent_x, 0f, UiMath.PS2_H);
             draw_flat(l, 0x80, 0x80, 0);
             draw_flat(r, 0x80, 0x80, 0);
         }
@@ -548,11 +545,17 @@ public sealed unsafe partial class WiderscreenModule {
 
     private void alpha_bg(byte alpha) {
         at<AlphaBgFn>(OFF_DRAW_ALPHA_BG).chain_from(h_alpha_bg).fnptr!(alpha);
-        float e = fill_extent();
-        if (e <= 0) { return; }
+        var (extent_x, ey) = fill_extent();
+        if (extent_x <= 0 && ey <= 0) { return; }
         try {
+            if (ey > 0f) {
+                var (top, bottom) = Fills.VerticalStrips(ey);
+                draw_flat(top, alpha, alpha, 2);
+                draw_flat(bottom, alpha, alpha, 2);
+                return;
+            }
             foreach (DimBand b in Fills.AlphaBgBands(alpha)) {
-                (Ps2Rect l, Ps2Rect r) = Fills.Sides(e, b.Y0, b.Y1);
+                (Ps2Rect l, Ps2Rect r) = Fills.Sides(extent_x, b.Y0, b.Y1);
                 draw_flat(l, b.Alpha0, b.Alpha1, 2);
                 draw_flat(r, b.Alpha0, b.Alpha1, 2);
             }
@@ -613,16 +616,16 @@ public sealed unsafe partial class WiderscreenModule {
     ///     <paramref name="c0"/>/<paramref name="c1"/> are the colours the game drew the art with; while it fades (alphas
     ///     below 0x80) the taps' weights fade the sides with it (step 4 review L2).</summary>
     private void draw_menu_sides(uint c0, uint c1) {
-        float e = fill_extent();
-        if (e <= 0) { return; }
+        var (extent_x, ey) = fill_extent();
+        if (extent_x <= 0 && ey <= 0) { return; }
         double fade = Fills.Fade(c0, c1);
         if (fade <= 0) { return; }
         try {
             MenuBgLook look = _menubg;
             (float Du, float Dv)[] taps = MenuBg.TapOffsets(look.Blur);
             float inset = Math.Min(look.Blur, MenuBg.MAX_BLUR);
-            List<BgVertex[]> pieces = MenuBg.Pieces(MenuBg.FillScale(_ui_k, 1.0), look.Transform, e * 3.75f,
-                                                    Fills.ART_U, Fills.ART_V, Math.Max(inset, 0f));
+            List<BgVertex[]> pieces = MenuBg.Pieces(MenuBg.FillScale(_ui_k, _ui_ky), look.Transform, extent_x * 3.75f,
+                                                    Fills.ART_U, Fills.ART_V, Math.Max(inset, 0f), ey * (1080f / 416f));
             if (pieces.Count == 0) { return; }
             nint tex = at<Int1Fn>(OFF_SHAPE_TEX_NAME).fnptr!(MENU_ART_SHEET);
             float* q = stackalloc float[0x98 / 4];
@@ -671,8 +674,8 @@ public sealed unsafe partial class WiderscreenModule {
     }
 
     private void draw_dream() {
-        float e = fill_extent();
-        bool wide = e > 0 && set_dream_alphas(true);
+        var (extent_x, ey) = fill_extent();
+        bool wide = (extent_x > 0 || ey > 0) && set_dream_alphas(true);
         if (!wide) { set_dream_alphas(false); }
         at<VoidFn>(OFF_DRAW_DREAM).chain_from(h_draw_dream).fnptr!();
         if (!wide || *FhUtil.ptr_at<int>(OFF_G_PAUSE_ON) != 0) { return; }   // paused: the saved (widened) records drew
@@ -684,9 +687,9 @@ public sealed unsafe partial class WiderscreenModule {
             bool gated = Dream.Gated(map, scen, level);
             double k = _ui_k;
             nint noise = *FhUtil.ptr_at<nint>(OFF_DREAM_TEX_NOISE), vign = *FhUtil.ptr_at<nint>(OFF_DREAM_TEX_VIGN);
-            widen_dream_record(OFF_DREAM_REC_NOISE, Dream.Alpha(Dream.NOISE_BYTE, gated, fade), k, tiled: true);
-            widen_dream_record(OFF_DREAM_REC_SEPIA, Dream.Alpha(Dream.SEPIA_BYTE, gated, fade), k, tiled: false);
-            widen_dream_record(OFF_DREAM_REC_VIGN, Dream.Alpha(Dream.VIGNETTE_BYTE, gated, fade), k, tiled: false);
+            widen_dream_record(OFF_DREAM_REC_NOISE, Dream.Alpha(Dream.NOISE_BYTE, gated, fade), k, _ui_ky, tiled: true);
+            widen_dream_record(OFF_DREAM_REC_SEPIA, Dream.Alpha(Dream.SEPIA_BYTE, gated, fade), k, _ui_ky, tiled: false);
+            widen_dream_record(OFF_DREAM_REC_VIGN, Dream.Alpha(Dream.VIGNETTE_BYTE, gated, fade), k, _ui_ky, tiled: false);
             draw_ui_record(OFF_DREAM_REC_NOISE, noise);
             draw_ui_record(OFF_DREAM_REC_SEPIA, 0);
             draw_ui_record(OFF_DREAM_REC_VIGN, vign);
@@ -697,7 +700,7 @@ public sealed unsafe partial class WiderscreenModule {
                 float* rec = FhUtil.ptr_at<float>(OFF_DREAM_REC_SPARK);
                 int a = Dream.Alpha(Dream.SPARK_BYTE, gated, fade);
                 for (int i = 0; i < 3; i++) {
-                    float x = Dream.SparkX(_spark_rng.NextDouble(), k), y = (float)(_spark_rng.NextDouble() * UiMath.PS2_H);
+                    float x = Dream.SparkX(_spark_rng.NextDouble(), k), y = Dream.TallY((float)(_spark_rng.NextDouble() * UiMath.PS2_H), _ui_ky);
                     rec[0] = x; rec[1] = y; rec[8] = x + Dream.SPARK; rec[9] = y + Dream.SPARK;
                     ((int*)rec)[7] = a; ((int*)rec)[15] = a;
                     draw_ui_record(OFF_DREAM_REC_SPARK, dirt[i]);
@@ -731,10 +734,14 @@ public sealed unsafe partial class WiderscreenModule {
 
     /// <summary>One saved dream record widened in place: x0/x1 about the centre by k, its two colour alphas set, and
     ///     for the tiled grain the u span scaled by k (a 0..1 texture stretches with the quad).</summary>
-    private static void widen_dream_record(nint rec_off, int alpha, double k, bool tiled) {
+    private static void widen_dream_record(nint rec_off, int alpha, double k, double ky, bool tiled) {
         float* q = FhUtil.ptr_at<float>(rec_off);
         q[0] = Dream.WideX(0f, k); q[8] = Dream.WideX(UiMath.PS2_W, k);
-        if (tiled) { (q[2], q[10]) = Dream.WideU(q[2], q[10], k); }
+        q[1] = Dream.TallY(0f, ky); q[9] = Dream.TallY(UiMath.PS2_H, ky);
+        if (tiled) {
+            (q[2], q[10]) = Dream.WideU(q[2], q[10], k);
+            (q[3], q[11]) = Dream.WideU(q[3], q[11], ky);
+        }
         ((int*)q)[7] = alpha; ((int*)q)[15] = alpha;
     }
 
@@ -749,7 +756,7 @@ public sealed unsafe partial class WiderscreenModule {
         if (on) {
             byte* app = app_ptr();
             var window = app == null ? SizeI.Zero : new SizeI(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
-            _esc_rect = Coordinates.OutputViewport(window);
+            _esc_rect = _policy_kind == PolicyKind.Tall ? WsState.UiBox(_cfg, window, _policy_kind) : Coordinates.OutputViewport(window);
         }
         _esc_strips = on;
     }
@@ -763,7 +770,7 @@ public sealed unsafe partial class WiderscreenModule {
         (RectI l, RectI r) = Fills.EscStrips(window, box);
         uint col = (uint)Math.Round(Fills.ESC_DIM_ALPHA * 255) << 24;   // ABGR: black at the alpha
         ImDrawListPtr dl = ImGui.GetBackgroundDrawList();
-        if (l.W > 0) { dl.AddRectFilled(new Vector2(l.X, l.Y), new Vector2(l.Right, l.Bottom), col); }
-        if (r.W > 0) { dl.AddRectFilled(new Vector2(r.X, r.Y), new Vector2(r.Right, r.Bottom), col); }
+        if (!l.Size.IsEmpty) { dl.AddRectFilled(new Vector2(l.X, l.Y), new Vector2(l.Right, l.Bottom), col); }
+        if (!r.Size.IsEmpty) { dl.AddRectFilled(new Vector2(r.X, r.Y), new Vector2(r.Right, r.Bottom), col); }
     }
 }
