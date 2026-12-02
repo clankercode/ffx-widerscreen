@@ -4,12 +4,12 @@
 // - Resolution override (fix group "resolution"): the game starts at render.width x render.height instead of its
 //   Resolution setting. Three hooks, all chaining to the original:
 //     PWindowWin32Base_createWindow 0x00626cb0: before the window exists, the window description (application
-//       +0x26c/+0x270) gets the override size; the window, its client rect and from it the D3D11 swap chain
+//       +0x26c/+0x270) gets the override or non-windowed monitor size; the window, its client rect and from it the D3D11 swap chain
 //       (PRendererD3D11_initWindow 0x00595750 -> createDeviceAndSwapChain 0x00595800) and the scene and post-process
 //       targets (PhyreScene_initPostProcess 0x006656e0 -> setResolutionScale 0x00652910) follow.
 //     PWindowWin32Base_applyScreenMode 0x0062bf00 (Video page, screen-mode change): it sizes the window from the
-//       game's Resolution setting (g_Settings +4/+6); while it runs that setting reads as the override, then the
-//       player's own value is put back (GameSetting.ini is never changed by this mod).
+//       game's Resolution setting (g_Settings +4/+6); substitute the return size, override or monitor size for
+//       this call only, skipping the monitor tier for a pending Video Resolution pick. GameSetting.ini is untouched.
 //     Renderer_SetDisplayMode 0x0058df00 (Video page, resolution change): its w, h become the override.
 //   No DXGI hook: widerscreen does not touch IDXGISwapChain::ResizeBuffers or Present, so the Fahrenheit runtime's
 //   own hooks there (alpha12: loaded first; alpha13: loaded last, CallConvMemberFunction) are unaffected either way.

@@ -9,6 +9,10 @@ Load Widerscreen early (before mods that change the UI).
 
 See [Fahrenheit load order](docs/load-order.md) for using Widerscreen with `ff33.control` and the FPS-unlock fork.
 
+In Full mode, Borderless and Fullscreen startup default to the monitor size; set `render.width` and `render.height`
+with `fix.resolution` enabled to use a smaller size. Switching directly from a picked Fullscreen mode to Borderless
+can keep the old mode's size until the next mode switch; return to Windowed first to use the desktop size.
+
 ## UI anchoring (step 5)
 
 In a wide 3D scene the HUD keeps its 16:9 size and moves toward the screen edges: battle commands and help left,
