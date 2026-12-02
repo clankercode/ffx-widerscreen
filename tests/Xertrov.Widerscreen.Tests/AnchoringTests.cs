@@ -398,6 +398,29 @@ public class BlitzHudTests {
     public void sprite_slots_map_to_groups(int slot, string? want) => Assert.Equal(want, BlitzHud.SpriteGroup(slot));
 
     [Theory]
+    [InlineData(5120, 1440)]   // 32:9 at 1440 high: auto 0.5 of the 960-unit extent = 480 UI units = 640 px
+    [InlineData(3440, 1440)]   // 21:9 at 1440 high
+    [InlineData(2560, 1080)]   // 1080 high: units and pixels agree
+    public void blitz_sprite_shift_is_in_ui_units_at_any_height(int w, int h) {
+        // render data +0x30 is in 1920 x 1080 UI units (graphicFontGetScreenWH's constants), like the Tk plate names'
+        // shift: bars and names move the same number of units, whatever the window's pixels per unit
+        var target = new SizeI(w, h);
+        float spread = SpreadMath.Effective(WsConfig.From(0, 0, 0, 1, 21, 9, 0, true, false, ui_spread_auto: true), target);
+        (float ex, _) = SpreadMath.Extent(target);
+        var p = new UiPlacement { Anchor = Anchor.Right, VerticalAnchor = VerticalAnchor.Top, Spread = spread };
+        GroupShift s = GroupShift.Resolve(p, ex, 0f, SpreadMath.PixelsPerUnit(target));
+        Assert.Equal(s.Dx, BlitzHud.SpriteDx(s));
+        if (w == 5120) {
+            Assert.Equal(480f, BlitzHud.SpriteDx(s), 3);                                 // not 640 (x 1440/1080)
+        }
+        Assert.True(BlitzHud.SpriteDx(s) <= ex);                                          // inside the target's extent
+    }
+
+    [Fact]
+    public void blitz_sprite_shift_is_zero_when_hidden() =>
+        Assert.Equal(0f, BlitzHud.SpriteDx(new GroupShift(300f, 0f, 1f, 0f, 0f, true)));
+
+    [Theory]
     [InlineData(4, 300f, UiGroups.BlitzPlates)]
     [InlineData(5, 300f, UiGroups.BlitzPlates)]
     [InlineData(6, 38.4f, UiGroups.BlitzNarration)]

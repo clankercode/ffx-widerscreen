@@ -77,6 +77,13 @@ internal static class BlitzHud {
         _ => null,
     };
 
+    /// <summary>The x change for a blitz event sprite's render data (+0x30, the translation). updateVFXRenderDataAtelShp
+    ///     0x007196f0 writes it as x * W / 512 - W / 2 with W from graphicFontGetScreenWH 0x00640db0, which returns the
+    ///     constants 1920 x 1080: the translation is in 1920 x 1080 UI units at every window size (the 2D VFX camera has
+    ///     the UI camera's aspect), so the group's shift goes in as is, in UI units, never times pixels per unit (that
+    ///     moved the bars H/1080 times too far at 1440 high: fix round 1 re-review M1). Hidden or no shift: 0.</summary>
+    public static float SpriteDx(GroupShift s) => s.Hidden || !float.IsFinite(s.Dx) ? 0f : s.Dx;
+
     /// <summary>Window 0's left edge below this (PS2 units) is a top-left list (script x 35, clamped to 38.4; the
     ///     Formation list at 180): the centred prompts sit at 256 - w/2, well right of it for their widths.</summary>
     public const float CHOICE_LEFT_MAX = 200f;

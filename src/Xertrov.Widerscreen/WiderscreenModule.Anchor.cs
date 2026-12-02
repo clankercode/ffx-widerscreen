@@ -82,7 +82,6 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private volatile int _autosave_dx_px;                   // system.autosave_icon's shift in window pixels (Iggy)
     private int _autosave_dx_applied;                       // the shift the chocobo's viewport was last set with
     private nint _autosave_menu;
-    private float _ui_px_per_unit = 1f;
     // review M1: the hot hooks' delegates (the instances Fahrenheit's chain is keyed on) and their next links, resolved
     // once on first use (hooks cannot be added to a hooked function after init, so the chain never changes)
     private DrawUiElementFn? _hd_ui_element, _nx_ui_element;
@@ -308,7 +307,6 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         float ppu = SpreadMath.PixelsPerUnit(target);
         int mm_type = scene == null ? 0 : *(int*)(scene + SCENE_MINIMAP_TYPE);
         bool blitz = scene != null && *(byte*)(scene + SCENE_BLITZ) != 0;
-        _ui_px_per_unit = SpreadMath.PixelsPerUnit(target);
         bool callbacks = _layout.Count > 0;
         string key = $"{active}|{spread}|{ex}|{ppu}|{mm_type}|{blitz}|{cfg.AnchorMode}|{_anchor_hooks}";
         if (!callbacks && key == _shift_key) { update_minimap_offset(scene, target); return; }
@@ -539,8 +537,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
 
     /// <summary>AtelExecDrawShape 0x00874420 calls this once per shown event sprite (lo = the sprite slot, hi = its
     ///     record at g_EventSprites 0x01327148 + 0x1c slot + 0xa, the six render instances lo + 10000 k). It writes the
-    ///     translation (render data +0x30, +0x34: screen pixels about the centre) from the object's matrix when obj is
-    ///     set; in blitzball the plate and TIME/score sprites then move by their group's shift.</summary>
+    ///     translation (render data +0x30, +0x34: 1920 x 1080 UI units about the centre, from graphicFontGetScreenWH's
+    ///     constants, at any window size) from the object's matrix when obj is set; in blitzball the plate and
+    ///     TIME/score sprites then move by their group's shift in UI units (BlitzHud.SpriteDx).</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_atel_shp(int lo, int hi, nint shapes, nint obj, int shape) {
         int rv = (_nx_atel_shp ??= at<AtelShpFn>(OFF_VFX_ATEL_SHP).chain_from(h_atel_shp).fnptr!)(lo, hi, shapes, obj, shape);
@@ -548,13 +547,12 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         string? id = BlitzHud.SpriteGroup(lo);
         if (id == null) { return rv; }
         int g = gid(id);
-        GroupShift s = _shifts[g];
-        if (s.Dx == 0f) { return rv; }
-        float dx_px = s.Dx * _ui_px_per_unit;
+        float dx = BlitzHud.SpriteDx(_shifts[g]);
+        if (dx == 0f) { return rv; }
         RenderDataFn rd = at<RenderDataFn>(OFF_VFX_RENDER_DATA).fnptr!;
         for (int k = 0; k < 60000; k += 10000) {
             float* m = (float*)rd(lo + k, hi);
-            if (m != null) { m[0xc] += dx_px; }
+            if (m != null) { m[0xc] += dx; }
         }
         return rv;
     }
