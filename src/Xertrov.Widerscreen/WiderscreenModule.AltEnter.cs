@@ -6,6 +6,7 @@ public sealed unsafe partial class WiderscreenModule {
     private const int SettingsScreenMode = 8, AppDisplayModePending = 0x17;
     private bool _alt_enter_queued;
     private SizeI _alt_enter_size, _alt_enter_windowed;
+    private bool _alt_enter_maximized;
     private ApplyScreenModeFn? _screen_mode_entry;
     [DllImport("user32.dll", ExactSpelling = true)] private static extern nint GetForegroundWindow();
 
@@ -37,11 +38,21 @@ public sealed unsafe partial class WiderscreenModule {
         ApplyScreenModeFn? entry = _screen_mode_entry ??= at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).fnptr;
         if (entry == null) { return false; }
         SizeI current = back_buffer();
-        if (previous == AltEnterPolicy.Windowed) { _alt_enter_windowed = current; }
+        if (previous == AltEnterPolicy.Windowed) {
+            _alt_enter_maximized = IsZoomed(_resize_window);
+            _alt_enter_windowed = _alt_enter_maximized && !_normal_client.IsEmpty ? _normal_client : current;
+            // Reset the Win32 maximize state before changing styles; Wine can otherwise retain fixed size hints
+            // after the round trip even though the restored caption has a resize frame.
+            if (_alt_enter_maximized) { ShowWindow(_resize_window, 9); } // SW_RESTORE
+        }
         _alt_enter_size = next == AltEnterPolicy.Windowed && !_alt_enter_windowed.IsEmpty ? _alt_enter_windowed : current;
         mode = next;
         try {
             entry();
+            if (next == AltEnterPolicy.Windowed && _alt_enter_maximized) {
+                ShowWindow(_resize_window, 3); // SW_MAXIMIZE, after the normal client rect is restored
+                _alt_enter_maximized = false;
+            }
             _logger.Info($"Alt+Enter: screen mode {previous} -> {next}, client {_alt_enter_size}");
         }
         catch { mode = previous; throw; }
