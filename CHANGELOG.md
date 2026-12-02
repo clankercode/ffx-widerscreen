@@ -73,6 +73,14 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 - `IWiderscreenLayout.GetPlacement(..).IsApplied` is false while Widerscreen's UI writer hooks are not installed (it
   said true, although nothing was drawn). The reported placement is then the identity.
 
+- Layout callbacks run in every picture and mode while Widerscreen's UI writer hooks are installed (API 1.4; before,
+  only while the UI was widened, and for subtitles over movies with fix.ui on). A callback's offset, scale or hide is
+  now drawn in a pillarboxed picture (a pre-rendered room, a movie) and in dependency-only mode too, where it was
+  reported as applied and nothing moved. Two limits are reported instead of passing silently: a spread moves a group
+  only while the UI is widened (the extents and the spread are 0 elsewhere), and an offset for the field minimap
+  applies only while the UI is widened (`GetPlacement` then reports it not applied: the 3D map follows its panel only
+  through the widened minimap camera).
+
 - With HUD fixes active in Full mode, covered HUD geometry no longer draws outside its shifted stock 16:9 box at any spread, including 0. This covers rectangular tagged Tk draws and fresh axis-aligned Blitzball plate and score sprites. Untagged draws, partially clipped nonrectangular Tk quads, and unsupported sprite transforms, buffers or initialization draws are unchanged.
 
 - Dev: `dev.hook_timing` now logs frame-time windows (count, fps, mean, median, p95, p99, max, slow frames, hook calls

@@ -149,18 +149,80 @@ internal static class UiGroupSupport {
 
     public static bool IsPlaced(string id) => Of(id) != Caps.None;
 
-    /// <summary>The placement as applied: the identity for a group not placed, or when no writer hook is installed
-    ///     (nothing can move then: design L2); a scale or hide the group cannot do is dropped.
-    ///     <see cref="UiPlacement.IsApplied"/> says whether nothing had to be dropped and the group is drawn with
-    ///     it.</summary>
-    public static UiPlacement Applied(string id, UiPlacement wanted, bool hooks_installed = true) {
+    /// <summary>The placement as applied: the identity for a group not placed, or one that cannot be drawn now
+    ///     (<see cref="LayoutScope.CanDraw"/>; nothing moves then: design L2); a scale or hide the group cannot do is
+    ///     dropped. <see cref="UiPlacement.IsApplied"/> says whether nothing had to be dropped and the group is drawn
+    ///     with it.</summary>
+    public static UiPlacement Applied(string id, UiPlacement wanted, bool drawable) {
         Caps c = Of(id);
-        if (c == Caps.None || !hooks_installed) { return UiPlacement.Identity; }
+        if (c == Caps.None || !drawable) { return UiPlacement.Identity; }
         UiPlacement p = wanted;
         bool ok = true;
         if ((c & Caps.Scale) == 0 && p.Scale != 1f) { p = p with { Scale = 1f }; ok = false; }
         if ((c & Caps.Hide) == 0 && p.Hidden) { p = p with { Hidden = false }; ok = false; }
         return p with { IsApplied = ok };
+    }
+}
+
+/// <summary>Step 7 (design 2.1, 2.7 and L1): which placements are honoured in a picture. A consumer's placement for a
+///     placed group is drawn in every picture and mode while the writer hooks are installed: full or dependency-only,
+///     wide, tall or pillarboxed. One exception: the field minimap's 3D content follows its panel only through step 4's
+///     widened minimap camera (<see cref="MinimapAnchor.ProjM20"/> is 0 at the stock aspect), so in a picture without
+///     the UI fix an offset there is reported as not applied instead of moving the panel without its map.</summary>
+internal static class LayoutScope {
+    public static bool CanDraw(string id, bool hooks_installed, bool ui_active) =>
+        hooks_installed && (ui_active || id != UiGroups.FieldMinimap);
+}
+
+/// <summary>One update's placements and shifts for every group (the loop of update_anchor, without the game).</summary>
+internal static class AnchorPlacer {
+    internal sealed record Result(UiPlacement[] Placements, GroupShift[] Shifts, bool Any) {
+        public UiPlacement Placement(string id) => Placements[Math.Max(0, UiGroups.IndexOf(id))];
+        public GroupShift Shift(string id) => Shifts[Math.Max(0, UiGroups.IndexOf(id))];
+    }
+
+    /// <param name="layout">The screen layout in force (goes into each callback's context).</param>
+    /// <param name="pipeline">The registered callbacks; run for every group when <paramref name="run_callbacks"/>.</param>
+    /// <param name="run_callbacks">Whether to run the callbacks (widerscreen registers none itself: false when a
+    ///     consumer has none, so the default placements resolve without a callback each).</param>
+    /// <param name="ui_active">The UI fix applies (mode full, fix.ui on, a wide or tall 3D scene): the extents and
+    ///     <paramref name="spread"/> are live and widerscreen's own default placement moves the groups.</param>
+    /// <param name="hooks_installed">Widerscreen's writer hooks are installed (nothing moves without them).</param>
+    /// <param name="spread">The spread in force (0 outside the widened UI).</param>
+    /// <param name="ex">How far the UI region reaches past the 16:9 box at each side, in UI units.</param>
+    /// <param name="ey">The same above and below the box.</param>
+    /// <param name="ppu">Screen pixels per UI unit (shifts are snapped to whole pixels).</param>
+    /// <param name="mm_type">The game's own minimap type (1, 2 left; 3, 4 right): the field minimap's anchor.</param>
+    /// <param name="blitz">A blitzball match is on: the minimap anchors right, with the TIME/score box.</param>
+    /// <param name="on_error">Receives a throwing callback's registration number, the group it was placing and its error.</param>
+    public static Result Compute(ScreenLayout layout, LayoutPipeline pipeline, bool run_callbacks,
+                                 bool ui_active, bool hooks_installed, float spread, float ex, float ey, float ppu,
+                                 int mm_type, bool blitz, Action<long, string, Exception>? on_error = null) {
+        int n = UiGroups.All.Count;
+        var shifts = new GroupShift[n];
+        var placements = new UiPlacement[n];
+        bool any = false;
+        for (int i = 0; i < n; i++) {
+            string id = UiGroups.All[i];
+            (Anchor ax, VerticalAnchor ay) = id == UiGroups.FieldMinimap
+                ? (UiAnchors.Minimap(mm_type, blitz), UiAnchors.MinimapVertical(mm_type, blitz))
+                : UiAnchors.Natural(id);
+            // widerscreen's default: the natural anchor, moved by the spread (0 where the UI is not widened)
+            UiPlacement p = new() { Anchor = ax, VerticalAnchor = ay, Spread = spread };
+            // step 7 (L1): with a callback registered the callbacks run in every picture, so a consumer's move does not
+            // vanish in a pre-rendered room or in dependency-only mode; without one the default resolves to the
+            // identity wherever the extents and the spread are 0
+            if (run_callbacks) {
+                var ctx = new UiLayoutContext { GroupId = id, Layout = layout, ExtentX = ex, ExtentY = ey, Spread = spread };
+                p = pipeline.Run(ctx, p, on_error) ?? p;       // Run reports a throwing callback with its number and the group
+            }
+            p = UiGroupSupport.Applied(id, p, LayoutScope.CanDraw(id, hooks_installed, ui_active));   // what this group can be drawn with
+            placements[i] = p;
+            GroupShift s = GroupShift.Resolve(p, ex, ey, ppu);
+            shifts[i] = s;
+            any |= !s.IsIdentity && id != UiGroups.FieldMinimap;
+        }
+        return new(placements, shifts, any);
     }
 }
 
@@ -274,13 +336,13 @@ internal sealed class LayoutPipeline {
     }
 
     /// <summary>Runs every callback over <paramref name="start"/>. A callback that throws or returns null is skipped
-    ///     (its error goes to <paramref name="on_error"/> with the registration's number); the placement so far carries
-    ///     on.</summary>
-    public UiPlacement Run(UiLayoutContext ctx, UiPlacement start, Action<long, Exception>? on_error = null) {
+    ///     (its error goes to <paramref name="on_error"/> with the registration's number and the group it was placing);
+    ///     the placement so far carries on.</summary>
+    public UiPlacement Run(UiLayoutContext ctx, UiPlacement start, Action<long, string, Exception>? on_error = null) {
         UiPlacement p = start;
         foreach (Entry e in Volatile.Read(ref _entries)) {
             try { p = e.Callback(ctx, p) ?? p; }
-            catch (Exception ex) { on_error?.Invoke(e.Seq, ex); }
+            catch (Exception ex) { on_error?.Invoke(e.Seq, ctx.GroupId, ex); }
         }
         return p;
     }

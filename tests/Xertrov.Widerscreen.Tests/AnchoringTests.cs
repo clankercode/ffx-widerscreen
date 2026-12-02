@@ -285,12 +285,13 @@ public class LayoutPipelineTests {
     public void dispose_unregisters_and_errors_are_skipped() {
         var p = new LayoutPipeline();
         IDisposable d = p.Add((c, cur) => cur with { Anchor = Anchor.Left }, 0);
-        var errors = new List<(long Seq, Exception E)>();
+        var errors = new List<(long Seq, string Group, Exception E)>();
         p.Add((c, cur) => throw new InvalidOperationException("boom"), 1);
         p.Add((c, cur) => null!, 2);
-        UiPlacement r = p.Run(CTX, new UiPlacement { Anchor = Anchor.Right }, (seq, e) => errors.Add((seq, e)));
+        UiPlacement r = p.Run(CTX, new UiPlacement { Anchor = Anchor.Right }, (seq, group, e) => errors.Add((seq, group, e)));
         Assert.Equal(Anchor.Left, r.Anchor);
         Assert.Single(errors);
+        Assert.Equal(CTX.GroupId, errors[0].Group);                // reported with the group it was placing
         // review L1: each registration's errors are logged once; another registration's first error still is
         Assert.True(p.FirstError(errors[0].Seq));
         Assert.False(p.FirstError(errors[0].Seq));
@@ -401,14 +402,14 @@ public class GroupSupportTests {
         Assert.Equal(UiGroupSupport.Caps.All, UiGroupSupport.Of(UiGroups.MsgMovieText));
         Assert.True(UiGroupSupport.IsPlaced(UiGroups.MsgMovieText));
         var ask = new UiPlacement { OffsetY = -100f, Scale = 2f, Hidden = true };
-        Assert.Equal(ask with { IsApplied = true }, UiGroupSupport.Applied(UiGroups.MsgMovieText, ask));
+        Assert.Equal(ask with { IsApplied = true }, UiGroupSupport.Applied(UiGroups.MsgMovieText, ask, drawable: true));
         Assert.Equal(UiGroupSupport.Caps.None, UiGroupSupport.Of("no.such.group"));
     }
 
     [Fact]
     public void an_unplaced_group_reports_the_identity_not_applied() {
         var want = new UiPlacement { Anchor = Anchor.Right, Spread = 1f, Hidden = true };
-        UiPlacement got = UiGroupSupport.Applied(UiGroups.BattleSummon, want);
+        UiPlacement got = UiGroupSupport.Applied(UiGroups.BattleSummon, want, drawable: true);
         Assert.Equal(UiPlacement.Identity, got);
         Assert.False(got.IsApplied);
     }
@@ -416,7 +417,7 @@ public class GroupSupportTests {
     [Fact]
     public void a_tk_group_takes_everything() {
         var want = new UiPlacement { Anchor = Anchor.Left, Spread = 0.5f, OffsetX = 7f, Scale = 0.8f, Hidden = true };
-        UiPlacement got = UiGroupSupport.Applied(UiGroups.MsgWindow, want);
+        UiPlacement got = UiGroupSupport.Applied(UiGroups.MsgWindow, want, drawable: true);
         Assert.True(got.IsApplied);
         Assert.Equal(want with { IsApplied = true }, got);
     }
@@ -428,13 +429,13 @@ public class GroupSupportTests {
     [InlineData(UiGroups.BlitzScore)]
     public void offset_only_groups_drop_scale_and_hide(string id) {
         var want = new UiPlacement { Anchor = Anchor.Right, Spread = 1f, OffsetX = 12f, Scale = 2f, Hidden = true };
-        UiPlacement got = UiGroupSupport.Applied(id, want);
+        UiPlacement got = UiGroupSupport.Applied(id, want, drawable: true);
         Assert.False(got.IsApplied);
         Assert.Equal(1f, got.Scale);
         Assert.False(got.Hidden);
         Assert.Equal(12f, got.OffsetX);
         Assert.Equal(Anchor.Right, got.Anchor);
-        Assert.True(UiGroupSupport.Applied(id, want with { Scale = 1f, Hidden = false }).IsApplied);
+        Assert.True(UiGroupSupport.Applied(id, want with { Scale = 1f, Hidden = false }, drawable: true).IsApplied);
     }
 
     [Fact]
@@ -444,11 +445,26 @@ public class GroupSupportTests {
     // ---- step 7 item 2 (L2): IsApplied is false when the writer hooks are not installed ----
 
     [Fact]
+    public void the_field_minimap_is_the_one_group_that_needs_the_ui_fix() {
+        // design 2.7: its 3D content follows the panel only through the widened minimap camera (step 4), so in a
+        // pillarboxed picture or in dependency-only mode an offset there is reported as not applied
+        Assert.True(LayoutScope.CanDraw(UiGroups.FieldMinimap, hooks_installed: true, ui_active: true));
+        Assert.False(LayoutScope.CanDraw(UiGroups.FieldMinimap, hooks_installed: true, ui_active: false));
+        Assert.False(LayoutScope.CanDraw(UiGroups.BattlePartyHp, hooks_installed: false, ui_active: true));
+        foreach (string id in new[] { UiGroups.BattlePartyHp, UiGroups.SystemAutosaveIcon, UiGroups.MsgMovieText, UiGroups.MenuMain }) {
+            Assert.True(LayoutScope.CanDraw(id, hooks_installed: true, ui_active: false), id);
+        }
+        var want = new UiPlacement { OffsetX = 40f };
+        Assert.Equal(UiPlacement.Identity, UiGroupSupport.Applied(UiGroups.FieldMinimap, want,
+            drawable: LayoutScope.CanDraw(UiGroups.FieldMinimap, hooks_installed: true, ui_active: false)));
+    }
+
+    [Fact]
     public void without_writer_hooks_nothing_is_applied() {
         // the API must not report a change that is not drawn: the placement is the identity and says so
         var want = new UiPlacement { Anchor = Anchor.Right, Spread = 1f, OffsetY = -60f };
         foreach (string id in new[] { UiGroups.BattlePartyHp, UiGroups.MsgWindow, UiGroups.FieldMinimap, UiGroups.BattleSummon }) {
-            UiPlacement got = UiGroupSupport.Applied(id, want, hooks_installed: false);
+            UiPlacement got = UiGroupSupport.Applied(id, want, drawable: false);
             Assert.Equal(UiPlacement.Identity, got);
             Assert.False(got.IsApplied);
         }
@@ -458,11 +474,11 @@ public class GroupSupportTests {
     public void with_writer_hooks_the_applied_placement_is_unchanged() {
         // the default (hooks installed) keeps every 1.2-1.3 answer bit for bit
         var want = new UiPlacement { Anchor = Anchor.Right, Spread = 0.75f, OffsetY = -60f };
-        UiPlacement p = UiGroupSupport.Applied(UiGroups.BattlePartyHp, want);
+        UiPlacement p = UiGroupSupport.Applied(UiGroups.BattlePartyHp, want, drawable: true);
         Assert.Equal(want with { IsApplied = true }, p);
-        Assert.Equal(p, UiGroupSupport.Applied(UiGroups.BattlePartyHp, want, hooks_installed: true));
+        Assert.Equal(p, UiGroupSupport.Applied(UiGroups.BattlePartyHp, want, drawable: true));
         var too_much = want with { Scale = 2f };
-        UiPlacement dropped = UiGroupSupport.Applied(UiGroups.FieldMinimap, too_much, hooks_installed: true);
+        UiPlacement dropped = UiGroupSupport.Applied(UiGroups.FieldMinimap, too_much, drawable: true);
         Assert.False(dropped.IsApplied);                              // still: what the group cannot do is left out
         Assert.Equal(1f, dropped.Scale);
         Assert.Equal(-60f, dropped.OffsetY);
@@ -472,8 +488,159 @@ public class GroupSupportTests {
     public void an_identity_placement_resolves_to_an_identity_shift() {
         // with no hooks the published placement is the identity, and the writers' shift must be too
         GroupShift s = GroupShift.Resolve(UiGroupSupport.Applied(UiGroups.BattlePartyHp,
-            new UiPlacement { Anchor = Anchor.Right, Spread = 1f }, hooks_installed: false), 320f, 180f, 1f);
+            new UiPlacement { Anchor = Anchor.Right, Spread = 1f }, drawable: false), 320f, 180f, 1f);
         Assert.True(s.IsIdentity);
+    }
+}
+
+public class LayoutScopeTests {
+    // step 7 item 3 (L1, design 2.1 / 2.7): the placement matrix. "Active" is the UI fix (mode full, fix.ui on, a
+    // wide or tall 3D scene); "callbacks" is a registered layout callback. A consumer's move must not vanish in a
+    // pre-rendered room or in dependency-only mode; without a callback nothing changes from 1.3.
+    private static readonly SizeI W21 = new(2560, 1080);
+    private static readonly ScreenLayout WIDE_LAYOUT = new() {
+        Render = W21, Box16x9 = new RectI(320, 0, 1920, 1080), UiRegion = new RectI(0, 0, 2560, 1080),
+    };
+    private static readonly ScreenLayout PILLAR_LAYOUT = new() {
+        Render = W21, Box16x9 = new RectI(320, 0, 1920, 1080), UiRegion = new RectI(320, 0, 1920, 1080),
+    };
+
+    // One update as update_anchor runs it: the spread and the extents are live while active, 0 otherwise.
+    private static AnchorPlacer.Result Run(ScreenLayout layout, SizeI target, bool active, bool callbacks, bool hooks = true,
+                                           UiLayoutCallback? callback = null, int mm_type = 3) {
+        var pipeline = new LayoutPipeline();
+        if (callback != null) { pipeline.Add(callback, 0); }
+        (float ex, float ey) = active ? SpreadMath.Extent(target) : (0f, 0f);
+        float spread = active ? SpreadMath.Effective(WsConfig.Default, target) : 0f;
+        return AnchorPlacer.Compute(layout, pipeline, callbacks, active, hooks, spread, ex, ey, SpreadMath.PixelsPerUnit(target), mm_type, false);
+    }
+
+    private static UiLayoutCallback MovePartyHpUp(float dy) =>
+        (ctx, cur) => ctx.GroupId == UiGroups.BattlePartyHp ? cur with { OffsetY = cur.OffsetY - dy } : cur;
+
+    [Fact]
+    public void wide_and_active_without_callbacks_is_the_1_3_default() {
+        AnchorPlacer.Result r = Run(WIDE_LAYOUT, W21, active: true, callbacks: false);
+        Assert.True(r.Any);
+        // party_hp: natural anchor right, auto spread 0.75 at 21:9 over the 320-unit extent = 240 UI units = 240 px
+        Assert.Equal(240f, r.Shift(UiGroups.BattlePartyHp).Dx);
+        Assert.Equal(0f, r.Shift(UiGroups.BattlePartyHp).Dy);
+        Assert.Equal(-240f, r.Shift(UiGroups.BattleCommand).Dx);
+        Assert.True(r.Placement(UiGroups.BattlePartyHp).IsApplied);
+        Assert.True(r.Shift(UiGroups.BattleScan).IsIdentity);      // centred groups stay centred
+        Assert.True(r.Shift(UiGroups.BattleSummon).IsIdentity);    // reserved: never placed
+        Assert.False(r.Placement(UiGroups.BattleSummon).IsApplied);
+    }
+
+    [Fact]
+    public void a_callback_runs_in_every_picture_and_its_offset_is_drawn() {
+        // full mode, a pillarboxed picture (a pre-rendered room): the extents and the spread are 0, an offset still moves
+        AnchorPlacer.Result pillar = Run(PILLAR_LAYOUT, W21, active: false, callbacks: true, callback: MovePartyHpUp(60f));
+        Assert.Equal(-60f, pillar.Shift(UiGroups.BattlePartyHp).Dy);
+        Assert.Equal(0f, pillar.Shift(UiGroups.BattlePartyHp).Dx);
+        Assert.True(pillar.Any);
+        Assert.True(pillar.Placement(UiGroups.BattlePartyHp).IsApplied);
+        Assert.True(pillar.Shift(UiGroups.BattleCommand).IsIdentity);      // other groups are not moved by that callback
+        // the same callback while active: widerscreen's anchored placement plus the consumer's offset
+        AnchorPlacer.Result wide = Run(WIDE_LAYOUT, W21, active: true, callbacks: true, callback: MovePartyHpUp(60f));
+        Assert.Equal(240f, wide.Shift(UiGroups.BattlePartyHp).Dx);
+        Assert.Equal(-60f, wide.Shift(UiGroups.BattlePartyHp).Dy);
+    }
+
+    [Fact]
+    public void without_the_ui_fix_the_spread_and_extents_are_zero_so_only_an_offset_scale_or_hide_does_anything() {
+        bool extent_seen = false, spread_seen = false;
+        UiLayoutCallback full_spread = (ctx, cur) => {
+            if (ctx.GroupId == UiGroups.BattlePartyHp) { extent_seen = ctx.ExtentX != 0f; spread_seen = ctx.Spread != 0f; }
+            return cur with { Spread = 1f, Anchor = Anchor.Right, VerticalAnchor = VerticalAnchor.Bottom };   // ask for the edges
+        };
+        AnchorPlacer.Result r = Run(PILLAR_LAYOUT, W21, active: false, callbacks: true, callback: full_spread);
+        Assert.False(extent_seen);                                   // the context says the extents are 0 ...
+        Assert.False(spread_seen);                                   // ... and the spread is 0
+        foreach (string id in UiGroups.All) { Assert.True(r.Shift(id).IsIdentity, id); }      // so nothing moves
+        // a hide and a scale are drawn there
+        UiLayoutCallback hide = (ctx, cur) => ctx.GroupId == UiGroups.BattleHelp ? cur with { Hidden = true } : cur;
+        Assert.True(Run(PILLAR_LAYOUT, W21, active: false, callbacks: true, callback: hide).Shift(UiGroups.BattleHelp).Hidden);
+        UiLayoutCallback scale = (ctx, cur) => ctx.GroupId == UiGroups.BattleHelp ? cur with { Scale = 0.9f } : cur;
+        Assert.Equal(0.9f, Run(PILLAR_LAYOUT, W21, active: false, callbacks: true, callback: scale).Shift(UiGroups.BattleHelp).Scale);
+    }
+
+    [Fact]
+    public void without_a_callback_a_pillarboxed_picture_and_dependency_only_are_the_identity() {
+        // mode dependency-only is never active for the layout: the same as full mode in a pillarboxed picture
+        AnchorPlacer.Result r = Run(PILLAR_LAYOUT, W21, active: false, callbacks: false);
+        Assert.False(r.Any);
+        foreach (string id in UiGroups.All) { Assert.True(r.Shift(id).IsIdentity, id); }
+        // the reported placements are widerscreen's default with spread 0 (applied: the group is drawn with them)
+        UiPlacement p = r.Placement(UiGroups.BattlePartyHp);
+        Assert.Equal(Anchor.Right, p.Anchor);
+        Assert.Equal(0f, p.Spread);
+        Assert.True(p.IsApplied);
+    }
+
+    [Fact]
+    public void the_field_minimap_is_not_drawn_outside_the_ui_fix_and_reports_it() {
+        // 2.7: the panel, the guide and the 3D map move together only through step 4's widened camera
+        UiLayoutCallback move = (ctx, cur) => ctx.GroupId == UiGroups.FieldMinimap ? cur with { OffsetX = 40f } : cur;
+        AnchorPlacer.Result pillar = Run(PILLAR_LAYOUT, W21, active: false, callbacks: true, callback: move);
+        Assert.Equal(UiPlacement.Identity, pillar.Placement(UiGroups.FieldMinimap));
+        Assert.False(pillar.Placement(UiGroups.FieldMinimap).IsApplied);
+        Assert.True(pillar.Shift(UiGroups.FieldMinimap).IsIdentity);
+        Assert.False(pillar.Any);
+        // while active the same ask is drawn: type 3 anchors right, auto 0.75 at 21:9 = 240, plus the offset
+        AnchorPlacer.Result wide = Run(WIDE_LAYOUT, W21, active: true, callbacks: true, callback: move);
+        Assert.True(wide.Placement(UiGroups.FieldMinimap).IsApplied);
+        Assert.Equal(240f + 40f, wide.Shift(UiGroups.FieldMinimap).Dx);
+    }
+
+    [Fact]
+    public void the_autosave_icon_and_the_blitz_groups_take_an_offset_in_every_picture() {
+        // their paths do not need the UI fix: the Iggy rect and the event sprites take the shift as is
+        UiLayoutCallback move = (ctx, cur) => cur with { OffsetX = 12f };
+        AnchorPlacer.Result r = Run(PILLAR_LAYOUT, W21, active: false, callbacks: true, callback: move);
+        Assert.Equal(12f, r.Shift(UiGroups.SystemAutosaveIcon).Dx);
+        Assert.True(r.Placement(UiGroups.SystemAutosaveIcon).IsApplied);
+        Assert.Equal(12f, r.Shift(UiGroups.BlitzPlates).Dx);
+        Assert.Equal(12f, r.Shift(UiGroups.BlitzScore).Dx);
+    }
+
+    [Fact]
+    public void a_tall_picture_moves_groups_toward_the_top_and_bottom_only_while_active() {
+        SizeI tall = new(1440, 1080);
+        var layout = new ScreenLayout { Render = tall, Box16x9 = new RectI(0, 0, 1440, 810), UiRegion = new RectI(0, 0, 1440, 1080) };
+        AnchorPlacer.Result active = Run(layout, tall, active: true, callbacks: false);
+        Assert.True(active.Shift(UiGroups.BattlePartyHp).Dy > 0f);                   // bottom groups go down
+        Assert.True(active.Shift(UiGroups.BattleTurnOrder).Dy < 0f);                 // top groups go up
+        // pillarboxed in the same window (a pre-rendered room): nothing widerscreen moves; a consumer still can
+        var box = new ScreenLayout { Render = tall, Box16x9 = new RectI(0, 135, 1440, 810), UiRegion = new RectI(0, 135, 1440, 810) };
+        AnchorPlacer.Result pillar = Run(box, tall, active: false, callbacks: true, callback: MovePartyHpUp(60f));
+        Assert.Equal(-60f, pillar.Shift(UiGroups.BattlePartyHp).Dy);
+    }
+
+    [Fact]
+    public void without_writer_hooks_a_callback_is_seen_but_nothing_is_applied() {
+        int asked = 0;
+        UiLayoutCallback count = (ctx, cur) => { asked++; return cur with { OffsetX = 5f }; };
+        AnchorPlacer.Result r = Run(PILLAR_LAYOUT, W21, active: false, callbacks: true, hooks: false, callback: count);
+        Assert.Equal(UiGroups.All.Count, asked);                      // the callback still runs for every group ...
+        Assert.False(r.Any);                                          // ... but nothing is drawn, and it says so
+        Assert.Equal(UiPlacement.Identity, r.Placement(UiGroups.BattlePartyHp));
+        Assert.False(r.Placement(UiGroups.BattlePartyHp).IsApplied);
+    }
+
+    [Fact]
+    public void a_throwing_callback_is_reported_with_its_group_and_skipped() {
+        var pipeline = new LayoutPipeline();
+        pipeline.Add((ctx, cur) => ctx.GroupId == UiGroups.BattleCommand ? throw new InvalidOperationException("boom") : cur, 0);
+        var errors = new List<(long Seq, string Group, Exception E)>();
+        AnchorPlacer.Result r = AnchorPlacer.Compute(PILLAR_LAYOUT, pipeline, true, false, true, 0f, 0f, 0f, 1f, 3, false,
+                                                     (seq, group, e) => errors.Add((seq, group, e)));
+        Assert.Single(errors);
+        Assert.Equal(UiGroups.BattleCommand, errors[0].Group);
+        Assert.True(r.Shift(UiGroups.BattleCommand).IsIdentity);    // the default carries on: no offset was asked
+        Assert.True(r.Shift(UiGroups.BattleHelp).IsIdentity);       // untouched groups: no error, no move
+        Assert.True(pipeline.FirstError(errors[0].Seq));            // logged once per registration ...
+        Assert.False(pipeline.FirstError(errors[0].Seq));           // ... not once per group or update
     }
 }
 
