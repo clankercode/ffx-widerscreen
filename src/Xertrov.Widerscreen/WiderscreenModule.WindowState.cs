@@ -86,8 +86,9 @@ public sealed unsafe partial class WiderscreenModule {
         RememberedWindow start = _remembered_window.Start(true, true, info.Work.Size, chrome.Size);
         if (start.Normal.IsEmpty) { return; }
         SizeI frame = WindowResizePolicy.TrackSize(start.Normal, chrome.Size);
-        int x = Math.Clamp(outer.Left, info.Work.Left, info.Work.Right - frame.W);
-        int y = Math.Clamp(outer.Top, info.Work.Top, info.Work.Bottom - frame.H);
+        WinRect work = info.Work;
+        (int x, int y) = WindowResizePolicy.ClampOrigin(outer.Left, outer.Top,
+            new(work.Left, work.Top, work.Size.W, work.Size.H), frame);
         if (!SetWindowPos(hwnd, 0, x, y, frame.W, frame.H, SWP_NOACTIVATE | SWP_NOZORDER)) { return; }
         _game_sized = true;
         _session_size = _normal_client = start.Normal;

@@ -8,7 +8,7 @@ internal static class WindowResizePolicy {
     public static readonly SizeI MinClient = new(640, 360);
     public static readonly SizeI MaxClient = new(WsConfig.SIZE_MAX, WsConfig.SIZE_MAX);
 
-    private static bool IsWindowed(uint style) => (style & (Caption | Child | Popup)) == Caption;
+    internal static bool IsWindowed(uint style) => (style & (Caption | Child | Popup)) == Caption;
 
     public static bool Enabled(bool full, bool fix, bool hosted, uint style) =>
         full && fix && !hosted && IsWindowed(style);
@@ -17,6 +17,11 @@ internal static class WindowResizePolicy {
         !zoomed && IsWindowed(style) ? client : normal;
 
     public static SizeI TrackSize(SizeI client, SizeI chrome) => new(client.W + chrome.W, client.H + chrome.H);
+
+    // If the frame is bigger than the work area, keep its top-left (including the title bar) visible.
+    public static (int X, int Y) ClampOrigin(int x, int y, RectI work, SizeI frame) => (
+        Math.Clamp(x, work.X, Math.Max(work.X, work.Right - frame.W)),
+        Math.Clamp(y, work.Y, Math.Max(work.Y, work.Bottom - frame.H)));
 
     public static bool Valid(SizeI size) => !size.IsEmpty && size.W <= MaxClient.W && size.H <= MaxClient.H;
 
@@ -108,8 +113,16 @@ internal static class AltEnterPolicy {
     public static SizeI RequestedSize(int target, SizeI previousWindow, SizeI explicitSize, SizeI monitor, SizeI game) {
         if (target == Windowed && !previousWindow.IsEmpty) { return previousWindow; }
         if (!explicitSize.IsEmpty) { return explicitSize; }
-        return IsNonwindowed(target) && !monitor.IsEmpty ? monitor : game;
+        // The native mode switch reads signed 16-bit dimensions; the resize path also caps its targets.
+        return IsNonwindowed(target) && WindowResizePolicy.Valid(monitor) ? monitor : game;
     }
+    public static nint TargetMonitor(int target, nint primary, nint current, nint remembered) => target switch {
+        Fullscreen => primary,
+        Borderless when remembered != 0 => remembered,
+        Borderless when current != 0 => current,
+        Borderless => primary,
+        _ => 0,
+    };
     public static int Remember(int active, int saved) => IsNonwindowed(active) ? active : saved;
     public static bool IsNonwindowed(int mode) => mode is Fullscreen or Borderless;
     public static bool IsChord(uint message, uint key, uint flags) =>
