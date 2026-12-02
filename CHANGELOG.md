@@ -17,6 +17,12 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   picture while the predicate is true (the state then says pillarbox with the reason `ForcedByConsumer`; a scene
   Widerscreen already keeps at 16:9 keeps its own reason, and dependency-only mode changes nothing). Requests combine
   with OR. `WiderscreenState.IsWide` says whether the view is wide now.
+- Patch registry (API 1.4): `IWiderscreenPatches` lists every runtime patch (`PatchInfo`: id, address, the game's bytes,
+  what is there now, status, purpose and owner; `WiderscreenPatchIds` names widerscreen's own), `Find(address, length)`
+  says whose range an address is in, and `Register(PatchRequest)` writes a patch of your own through the same checks
+  widerscreen's go through (`PatchKind`, `PatchStatus`; dispose the handle to put the expected bytes back). The six
+  imm32 writers and the output aspect slot use one patch helper now and are listed; their sites are reserved, and
+  refused to other patches, also while they hold the game's bytes. See docs/api.md.
 - Dev tools: `dev.aspect_sweep` cycles the real window width at fixed height, `dev.spread_curve` selects a comparison curve without changing the shipped default, and `dev.ui_extents` logs pre-clip HUD bounds at spread 0.
 
 - Alt+Enter (`fix.altenter`, default on) toggles windowed and the last non-windowed mode through the game’s own display-mode path. Defaults to borderless.

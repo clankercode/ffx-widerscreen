@@ -1,0 +1,98 @@
+// Runtime patches, the module side (step 7 item 7, design 2.6): FFX.exe's memory behind the registry's pure logic,
+// widerscreen's own seven sites reserved at start, and the consumer registration. The writers themselves stay where
+// they were (WiderscreenModule.Ui.cs, set_output_aspect) and go through their CodePatch objects.
+
+using System.Runtime.InteropServices;
+using Xertrov.Widerscreen.Api;
+
+namespace Xertrov.Widerscreen;
+
+public sealed unsafe partial class WiderscreenModule : IWiderscreenPatches, IPatchLog {
+    /// <summary>Steam build 25501027's FFX.exe: the PE header's SizeOfImage, the fallback when the header does not
+    ///     read (0x237d000, read from the installed executable).</summary>
+    private const uint FFX_IMAGE_SIZE = 0x237D000;
+
+    private PatchRegistry? _registry;
+    private bool _patches_logged;
+
+    // widerscreen's own sites (WsPatches): each writer checks and writes through its CodePatch
+    private CodePatch _cp_counter = null!, _cp_popup = null!, _cp_counter_y = null!, _cp_popup_y = null!,
+                      _cp_bar = null!, _cp_dream = null!, _cp_slot = null!;
+
+    /// <summary>Before any hook can run: the registry with widerscreen's own sites reserved (nothing written).</summary>
+    private void init_patches() {
+        if (_registry != null) { return; }
+        var registry = new PatchRegistry(new GamePatchMemory(), this);
+        _cp_counter = registry.Reserve(WsPatches.DamageCounter);
+        _cp_popup = registry.Reserve(WsPatches.DamagePopup);
+        _cp_counter_y = registry.Reserve(WsPatches.DamageCounterY);
+        _cp_popup_y = registry.Reserve(WsPatches.DamagePopupY);
+        _cp_bar = registry.Reserve(WsPatches.LimitBar);
+        _cp_dream = registry.Reserve(WsPatches.DreamAlphas);
+        _cp_slot = registry.Reserve(WsPatches.OutputAspect);
+        _registry = registry;                                // published whole
+    }
+
+    // ---- IWiderscreenPatches ----
+
+    public IReadOnlyList<PatchInfo> Patches => _registry?.Patches ?? [];
+    public PatchInfo? Find(uint address, int length = 1) => _registry?.Find(address, length);
+
+    public IWiderscreenPatchHandle Register(PatchRequest request) =>
+        (_registry ?? throw new InvalidOperationException("widerscreen is not initialised yet")).Register(request);
+
+    void IPatchLog.Info(string line) => _logger.Info(line);
+    void IPatchLog.Error(string line) => _logger.Error(line);
+
+    /// <summary>One log line with every registered patch, on the first game update.</summary>
+    private void log_patches_once() {
+        if (_patches_logged || _registry == null) { return; }
+        _patches_logged = true;
+        _logger.Info($"patches ({Patches.Count}): " + string.Join("; ", Patches.Select(p => $"{p.Id} (owner {p.Owner}) at 0x{p.Address:x8} {p.Status}")));
+    }
+
+    // ---- the memory ----
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool VirtualProtect(nint address, nuint size, uint protect, out uint old_protect);
+    [DllImport("kernel32.dll")] private static extern bool FlushInstructionCache(nint process, nint address, nuint size);
+    [DllImport("kernel32.dll")] private static extern nint GetCurrentProcess();
+    private const uint PAGE_EXECUTE_READWRITE = 0x40, PAGE_READWRITE = 0x04;
+
+    /// <summary>FFX.exe's image for the patch registry: reads and writes at virtual addresses (image base
+    ///     0x400000). A write makes its range writable for the moment (executable too for code), writes, puts the
+    ///     protection back and, for code, flushes the instruction cache.</summary>
+    private sealed unsafe class GamePatchMemory : IPatchMemory {
+        public uint ImageBase => WsPatches.IMAGE_BASE;
+        public uint ImageSize { get; }
+
+        public GamePatchMemory() {
+            uint size = 0;
+            try {
+                byte* image = (byte*)FhUtil.ptr_at<byte>(0);
+                int lfanew = *(int*)(image + 0x3C);                        // DOS header: the PE header's offset
+                if (lfanew > 0 && lfanew < 0x1000 && *(uint*)(image + lfanew) == 0x00004550u) {   // "PE\0\0"
+                    size = *(uint*)(image + lfanew + 24 + 56);             // optional header: SizeOfImage
+                }
+            } catch (Exception) { /* the fallback below */ }
+            ImageSize = size is > 0x100000 and < 0x80000000 ? size : FFX_IMAGE_SIZE;
+        }
+
+        private static byte* At(uint address) => (byte*)FhUtil.ptr_at<byte>(unchecked((nint)(address - WsPatches.IMAGE_BASE)));
+
+        public byte[] Read(uint address, int length) => new ReadOnlySpan<byte>(At(address), length).ToArray();
+
+        public bool Matches(uint address, ReadOnlySpan<byte> bytes) =>
+            new ReadOnlySpan<byte>(At(address), bytes.Length).SequenceEqual(bytes);
+
+        public bool Write(uint address, ReadOnlySpan<byte> bytes, PatchKind kind) {
+            nint at = (nint)At(address);
+            uint protect = kind == PatchKind.Code ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
+            if (!VirtualProtect(at, (nuint)bytes.Length, protect, out uint old)) { return false; }
+            bytes.CopyTo(new Span<byte>((void*)at, bytes.Length));
+            VirtualProtect(at, (nuint)bytes.Length, old, out _);
+            if (kind == PatchKind.Code) { FlushInstructionCache(GetCurrentProcess(), at, (nuint)bytes.Length); }
+            return true;
+        }
+    }
+}

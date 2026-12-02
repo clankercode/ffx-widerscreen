@@ -41,8 +41,43 @@ M IWiderscreenLayout float UiSpread { get;  }
 M IWiderscreenLayout UiPlacement GetPlacement(string)
 M IWiderscreenLayout bool IsPlaced(string)
 M IWiderscreenLayout System.IDisposable RegisterLayout(UiLayoutCallback, optional int)
+T IWiderscreenPatchHandle interface : System.IDisposable
+M IWiderscreenPatchHandle PatchInfo Info { get;  }
+T IWiderscreenPatches interface
+M IWiderscreenPatches System.Collections.Generic.IReadOnlyList<PatchInfo> Patches { get;  }
+M IWiderscreenPatches PatchInfo Find(System.UInt32, optional int)
+M IWiderscreenPatches IWiderscreenPatchHandle Register(PatchRequest)
 T IWiderscreenPolicy interface
 M IWiderscreenPolicy System.IDisposable ForcePillarbox(PolicyPredicate, optional int)
+T PatchInfo class : System.IEquatable<PatchInfo>
+M PatchInfo System.UInt32 Address { get; init; }
+M PatchInfo System.Collections.Immutable.ImmutableArray<System.Byte> Current { get; init; }
+M PatchInfo string Id { get; init; }
+M PatchInfo PatchKind Kind { get; init; }
+M PatchInfo System.Collections.Immutable.ImmutableArray<System.Byte> Original { get; init; }
+M PatchInfo string Owner { get; init; }
+M PatchInfo string Purpose { get; init; }
+M PatchInfo PatchStatus Status { get; init; }
+M PatchInfo new()
+M PatchInfo bool Equals(PatchInfo)
+T PatchKind enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M PatchKind Code = 0
+M PatchKind Data = 1
+T PatchRequest class : System.IEquatable<PatchRequest>
+M PatchRequest System.UInt32 Address { get; init; }
+M PatchRequest System.Collections.Immutable.ImmutableArray<System.Byte> Expected { get; init; }
+M PatchRequest string Id { get; init; }
+M PatchRequest PatchKind Kind { get; init; }
+M PatchRequest string Owner { get; init; }
+M PatchRequest string Purpose { get; init; }
+M PatchRequest System.Collections.Immutable.ImmutableArray<System.Byte> Replacement { get; init; }
+M PatchRequest new()
+M PatchRequest bool Equals(PatchRequest)
+T PatchStatus enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M PatchStatus Original = 0
+M PatchStatus Applied = 1
+M PatchStatus Refused = 2
+M PatchStatus Failed = 3
 T PointF struct : System.IEquatable<PointF>
 M PointF float X { get; init; }
 M PointF float Y { get; init; }
@@ -205,6 +240,14 @@ M VerticalAnchor Bottom = 2
 T WiderscreenMode enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
 M WiderscreenMode Full = 0
 M WiderscreenMode DependencyOnly = 1
+T WiderscreenPatchIds static class
+M WiderscreenPatchIds const string DamageCullCounterX
+M WiderscreenPatchIds const string DamageCullCounterY
+M WiderscreenPatchIds const string DamageCullPopupX
+M WiderscreenPatchIds const string DamageCullPopupY
+M WiderscreenPatchIds const string DreamAlphas
+M WiderscreenPatchIds const string LimitBarCullX
+M WiderscreenPatchIds const string OutputAspect
 T WiderscreenState class : System.IEquatable<WiderscreenState>
 M WiderscreenState static WiderscreenState Initial
 M WiderscreenState UiAnchorMode AnchorMode { get; init; }

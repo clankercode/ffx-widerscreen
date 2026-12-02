@@ -278,6 +278,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                      && at<GetCamFovFn>(OFF_GET_CAM_FOV).hook(this, h_get_camera_fov)
                      && at<IggyViewportFn>(OFF_IGGY_VIEWPORT).hook(this, h_iggy_viewport);
         if (!_wide3d_hooks) { _logger.Error("could not queue the wide-3D hooks; every scene stays 16:9"); }
+        init_patches();                                      // step 7: the patch registry, before any hook can run
         init_resize();
         load_window_state(global_state_file);
         init_ui();                                          // step 4 (WiderscreenModule.Ui.cs)
@@ -650,13 +651,13 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     }
 
     private void set_output_aspect(float aspect) {
-        *FhUtil.ptr_at<float>(OFF_OUTPUT_ASPECT) = aspect;
-        _slot_written = aspect != Wide3DMath.SIXTEEN_BY_NINE_F32;
+        // through its patch site (step 7: listed in the registry); the flag says what the slot holds
+        _slot_written = aspect != Wide3DMath.SIXTEEN_BY_NINE_F32 && _cp_slot.WriteSingle(aspect);
     }
 
     private void restore_output_aspect() {
         if (!_slot_written) { return; }
-        *FhUtil.ptr_at<float>(OFF_OUTPUT_ASPECT) = Wide3DMath.SIXTEEN_BY_NINE_F32;
+        _cp_slot.Write(WsPatches.OutputAspect.Original);
         _slot_written = false;
     }
 
@@ -706,7 +707,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             byte* app = app_ptr();
             if (app == null) { return; }
             var window = new SizeI(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
-            if (!_hooks_checked) { check_hooks(window); }
+            if (!_hooks_checked) { check_hooks(window); log_patches_once(); }
             ResolutionSource source = manual_size_in_force(_resize_window) && window == _session_size
                 ? ResolutionSource.Window : WsState.Source(_requested, window);
             if (source != _last_source) {
