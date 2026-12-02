@@ -13,8 +13,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   reports the band within the output for tall targets, including custom ones.
 - Resizable window (`fix.resize`, default on; windowed mode, full mode only): drag the window frame, or maximize.
   The game renders at the new size from the next frame after the drag ends; the picture does not follow the drag
-  while the mouse button is held. The window starts at the configured render size and a manual size lasts until the
-  game exits; a Resolution picked on the game's own Video page replaces the manual size.
+  while the mouse button is held. With `fix.resize.remember` on (the default), the next start remembers the manual window size and maximized state,
+  fitted to the current monitor. A Resolution change on the game's Video page clears the remembered size.
 - Any render resolution: settings `render.width` and `render.height` (0 = the game's own Resolution setting) set
   the size the game starts at, including sizes the Video page does not list (21:9, 32:9, odd sizes). The swap chain
   and the post-process targets take that size. The picture stays a correct 16:9 pillarbox for now; wide 3D comes

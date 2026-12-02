@@ -71,3 +71,21 @@ public static class DisplayModePolicy {
     public static SizeI SessionAfterCommit(SizeI session, SizeI size, SizeI previous_client, bool game_asked) =>
         game_asked ? session : size != previous_client ? size : session;
 }
+
+internal readonly record struct RememberedWindow(SizeI Normal, bool Maximized) {
+    public static bool Valid(SizeI size) => WindowResizePolicy.Valid(size)
+        && size.W >= WindowResizePolicy.MinClient.W && size.H >= WindowResizePolicy.MinClient.H;
+
+    public RememberedWindow Observe(SizeI client, bool maximized, bool gameAsked, SizeI previousNormal = default) {
+        if (gameAsked || !Valid(client)) { return this; }
+        if (!maximized) { return new(client, false); }
+        SizeI normal = Valid(Normal) ? Normal : previousNormal;
+        return Valid(normal) ? new(normal, true) : this;
+    }
+
+    public RememberedWindow Start(bool enabled, bool windowed, SizeI workArea, SizeI chrome) {
+        if (!enabled || !windowed || !Valid(Normal)) { return default; }
+        SizeI client = new(Math.Min(Normal.W, workArea.W - chrome.W), Math.Min(Normal.H, workArea.H - chrome.H));
+        return Valid(client) ? new(client, Maximized) : default;
+    }
+}

@@ -1,0 +1,81 @@
+using System.Text.Json;
+using Xertrov.Widerscreen.Api;
+
+namespace Xertrov.Widerscreen;
+
+public sealed unsafe partial class WiderscreenModule {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo {
+        public uint Size;
+        public WinRect Bounds, Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern bool GetMonitorInfoA(nint monitor, ref MonitorInfo info);
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern bool IsZoomed(nint hwnd);
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern bool ShowWindow(nint hwnd, int command);
+
+    private FileStream? _window_state_file;
+    private RememberedWindow _remembered_window;
+    private sealed record WindowStateData(int Width, int Height, bool Maximized);
+
+    private void load_window_state(FileStream file) {
+        if (_start_cfg.Mode != WiderscreenMode.Full || !_start_cfg.FixResize) { return; }
+        _window_state_file = file;
+        try {
+            if (file.Length is <= 0 or > 4096) { return; }
+            var data = JsonSerializer.Deserialize<WindowStateData>(file);
+            if (data != null && RememberedWindow.Valid(new(data.Width, data.Height))) {
+                _remembered_window = new(new(data.Width, data.Height), data.Maximized);
+            }
+        }
+        catch (Exception e) when (e is IOException or JsonException) {
+            _logger.Warning($"resize: could not read remembered window size ({e.Message})");
+        }
+    }
+
+    private void save_window_state(RememberedWindow next) {
+        if (_window_state_file is not { } file || _remembered_window == next) { return; }
+        _remembered_window = next;
+        try {
+            file.Position = 0;
+            if (!next.Normal.IsEmpty) {
+                JsonSerializer.Serialize(file, new WindowStateData(next.Normal.W, next.Normal.H, next.Maximized));
+            }
+            file.SetLength(file.Position);
+            file.Flush();
+        }
+        catch (IOException e) {
+            _logger.Warning($"resize: could not save remembered window size ({e.Message}); persistence is off this session");
+            _window_state_file = null;
+        }
+    }
+
+    private void remember_window_size(SizeI size, bool maximized, bool gameAsked) {
+        if (_cfg.RememberResize) {
+            save_window_state(_remembered_window.Observe(size, maximized, gameAsked, _normal_client));
+        }
+    }
+
+    private void restore_window_size() {
+        if (!_start_cfg.RememberResize || _remembered_window.Normal.IsEmpty) { return; }
+        nint hwnd = _resize_window;
+        uint style = unchecked((uint)GetWindowLongA(hwnd, GWL_STYLE));
+        if (!resize_windowed(hwnd, style)) { return; }
+        WinRect chrome = default;
+        MonitorInfo info = new() { Size = (uint)sizeof(MonitorInfo) };
+        if (!GetMonitorInfoA(MonitorFromWindow(hwnd, 2), ref info) || !adjust_rect(hwnd, style, ref chrome)
+            || !GetWindowRect(hwnd, out WinRect outer)) { return; }
+        RememberedWindow start = _remembered_window.Start(true, true, info.Work.Size, chrome.Size);
+        if (start.Normal.IsEmpty) { return; }
+        SizeI frame = WindowResizePolicy.TrackSize(start.Normal, chrome.Size);
+        int x = Math.Clamp(outer.Left, info.Work.Left, info.Work.Right - frame.W);
+        int y = Math.Clamp(outer.Top, info.Work.Top, info.Work.Bottom - frame.H);
+        if (!SetWindowPos(hwnd, 0, x, y, frame.W, frame.H, SWP_NOACTIVATE | SWP_NOZORDER)) { return; }
+        _game_sized = true;
+        _session_size = _normal_client = start.Normal;
+        if (start.Maximized) { ShowWindow(hwnd, 3); }
+        _logger.Info($"resize: restored remembered window {start.Normal}{(start.Maximized ? " (maximized)" : "")}");
+    }
+}

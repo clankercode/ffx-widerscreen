@@ -111,3 +111,31 @@ public sealed class WindowResizeTests {
         Assert.Equal(session, DisplayModePolicy.SessionAfterCommit(session, session, session, game_asked: false));
     }
 }
+
+public sealed class RememberedWindowTests {
+    [Fact]
+    public void only_a_real_windowed_resize_changes_the_saved_size() {
+        var saved = new RememberedWindow(new(2000, 1000), false);
+        Assert.Equal(saved, saved.Observe(new(1920, 1080), maximized: false, gameAsked: true));
+        Assert.Equal(saved, saved.Observe(new(639, 359), maximized: false, gameAsked: false));
+        Assert.Equal(saved, saved.Observe(SizeI.Zero, maximized: false, gameAsked: false));
+        Assert.Equal(new RememberedWindow(new(2560, 1080), false), saved.Observe(new(2560, 1080), maximized: false, gameAsked: false));
+    }
+
+    [Fact]
+    public void maximizing_retains_the_normal_client_size() {
+        var saved = new RememberedWindow(new(2000, 1000), false);
+        Assert.Equal(saved with { Maximized = true }, saved.Observe(new(3200, 1400), maximized: true, gameAsked: false));
+        Assert.Equal(new RememberedWindow(new(1920, 1080), true), default(RememberedWindow)
+            .Observe(new(3200, 1400), maximized: true, gameAsked: false, previousNormal: new(1920, 1080)));
+    }
+
+    [Fact]
+    public void startup_prefers_saved_window_size_and_clamps_to_available_client_area() {
+        var saved = new RememberedWindow(new(3000, 1200), true);
+        Assert.Equal(new RememberedWindow(new(1984, 1161), true), saved.Start(true, true, new(2000, 1200), new(16, 39)));
+        Assert.Equal(default, saved.Start(false, true, new(2000, 1200), new(16, 39)));
+        Assert.Equal(default, saved.Start(true, false, new(2000, 1200), new(16, 39)));
+        Assert.Equal(default, saved.Start(true, true, new(500, 300), new(16, 39)));
+    }
+}

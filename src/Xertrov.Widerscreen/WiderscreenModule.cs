@@ -112,6 +112,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
         public readonly FhSettingNumber<float> dev_spread_sweep = new("dev.spread_sweep", 0f, 0f, 60f, 1f);
 
+        public readonly FhSettingToggle fix_resize_remember = new("fix.resize.remember", true);
+
         public MenuBgLook menubg() => new(float.IsFinite(menubg_blur.get()) ? Math.Clamp(menubg_blur.get(), 0f, MenuBg.MAX_BLUR) : MenuBg.DEFAULT_BLUR,
             new MenuBgTransform(menubg_scale_x.get(), menubg_scale_y.get(), menubg_rotate.get(), menubg_offset_x.get(),
                                 menubg_offset_y.get()).Sane());
@@ -121,13 +123,13 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         protected override IEnumerable<FhSetting> get() =>
             [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread_auto, spread_21x9, spread_32x9, spread, dev_hook_timing, dev_probe_movie_dy, fix_resolution,
              fix_wide3d, fix_ui, fix_fills, fix_videopage, fix_resize, readout_imgui, menubg_blur, menubg_scale_x, menubg_scale_y,
-             menubg_rotate, menubg_offset_x, menubg_offset_y, dev_spread_sweep];
+             menubg_rotate, menubg_offset_x, menubg_offset_y, dev_spread_sweep, fix_resize_remember];
 
         public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
                                                 aspect_w.get(), aspect_h.get(), anchor.get(),
                                                 fix_resolution.get(), readout_imgui.get(), fix_wide3d.get(),
                                                 fix_ui.get(), fix_fills.get(), fix_videopage.get(), spread.get(),
-                                                spread_auto.get(), spread_21x9.get(), spread_32x9.get()) with { FixResize = fix_resize.get(), UiSpreadSweepSeconds = dev_spread_sweep.get() };
+                                                spread_auto.get(), spread_21x9.get(), spread_32x9.get()) with { FixResize = fix_resize.get(), RememberResize = fix_resize_remember.get(), UiSpreadSweepSeconds = dev_spread_sweep.get() };
     }
 
     // ---- game addresses (offsets = VA - 0x400000) ----
@@ -260,6 +262,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                      && at<IggyViewportFn>(OFF_IGGY_VIEWPORT).hook(this, h_iggy_viewport);
         if (!_wide3d_hooks) { _logger.Error("could not queue the wide-3D hooks; every scene stays 16:9"); }
         init_resize();
+        load_window_state(global_state_file);
         init_ui();                                          // step 4 (WiderscreenModule.Ui.cs)
         // Video-page crash guard: queued in every mode (see the header); check_hooks confirms the install
         _videopage_hook = at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).hook(this, h_video_page_init);
@@ -346,6 +349,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         DisplayModePlan plan = DisplayModePolicy.Decide(pick, _override, _session_size);
         _logger.Info(DisplayModePolicy.Log(plan, pick, _session_size));
         _session_size = plan.DropsSession ? SizeI.Zero : _session_size;
+        save_window_state(default);
         _game_sized = true;
         return at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!(renderer, plan.Size.W, plan.Size.H);
     }

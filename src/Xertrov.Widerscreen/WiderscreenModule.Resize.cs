@@ -59,6 +59,8 @@ public sealed unsafe partial class WiderscreenModule {
     private SizeI _failed_resize;
     private long _last_frame_start, _window_frames;
     private bool _window_hooks;
+    private bool _window_start_pending = true, _last_zoomed;
+    private SizeI _normal_client;
 
     private void init_resize() {
         if (_start_cfg.Mode != WiderscreenMode.Full || !_start_cfg.FixResize) { return; }
@@ -221,7 +223,13 @@ public sealed unsafe partial class WiderscreenModule {
             int resize_result = 0;
             if (!_resize_failed && _frame_ready && app[APP_QUITTING] == 0) {
                 // review L2: an error is logged once and ends resizing for the session; the stock frame still runs
-                try { resize_result = commit_window_size(app, start, previous); }
+                try {
+                    if (_window_start_pending) {
+                        _window_start_pending = false;
+                        restore_window_size();
+                    }
+                    resize_result = commit_window_size(app, start, previous);
+                }
                 catch (Exception e) { resize_failed($"frame {_window_frames}: {e.Message}"); settle_stock(app); }
             }
             if (resize_result != 0) { return unchecked((uint)resize_result); }
@@ -248,8 +256,12 @@ public sealed unsafe partial class WiderscreenModule {
             || !WindowResizePolicy.Valid(rect.Size)) { return 0; }
         if (_pending_size.IsEmpty || rect.Size != app_client(app)) { _pending_size.Offer(rect.Size); }
         SizeI old = back_buffer();
+        bool zoomed = IsZoomed(_resize_window), zoom_changed = _last_zoomed != zoomed;
+        _last_zoomed = zoomed;
         if (!_pending_size.TryTake(old, out SizeI size)) {
             _failed_resize = SizeI.Zero;
+            if (zoom_changed) { remember_window_size(rect.Size, zoomed, game_asked); }
+            if (!zoomed) { _normal_client = rect.Size; }
             return 0;
         }
         if (size == _failed_resize) { return 0; }  // don't hammer D3D with the same failed size
@@ -282,6 +294,8 @@ public sealed unsafe partial class WiderscreenModule {
         }
         _failed_resize = SizeI.Zero;
         _session_size = DisplayModePolicy.SessionAfterCommit(_session_size, size, previous_client, game_asked);
+        if (!_session_size.IsEmpty || zoom_changed) { remember_window_size(size, zoomed, game_asked); }
+        if (!zoomed) { _normal_client = size; }
         SizeI target = new(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
         _refit_want = expands_scene ? Wide3DMath.WideTarget(_cfg, size) : SizeI.Zero;
         reapply_camera(scene);

@@ -27,6 +27,7 @@ internal sealed record WsConfig(
     float UiSpread32x9 = 0.5f) {
 
     public bool FixResize { get; init; } = true;
+    public bool RememberResize { get; init; } = true;
     public float UiSpreadSweepSeconds { get; init; }
 
     /// <summary>Render width/height limits. 0 means "the game's own Resolution setting". The upper limit keeps the
