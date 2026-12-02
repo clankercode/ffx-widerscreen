@@ -13,6 +13,10 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   ui.spread setting moves a group); `Coordinates.AnchorShiftPx`, `ToScreen` and `FromScreen` with an anchor on each
   axis and a spread (to place an overlay where widerscreen places a group, tall pictures included; the 1.0 members are
   unchanged). See docs/api.md.
+- Policy requests (API 1.4): `IWiderscreenPolicy.ForcePillarbox(predicate, priority)` keeps a 3D scene at the stock 16:9
+  picture while the predicate is true (the state then says pillarbox with the reason `ForcedByConsumer`; a scene
+  Widerscreen already keeps at 16:9 keeps its own reason, and dependency-only mode changes nothing). Requests combine
+  with OR. `WiderscreenState.IsWide` says whether the view is wide now.
 - Dev tools: `dev.aspect_sweep` cycles the real window width at fixed height, `dev.spread_curve` selects a comparison curve without changing the shipped default, and `dev.ui_extents` logs pre-clip HUD bounds at spread 0.
 
 - Alt+Enter (`fix.altenter`, default on) toggles windowed and the last non-windowed mode through the game’s own display-mode path. Defaults to borderless.

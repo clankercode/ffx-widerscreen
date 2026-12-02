@@ -293,7 +293,7 @@ public sealed unsafe partial class WiderscreenModule {
         set_app_client(app, size);
         app[APP_RESIZE_PENDING] = 0;                      // don't let the post-animate path resize a second time
         PolicyInputs inputs = policy_inputs(app, scene);
-        PolicyDecision desired = PolicyDecision.Decide(_cfg, WindowResizePolicy.PolicySize(old, size), inputs, _wide3d_hooks);
+        PolicyDecision desired = decide_policy(_cfg, WindowResizePolicy.PolicySize(old, size), inputs);   // the rule, then consumer requests
         if (!PolicyDebouncer.IsTransit(desired, inputs)) { _policy_kind = desired.Kind; }
         int result = (_app_resize ??= at<AppResizeFn>(OFF_APP_RESIZE).fnptr!)((PApplication*)app);
         SizeI actual = back_buffer();

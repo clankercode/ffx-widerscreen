@@ -719,7 +719,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
             SizeI target = scene == null ? SizeI.Zero : new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
             var inp = policy_inputs(app, scene);
-            PolicyDecision desired = PolicyDecision.Decide(cfg, render, inp, _wide3d_hooks);
+            PolicyDecision desired = decide_policy(cfg, render, inp);   // the rule, then consumer requests (WiderscreenModule.Policy.cs)
             _debounce.Step(desired, inp);
             bool kind_changed = _policy_kind != _debounce.Applied.Kind;
             SizeI want = Wide3DMath.WideTarget(cfg, window);

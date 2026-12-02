@@ -124,6 +124,88 @@ internal readonly record struct PolicyDecision(PolicyKind Kind, PolicyReason Rea
     }
 }
 
+/// <summary>The decision after the consumer requests (design 2.4). The rule runs as today (<see cref="Rule"/>); last,
+///     if the answer is Wide or Tall and a request's predicate is true, the <see cref="Decision"/> becomes
+///     Pillarbox16x9 / ForcedByConsumer. A pillarbox the rule already chose keeps its own reason (DependencyOnly,
+///     Movie, ...), so ForcedByConsumer always means "a consumer changed the picture". <see cref="Priority"/> is the
+///     highest priority among the holding requests (0 when none holds; logged, nothing reads it in v1).</summary>
+internal readonly record struct PolicyOutcome(PolicyDecision Decision, PolicyDecision Rule, int Priority) {
+    public static PolicyOutcome After(PolicyDecision rule, bool requested, int priority) =>
+        requested && Wide3DMath.Expands(rule.Kind)
+            ? new(new(PolicyKind.Pillarbox16x9, PolicyReason.ForcedByConsumer), rule, priority)
+            : new(rule, rule, 0);
+
+    /// <summary>The rule and then the requests, for <paramref name="cfg"/> at <paramref name="render"/>. The predicates
+    ///     run only when <paramref name="requests"/> has any (none: the rule alone, no context built). A predicate that
+    ///     throws counts as false and goes to <paramref name="on_error"/> with its registration number.
+    ///     <paramref name="room_id"/> is the save data's current room id.</summary>
+    public static PolicyOutcome Resolve(WsConfig cfg, SizeI render, PolicyInputs inp, bool wide3d_available,
+                                        PolicyRequests? requests, int room_id, Action<long, Exception>? on_error = null) {
+        PolicyDecision rule = PolicyDecision.Decide(cfg, render, inp, wide3d_available);
+        if (requests == null || requests.Count == 0) { return new(rule, rule, 0); }
+        var ctx = new PolicyContext {
+            Scene = inp.Scene, Movie = inp.Movie, SphereGrid = inp.SphereGrid, LoadingScreen = inp.Loading,
+            RoomId = room_id, Rule = rule.Kind, RuleReason = rule.Reason, Render = render,
+        };
+        (bool holds, int priority) = requests.Any(ctx, on_error);
+        return After(rule, holds, priority);
+    }
+}
+
+/// <summary>The consumer policy requests (design 2.4): the same copy-on-write list as the layout callbacks
+///     (<see cref="LayoutPipeline"/>). Add and remove from any thread; the predicates run on the game thread, once per
+///     game update, in priority order (then registration order; the order does not matter to the result: any true
+///     predicate holds).</summary>
+internal sealed class PolicyRequests {
+    private readonly record struct Entry(int Priority, long Seq, PolicyPredicate When);
+
+    private readonly object _lock = new();
+    private Entry[] _entries = [];
+    private long _seq;
+
+    public int Count => Volatile.Read(ref _entries).Length;
+
+    public IDisposable Add(PolicyPredicate when, int priority) {
+        ArgumentNullException.ThrowIfNull(when);
+        Entry e;
+        lock (_lock) {
+            e = new(priority, ++_seq, when);
+            Volatile.Write(ref _entries, _entries.Append(e).OrderBy(x => x.Priority).ThenBy(x => x.Seq).ToArray());
+        }
+        return new Registration(this, e.Seq);
+    }
+
+    private void remove(long seq) {
+        lock (_lock) { Volatile.Write(ref _entries, _entries.Where(x => x.Seq != seq).ToArray()); }
+    }
+
+    /// <summary>Runs every predicate with <paramref name="ctx"/>: whether any request holds, and the highest priority
+    ///     among the holding ones. A predicate that throws counts as false (reported to <paramref name="on_error"/>
+    ///     with its registration number).</summary>
+    public (bool Holds, int Priority) Any(PolicyContext ctx, Action<long, Exception>? on_error = null) {
+        bool holds = false;
+        int top = 0;
+        foreach (Entry e in Volatile.Read(ref _entries)) {
+            bool h;
+            try { h = e.When(ctx); }
+            catch (Exception ex) { on_error?.Invoke(e.Seq, ex); h = false; }
+            if (h && (!holds || e.Priority > top)) { holds = true; top = e.Priority; }
+        }
+        return (holds, holds ? top : 0);
+    }
+
+    /// <summary>Whether an error from registration <paramref name="seq"/> should be logged: the first one of each
+    ///     registration only (a predicate runs once per update).</summary>
+    public bool FirstError(long seq) { lock (_logged) { return _logged.Add(seq); } }
+
+    private readonly HashSet<long> _logged = [];
+
+    private sealed class Registration(PolicyRequests owner, long seq) : IDisposable {
+        private int _done;
+        public void Dispose() { if (Interlocked.Exchange(ref _done, 1) == 0) { owner.remove(seq); } }
+    }
+}
+
 /// <summary>Builds state snapshots and the readout text.</summary>
 internal static class WsState {
     /// <summary>The UI region: the 16:9 box when pillarboxed; when wide, where the output copy puts the wide target:

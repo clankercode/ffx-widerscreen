@@ -41,15 +41,30 @@ M IWiderscreenLayout float UiSpread { get;  }
 M IWiderscreenLayout UiPlacement GetPlacement(string)
 M IWiderscreenLayout bool IsPlaced(string)
 M IWiderscreenLayout System.IDisposable RegisterLayout(UiLayoutCallback, optional int)
+T IWiderscreenPolicy interface
+M IWiderscreenPolicy System.IDisposable ForcePillarbox(PolicyPredicate, optional int)
 T PointF struct : System.IEquatable<PointF>
 M PointF float X { get; init; }
 M PointF float Y { get; init; }
 M PointF new(float, float)
 M PointF bool Equals(PointF)
+T PolicyContext class : System.IEquatable<PolicyContext>
+M PolicyContext bool LoadingScreen { get; init; }
+M PolicyContext bool Movie { get; init; }
+M PolicyContext SizeI Render { get; init; }
+M PolicyContext int RoomId { get; init; }
+M PolicyContext PolicyKind Rule { get; init; }
+M PolicyContext PolicyReason RuleReason { get; init; }
+M PolicyContext SceneKind Scene { get; init; }
+M PolicyContext bool SphereGrid { get; init; }
+M PolicyContext new()
+M PolicyContext bool Equals(PolicyContext)
 T PolicyKind enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
 M PolicyKind Pillarbox16x9 = 0
 M PolicyKind Wide = 1
 M PolicyKind Tall = 2
+T PolicyPredicate delegate : System.ICloneable, System.Runtime.Serialization.ISerializable
+M PolicyPredicate bool (PolicyContext)
 T PolicyReason enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
 M PolicyReason Unknown = 0
 M PolicyReason DependencyOnly = 1
@@ -195,6 +210,7 @@ M WiderscreenState static WiderscreenState Initial
 M WiderscreenState UiAnchorMode AnchorMode { get; init; }
 M WiderscreenState AspectSetting Aspect { get; init; }
 M WiderscreenState RectI Box16x9 { get; init; }
+M WiderscreenState bool IsWide { get;  }
 M WiderscreenState ScreenLayout Layout { get;  }
 M WiderscreenState WiderscreenMode Mode { get; init; }
 M WiderscreenState RectI OutputViewport { get; init; }

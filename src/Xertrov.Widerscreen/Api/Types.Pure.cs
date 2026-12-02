@@ -176,6 +176,12 @@ public sealed record WiderscreenState {
     public PolicyKind Policy { get; init; }
     /// <summary>Why.</summary>
     public PolicyReason Reason { get; init; }
+    /// <summary>Whether the 3D view is shown wide now: <see cref="Policy"/> is <see cref="PolicyKind.Wide"/> (API 1.4).
+    ///     False for a tall view, for a pillarboxed picture and in dependency-only mode; <see cref="Reason"/> says why
+    ///     (for example <see cref="PolicyReason.ForcedByConsumer"/> when a mod holds the scene at 16:9). A computed
+    ///     convenience: <see cref="IWiderscreen.PolicyChanged"/> and <see cref="IWiderscreen.StateChanged"/> tell when
+    ///     it changes.</summary>
+    public bool IsWide => Policy == PolicyKind.Wide;
     /// <summary>The scene kind.</summary>
     public SceneKind Scene { get; init; }
     /// <summary>Whether the render size is the game's or widerscreen's.</summary>
