@@ -12,6 +12,9 @@
 //     reads while the game runs): a demo of the patch registry.
 // Without Widerscreen it logs one line and does nothing.
 //
+// The reference to Widerscreen is compile-only: init and render_imgui run without xertrov.widerscreen.dll too, so
+// they name none of its types (a method that does fails to compile at run time when the assembly is missing).
+//
 // A public example, not an automated-play mod: it carries no ff33 achievement block.
 
 using System.Numerics;
@@ -39,7 +42,8 @@ public sealed class SampleModule : FhModule {
     }
 
     private SampleSettings? _settings;
-    private IWiderscreen? _ws;
+    private bool _loaded;                       // Widerscreen 1.4 or newer was found and started: entry points read this
+    private IWiderscreen? _ws;                  // typed state: only methods that run with Widerscreen loaded touch it
     private IDisposable? _layout, _forced;
     private IWiderscreenPatchHandle? _patch;
     private readonly Dictionary<string, int> _quads = [];
@@ -48,37 +52,42 @@ public sealed class SampleModule : FhModule {
 
     // ---- 2. finding Widerscreen ----
 
-    // docs:find-widerscreen begin
-    /// <summary>Widerscreen's API, or null when it is not loaded (or is older than API 1.4).</summary>
-    private IWiderscreen? find_widerscreen() {
-        // 1. by mod id, without touching a Widerscreen type: the reference is compile-only, so this method has to
-        //    run without xertrov.widerscreen.dll (compiling a method that names the module type would throw)
-        bool loaded = FhApi.Mods.get_mods().Any(m => m.Manifest.Id == "xertrov.widerscreen");
-        if (!loaded) { return null; }
-        return loaded_widerscreen(this);
-    }
-
-    // 2. the module itself, in its own small method (never inlined), then the version check
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static IWiderscreen? loaded_widerscreen(FhModule self) =>
-        new FhModuleHandle<Xertrov.Widerscreen.WiderscreenModule>(self).try_get_module(out var module)
-        && module.ApiMajor == ApiVersion.Major && module.ApiMinor >= 4 ? module : null;
-    // docs:find-widerscreen end
+    /// <summary>Fahrenheit takes a settings provider from the module's constructor only: it loads the saved values
+    ///     before any init runs, and refuses a provider made later.</summary>
+    public SampleModule() { _settings = new SampleSettings(); }
 
     public override bool init(FhModContext mod_context, FileStream global_state_file) {
-        try { _settings = new SampleSettings(); }
-        catch (Exception e) { _logger.Error($"settings: {e.Message}"); }
-
-        IWiderscreen? ws = find_widerscreen();
         // docs:absent begin
-        if (ws == null) {
-            // Widerscreen is not loaded (or too old for API 1.4): say so once and keep running.
-            _logger.Info("widerscreen absent: it is not loaded (or is older than API 1.4), so the sample does nothing; " +
+        // The reference to Widerscreen is compile-only. A method that names one of its types anywhere (a local, a
+        // field it reads, the signature of a method it calls) fails to compile at run time when xertrov.widerscreen.dll
+        // is missing, whatever branch the code would have taken. init runs without Widerscreen too, so it names
+        // none: it looks the mod up by id, then calls start(), whose signature is type-free.
+        bool loaded = FhApi.Mods.get_mods().Any(m => m.Manifest.Id == "xertrov.widerscreen");
+        if (!loaded) {
+            _logger.Info("widerscreen absent: it is not loaded, so the sample does nothing; " +
                          "list xertrov.widerscreen in mods/loadorder");
             return true;
         }
+        try { start(); }
+        catch (Exception e) {                           // not the Widerscreen this was compiled against: say so, run on
+            _logger.Error($"widerscreen sample: could not start with the Widerscreen that is loaded: {e}");
+        }
+        return true;
         // docs:absent end
+    }
+
+    /// <summary>Everything that names a Widerscreen type, one call away from the entry points that run without it
+    ///     (and never inlined into them): the version check, then the registrations of sections 3 to 8.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void start() {
+        IWiderscreen? ws = find_widerscreen();
+        if (ws == null) {                               // in the load order, but no module with API 1.4 or newer
+            _logger.Info("widerscreen is loaded but does not offer API 1.4 (too old, or its module did not load): " +
+                         "the sample does nothing");
+            return;
+        }
         _ws = ws;
+        _loaded = true;                                 // from here render_imgui() draws (section 4)
         try {
             // docs:subscribe begin
             ws.StateChanged += on_state_changed;                           // section 3: the handler, on the game thread
@@ -90,8 +99,15 @@ public sealed class SampleModule : FhModule {
         } catch (Exception e) {
             _logger.Error($"widerscreen sample: {e}");
         }
-        return true;
     }
+
+    // docs:find-widerscreen begin
+    /// <summary>The module by its type, then its version: Widerscreen 1.4 or newer, or null. Only start() calls
+    ///     this, so it never runs without xertrov.widerscreen.dll.</summary>
+    private IWiderscreen? find_widerscreen() =>
+        new FhModuleHandle<Xertrov.Widerscreen.WiderscreenModule>(this).try_get_module(out var module)
+        && module.ApiMajor == ApiVersion.Major && module.ApiMinor >= 4 ? module : null;
+    // docs:find-widerscreen end
 
     /// <summary>How a consumer lets go (its own switch, a scene it is done with): dispose what it registered.
     ///     Nothing of it needs to run at a particular time, and an undisposed request simply stays. Nothing calls
@@ -125,7 +141,15 @@ public sealed class SampleModule : FhModule {
 
     // docs:overlay begin
     public override void render_imgui() {
-        if (_ws is not IWiderscreenLayout layout || _settings?.overlay.get() != true) { return; }
+        // The same rule as in init (section 2): this runs every frame with or without Widerscreen, so it reads a
+        // bool and calls draw_overlay(), which is never inlined into it.
+        if (!_loaded || _settings?.overlay.get() != true) { return; }
+        draw_overlay();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void draw_overlay() {
+        if (_ws is not IWiderscreenLayout layout) { return; }                   // API older than 1.2
         // The 1080p UI point (1880, 40), anchored Right/Top like the turn-order list and moved by the spread in
         // force: where that list's corner is, in every aspect (2560x1080: (2440, 40)).
         PointF corner = Coordinates.ToScreen(_ws.State.Layout, UiSpace.Ui1080, new PointF(1880f, 40f),

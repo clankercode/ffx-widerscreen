@@ -144,40 +144,65 @@ constructs every module before any `init` runs), but the order decides how your 
 
 ### When Widerscreen is absent
 
-A compile-only reference is not in your mod's `deps.json`, so when Widerscreen is not loaded, the runtime cannot
-compile a method that names a Widerscreen type: it throws `FileNotFoundException`. So the method that looks for
-Widerscreen must not name one. Ask by mod id first, and only then, in a separate small method, take the handle and
-check the version.
+A compile-only reference is not in your mod's `deps.json`. When Widerscreen is not loaded, the runtime cannot compile
+a method that names a Widerscreen type: it throws `FileNotFoundException` the first time that method runs. The runtime
+compiles a whole method before its first line, so the type fails it wherever it sits:
 
-```csharp
-// docs:find-widerscreen
-/// <summary>Widerscreen's API, or null when it is not loaded (or is older than API 1.4).</summary>
-private IWiderscreen? find_widerscreen() {
-    // 1. by mod id, without touching a Widerscreen type: the reference is compile-only, so this method has to
-    //    run without xertrov.widerscreen.dll (compiling a method that names the module type would throw)
-    bool loaded = FhApi.Mods.get_mods().Any(m => m.Manifest.Id == "xertrov.widerscreen");
-    if (!loaded) { return null; }
-    return loaded_widerscreen(this);
-}
+- a local, also one that is only ever null there;
+- a field of yours whose type is a Widerscreen type, also for a null check;
+- the return or parameter type of a method you call from it;
+- an `is`, an `as` or a cast;
+- a delegate or a generic argument over its types.
 
-// 2. the module itself, in its own small method (never inlined), then the version check
-[MethodImpl(MethodImplOptions.NoInlining)]
-private static IWiderscreen? loaded_widerscreen(FhModule self) =>
-    new FhModuleHandle<Xertrov.Widerscreen.WiderscreenModule>(self).try_get_module(out var module)
-    && module.ApiMajor == ApiVersion.Major && module.ApiMinor >= 4 ? module : null;
-```
+An `if` around the code changes nothing: the branch is not what fails, the compiling is. Your fields and methods
+may *have* Widerscreen types; only a method that *runs* without the assembly must not touch them.
 
-Then do what your mod does without Widerscreen. The sample says so once and keeps running.
+So each method of yours that runs without Widerscreen, which `init` and `render_imgui` do, keeps to two things: a
+plain flag (a `bool`, or an `object?` field) and a call to a method whose signature names no Widerscreen type.
+Everything typed goes into that method. Mark it `NoInlining`, so the runtime can never fold it back into the caller.
+The sample's `init`:
 
 ```csharp
 // docs:absent
-if (ws == null) {
-    // Widerscreen is not loaded (or too old for API 1.4): say so once and keep running.
-    _logger.Info("widerscreen absent: it is not loaded (or is older than API 1.4), so the sample does nothing; " +
+// The reference to Widerscreen is compile-only. A method that names one of its types anywhere (a local, a
+// field it reads, the signature of a method it calls) fails to compile at run time when xertrov.widerscreen.dll
+// is missing, whatever branch the code would have taken. init runs without Widerscreen too, so it names
+// none: it looks the mod up by id, then calls start(), whose signature is type-free.
+bool loaded = FhApi.Mods.get_mods().Any(m => m.Manifest.Id == "xertrov.widerscreen");
+if (!loaded) {
+    _logger.Info("widerscreen absent: it is not loaded, so the sample does nothing; " +
                  "list xertrov.widerscreen in mods/loadorder");
     return true;
 }
+try { start(); }
+catch (Exception e) {                           // not the Widerscreen this was compiled against: say so, run on
+    _logger.Error($"widerscreen sample: could not start with the Widerscreen that is loaded: {e}");
+}
+return true;
 ```
+
+`start()` is that method in the sample: `void start()`, marked `NoInlining`. It is where the typed lookup sits, and
+where everything below is registered. The `try` around it is for a Widerscreen that is not the one this was compiled
+against: whatever it throws, the sample says so and does nothing.
+
+The module by its type, then its version, inside `start()`:
+
+```csharp
+// docs:find-widerscreen
+/// <summary>The module by its type, then its version: Widerscreen 1.4 or newer, or null. Only start() calls
+///     this, so it never runs without xertrov.widerscreen.dll.</summary>
+private IWiderscreen? find_widerscreen() =>
+    new FhModuleHandle<Xertrov.Widerscreen.WiderscreenModule>(this).try_get_module(out var module)
+    && module.ApiMajor == ApiVersion.Major && module.ApiMinor >= 4 ? module : null;
+```
+
+Ask for the minor of the newest member you use (section 10). The sample uses members of 1.4, so it stops at an older
+Widerscreen with one line in the log. When `start()` has its Widerscreen, it sets `_loaded`, and that flag is all
+that `render_imgui` reads (section 4).
+
+Checked on 2026-12-02 with a small .NET 10 program (a compile-only reference whose dll was deleted, tiered
+compilation on and off): each of the five cases above threw `FileNotFoundException`, and the flag-plus-call shape ran
+without the assembly.
 
 ## 3. Reading the screen
 
@@ -198,7 +223,8 @@ if (ws == null) {
 | `Layout` | `Render`, `Box16x9`, `UiRegion` and `AnchorMode` in one value, for the `Coordinates` helpers |
 | `Sequence` | counts the published changes |
 
-The first question most mods have is whether the picture is wide right now. Subscribe in `init`:
+The first question most mods have is whether the picture is wide right now. Subscribe once your lookup has its
+Widerscreen, in `start()` in the sample (section 2):
 
 ```csharp
 // docs:subscribe
@@ -249,17 +275,26 @@ stops the game's main loop, not Fahrenheit's update, and a window resized then i
 the menu still up (checked live on 2026-12-02). `Resized` means the game took the new size (window, render or scene
 target), not that the window frame was dragged.
 
-Elsewhere, read `State` whenever you need it. Section 4 reads `State.Layout` from `render_imgui`.
+Elsewhere, read `State` whenever you need it. Section 4 reads `State.Layout` while it draws.
 
 ## 4. Placing an overlay
 
 To put your own drawing where the HUD is, beside the turn-order list or over the help band, convert a UI point with
-the anchors and the spread Widerscreen gives that group.
+the anchors and the spread Widerscreen gives that group. `render_imgui` runs every frame with or without
+Widerscreen, so it follows the rule of section 2: it reads a flag, and the typed drawing is in `draw_overlay()`.
 
 ```csharp
 // docs:overlay
 public override void render_imgui() {
-    if (_ws is not IWiderscreenLayout layout || _settings?.overlay.get() != true) { return; }
+    // The same rule as in init (section 2): this runs every frame with or without Widerscreen, so it reads a
+    // bool and calls draw_overlay(), which is never inlined into it.
+    if (!_loaded || _settings?.overlay.get() != true) { return; }
+    draw_overlay();
+}
+
+[MethodImpl(MethodImplOptions.NoInlining)]
+private void draw_overlay() {
+    if (_ws is not IWiderscreenLayout layout) { return; }                   // API older than 1.2
     // The 1080p UI point (1880, 40), anchored Right/Top like the turn-order list and moved by the spread in
     // force: where that list's corner is, in every aspect (2560x1080: (2440, 40)).
     PointF corner = Coordinates.ToScreen(_ws.State.Layout, UiSpace.Ui1080, new PointF(1880f, 40f),
@@ -273,8 +308,8 @@ public override void render_imgui() {
 }
 ```
 
-- `State.Layout` is the screen layout in force. `render_imgui` runs on the render thread; the snapshot is safe to
-  read there.
+- `State.Layout` is the screen layout in force. `draw_overlay` runs on the render thread, from `render_imgui`; the
+  snapshot is safe to read there.
 - `UiSpace.Ui1080` says the point is in 1920x1080 UI units of the 16:9 box (`Ui720` and `Ps2` are the game's other
   UI spaces).
 - `Anchor.Right` and `VerticalAnchor.Top` are the corner's anchors, as Widerscreen anchors `battle.turn_order`;

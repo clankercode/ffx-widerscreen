@@ -30,6 +30,9 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 - Hooks context (API 1.4): `IWiderscreenHooks.CurrentUiGroup` says which UI group's quads are being drawn, for a mod
   that hooks a Tk draw function of its own next to Widerscreen (game thread, inside the draw; null outside every
   marked group).
+- docs/api.md: the public API reference, and the sample mod `xertrov.widerscreen-sample` (sources in `samples/`, its
+  own zip in a release): a consumer of the API and the source of every example in that page. It references
+  Widerscreen to compile, ships no copy of it, and starts without it (one log line).
 - Dev tools: `dev.aspect_sweep` cycles the real window width at fixed height, `dev.spread_curve` selects a comparison curve without changing the shipped default, and `dev.ui_extents` logs pre-clip HUD bounds at spread 0.
 
 - Alt+Enter (`fix.altenter`, default on) toggles windowed and the last non-windowed mode through the game’s own display-mode path. Defaults to borderless.

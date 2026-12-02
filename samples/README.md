@@ -3,8 +3,9 @@
 A consumer of [Widerscreen's public API](../docs/api.md), and the source of every code example in that page: each
 snippet sits between `// docs:<id> begin` and `// docs:<id> end` markers in `SampleModule.cs`.
 
-It is a mod like any other (`xertrov.widerscreen-sample`). The solution builds it into
-`artifacts/deploy/rel/mods/xertrov.widerscreen-sample/`. It references Widerscreen to compile and does not ship it.
+It is a mod like any other (`xertrov.widerscreen-sample`), for FINAL FANTASY X HD Remaster (Steam build 25501027)
+on Fahrenheit 1.0.0-alpha12. The solution builds it into `artifacts/deploy/rel/mods/xertrov.widerscreen-sample/`. It
+references Widerscreen to compile, and does not ship it.
 
 With Widerscreen loaded it:
 
@@ -28,6 +29,11 @@ Without Widerscreen it logs one line and does nothing.
 
 Edit `SampleModule.cs`, then run `python3 -I scripts/docs-snippets.py` to rewrite the page's snippets. The test
 suite fails while the page and the sample differ.
+
+`init` and `render_imgui` run with or without Widerscreen, so they may not name one of its types: the reference is
+compile-only, and a method that names a missing type fails to compile at run time ([docs/api.md, section 2]
+(../docs/api.md#2-referencing-widerscreen)). They read a `bool` and call a never-inlined method whose signature is
+type-free (`start()`, `draw_overlay()`); a test reads the source for that.
 
 The sample uses the public API only: every Widerscreen type it names is in `Xertrov.Widerscreen.Api`, except the
 module type it takes with `FhModuleHandle`. Keep it that way; a test checks.
