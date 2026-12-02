@@ -417,6 +417,18 @@ public class GameSideAddressTests {
     }
 
     [Fact]
+    public void the_dream_stock_is_kept_after_the_draws_gate() {
+        // fix round 1, M1: a gated frame (flag clear, fade 1.0) returns before the game rewrites the records; keeping
+        // them there would store the last widened records as "stock"
+        string[] lines = Ui().Split('\n');
+        int gate = Array.FindIndex(lines, l => l.Contains("if (!Dream.Draws(map, scen, level"));
+        int save = Array.FindIndex(lines, l => l.Contains("_dream_stock.Save(dream_rec(0)"));
+        Assert.True(gate >= 0 && save >= 0, "draw_dream's gate or save was not found");
+        Assert.True(save > gate, $"the save (line {save + 1}) must come after the gate (line {gate + 1})");
+        Assert.DoesNotContain("save_dream_stock", Ui());
+    }
+
+    [Fact]
     public void dream_alpha_immediate_is_the_layer_alphas_mov() {
         // 0x0063df83 c7 85 90 fd ff ff 6e 1e c8 5a: the imm32 sits 6 bytes after the opcode pair set_dream_alphas checks
         string s = Ui();
@@ -537,36 +549,73 @@ public class DreamTests {
         Assert.Equal(0xc8, MemoryMarshal.Cast<float, int>(vignette)[7]);
     }
 
+    private static int Word(float[] rec, int i) => MemoryMarshal.Cast<float, int>(rec)[i];
+
+    /// <summary>Everything but the two colour alphas (index 7 and 15) is as the game wrote it.</summary>
+    private static void SameExceptAlphas(float[] want, float[] actual) {
+        for (int i = 0; i < 16; i++) {
+            if (i == 7 || i == 15) { continue; }
+            Assert.Equal(want[i], actual[i]);
+        }
+    }
+
     [Fact]
     public void the_stock_records_come_back_when_the_fills_stop() {
         // L2: the pause branch draws the saved records as they are, so they must be the game's own once the fills are off
         var stock = new DreamStock();
         float[] grain = StockRecord(), vignette = StockRecord(), sepia = StockRecord(), spark = StockRecord();
-        sepia[7] = 1.5f; spark[0] = 100f;
+        sepia[5] = 1.5f; spark[0] = 100f;
         Assert.False(stock.Restore(grain, vignette, sepia, spark));   // nothing kept yet: nothing is touched
         Assert.Equal(StockRecord(), grain);
-        stock.Save(grain, vignette, sepia);
-        Dream.Widen(grain, 0x1e, 2.0, 16.0 / 9.0, true);
-        Dream.Widen(vignette, 0xc8, 2.0, 16.0 / 9.0, false);
+        stock.Save(grain, vignette, sepia, 0x1e, 0xc8, 0x5a);
+        Dream.Widen(grain, 0, 2.0, 16.0 / 9.0, true);
+        Dream.Widen(vignette, 0, 2.0, 16.0 / 9.0, false);
         Assert.True(stock.Saved);
         Assert.True(stock.Restore(grain, vignette, sepia, spark));
-        Assert.Equal(StockRecord(), grain);
-        Assert.Equal(StockRecord(), vignette);
-        Assert.Equal(1.5f, sepia[7]);                                 // untouched records are copied as they were
+        SameExceptAlphas(StockRecord(), grain);
+        SameExceptAlphas(StockRecord(), vignette);
+        Assert.Equal(1.5f, sepia[5]);                                 // untouched fields are copied as they were
         Assert.Equal(100f, spark[0]);                                 // no spark record kept: the spark is left alone
         Assert.False(stock.Saved);
         Assert.False(stock.Restore(grain, vignette, sepia, spark));   // once
 
         // the spark record is kept on the game's spark frames only: back to the game's, not to an older frame's
-        stock.Save(grain, vignette, sepia);
-        stock.SaveSpark(spark);
+        stock.Save(grain, vignette, sepia, 0x1e, 0xc8, 0x5a);
+        stock.SaveSpark(spark, 0x6e);
         spark[0] = 700f;
         Assert.True(stock.Restore(grain, vignette, sepia, spark));
         Assert.Equal(100f, spark[0]);
-        stock.Save(grain, vignette, sepia);                           // a later frame, no spark: the last kept spark returns
+        stock.Save(grain, vignette, sepia, 0x1e, 0xc8, 0x5a);         // a later frame, no spark: the last kept spark returns
         spark[0] = 900f;
         Assert.True(stock.Restore(grain, vignette, sepia, spark));
         Assert.Equal(100f, spark[0]);
+    }
+
+    [Fact]
+    public void the_kept_records_carry_the_alphas_the_game_would_have_used() {
+        // fix round 1, M1: the game writes the records while the mod has the layer alphas' imm32 at 0 (its box-sized
+        // draws are then invisible), so their colour alphas read 0. The kept copy gets Dream.Alpha's values for the
+        // frame: put back as 0, the paused filter would vanish instead of returning to the game's own.
+        var stock = new DreamStock();
+        float[] grain = StockRecord(), vignette = StockRecord(), sepia = StockRecord(), spark = StockRecord();
+        int ga = Dream.Alpha(Dream.NOISE_BYTE, gated: false, 0f), va = Dream.Alpha(Dream.VIGNETTE_BYTE, false, 0f),
+            sa = Dream.Alpha(Dream.SEPIA_BYTE, false, 0f), pa = Dream.Alpha(Dream.SPARK_BYTE, false, 0f);
+        Assert.Equal((0x1e, 0xc8, 0x5a, 0x6e), (ga, va, sa, pa));      // the four bytes of 0x5ac81e6e
+        stock.Save(grain, vignette, sepia, ga, va, sa);
+        stock.SaveSpark(spark, pa);
+        Assert.Equal(0, Word(grain, 7));                             // the save does not touch the game's records
+        Assert.True(stock.Restore(grain, vignette, sepia, spark));
+        foreach ((float[] rec, int alpha) in new[] { (grain, ga), (vignette, va), (sepia, sa), (spark, pa) }) {
+            Assert.Equal(alpha, Word(rec, 7));
+            Assert.Equal(alpha, Word(rec, 15));
+            Assert.Equal(0f, rec[4]);                                // rgb stays what the game wrote
+        }
+        // a gated level fading in: the byte x (1 - fade), truncated, as the game computes it
+        stock.Save(grain, vignette, sepia, Dream.Alpha(Dream.NOISE_BYTE, true, 0.5f), Dream.Alpha(Dream.VIGNETTE_BYTE, true, 0.5f), sa);
+        Assert.True(stock.Restore(grain, vignette, sepia, spark));
+        Assert.Equal(0x0f, Word(grain, 7));
+        Assert.Equal(0x64, Word(vignette, 7));
+        Assert.Equal(sa, Word(sepia, 7));
     }
 
     [Fact]

@@ -372,27 +372,41 @@ internal static class Dream {
 
 /// <summary>The layer records as the game last wrote them (step 6c, bd4a024 review L2). The game's pause branch draws
 ///     the saved records as they are, so when the fills stop while the game is paused (fix.fills or fix.ui off, or a
-///     fill error) the stock records are put back and the filter is the game's own box-sized one again.</summary>
+///     fill error) the stock records are put back and the filter is the game's own box-sized one again. The game writes
+///     those records while this mod has the layer alphas' imm32 at 0 (so its box-sized draws are invisible), so their
+///     colour alphas read 0: the kept copy carries the alphas the game would have used (<see cref="Dream.Alpha"/>; fix
+///     round 1, M1), or the put-back records would draw nothing.</summary>
 internal sealed class DreamStock {
     private readonly float[] _recs = new float[Dream.REC_FLOATS * Dream.REC_COUNT];
     private bool _saved, _spark_saved;
 
     public bool Saved => _saved;
 
-    /// <summary>Keeps the three layer records (grain, vignette, sepia) as they are now: the game rewrites them every
-    ///     frame it draws, so right after its call they are its own.</summary>
-    public void Save(ReadOnlySpan<float> grain, ReadOnlySpan<float> vignette, ReadOnlySpan<float> sepia) {
-        grain.CopyTo(_recs.AsSpan(0 * Dream.REC_FLOATS, Dream.REC_FLOATS));
-        vignette.CopyTo(_recs.AsSpan(1 * Dream.REC_FLOATS, Dream.REC_FLOATS));
-        sepia.CopyTo(_recs.AsSpan(2 * Dream.REC_FLOATS, Dream.REC_FLOATS));
+    /// <summary>Keeps the three layer records (grain, vignette, sepia) as they are now, with the colour alphas the game
+    ///     would have used this frame (<paramref name="grain_alpha"/>, <paramref name="vignette_alpha"/>,
+    ///     <paramref name="sepia_alpha"/>). The game rewrites them every frame it draws, so right after a call that drew
+    ///     their positions are its own; their alphas are not (class remarks). The records themselves are not touched.</summary>
+    public void Save(ReadOnlySpan<float> grain, ReadOnlySpan<float> vignette, ReadOnlySpan<float> sepia,
+                     int grain_alpha, int vignette_alpha, int sepia_alpha) {
+        Keep(grain, 0, grain_alpha);
+        Keep(vignette, 1, vignette_alpha);
+        Keep(sepia, 2, sepia_alpha);
         _saved = true;
     }
 
-    /// <summary>Keeps the spark record as it is now. The game rewrites it only on its spark frames, so the caller does
-    ///     this right after one, before it moves the sparks.</summary>
-    public void SaveSpark(ReadOnlySpan<float> spark) {
-        spark.CopyTo(_recs.AsSpan(3 * Dream.REC_FLOATS, Dream.REC_FLOATS));
+    /// <summary>Keeps the spark record as it is now, with the alpha the game would have used. The game rewrites it only
+    ///     on its spark frames, so the caller does this right after one, before it moves the sparks.</summary>
+    public void SaveSpark(ReadOnlySpan<float> spark, int alpha) {
+        Keep(spark, 3, alpha);
         _spark_saved = true;
+    }
+
+    private void Keep(ReadOnlySpan<float> rec, int slot, int alpha) {
+        Span<float> dst = _recs.AsSpan(slot * Dream.REC_FLOATS, Dream.REC_FLOATS);
+        rec.CopyTo(dst);
+        Span<int> words = MemoryMarshal.Cast<float, int>(dst);
+        words[7] = alpha;                                         // colour 0's alpha at +0x1c
+        words[15] = alpha;                                        // colour 1's alpha at +0x3c
     }
 
     /// <summary>Puts the kept records back (the spark record only if one was kept). False (and nothing written) when

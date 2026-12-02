@@ -721,14 +721,20 @@ public sealed unsafe partial class WiderscreenModule {
             int map = *FhUtil.ptr_at<int>(OFF_G_MAP_ID), level = *FhUtil.ptr_at<int>(OFF_G_DREAM_LEVEL);
             int scen = (ushort)(_scenario_flag ??= at<IntFn>(OFF_SCENARIO_FLAG).fnptr!)();
             float fade = *FhUtil.ptr_at<float>(OFF_G_DREAM_FADE);
-            save_dream_stock();                             // step 6c: as the game just wrote them, before widening
             if (!Dream.Draws(map, scen, level, *FhUtil.ptr_at<int>(OFF_G_DREAM_FLAG), fade)) { return; }
             bool gated = Dream.Gated(map, scen, level);
+            // past the gate the game drew this call, so it just rewrote the records (fix round 1, M1: a gated frame
+            // returns early and leaves the last widened records in place, which must not be kept as stock)
+            int noise_a = Dream.Alpha(Dream.NOISE_BYTE, gated, fade);
+            int sepia_a = Dream.Alpha(Dream.SEPIA_BYTE, gated, fade);
+            int vign_a = Dream.Alpha(Dream.VIGNETTE_BYTE, gated, fade);
+            // as the game just wrote them, with the alphas it would have used had the imm32 not been 0 for this draw
+            _dream_stock.Save(dream_rec(0), dream_rec(1), dream_rec(2), noise_a, vign_a, sepia_a);
             double k = _ui_k;
             nint noise = *FhUtil.ptr_at<nint>(OFF_DREAM_TEX_NOISE), vign = *FhUtil.ptr_at<nint>(OFF_DREAM_TEX_VIGN);
-            widen_dream_record(OFF_DREAM_REC_NOISE, Dream.Alpha(Dream.NOISE_BYTE, gated, fade), k, _ui_ky, tiled: true);
-            widen_dream_record(OFF_DREAM_REC_SEPIA, Dream.Alpha(Dream.SEPIA_BYTE, gated, fade), k, _ui_ky, tiled: false);
-            widen_dream_record(OFF_DREAM_REC_VIGN, Dream.Alpha(Dream.VIGNETTE_BYTE, gated, fade), k, _ui_ky, tiled: false);
+            widen_dream_record(OFF_DREAM_REC_NOISE, noise_a, k, _ui_ky, tiled: true);
+            widen_dream_record(OFF_DREAM_REC_SEPIA, sepia_a, k, _ui_ky, tiled: false);
+            widen_dream_record(OFF_DREAM_REC_VIGN, vign_a, k, _ui_ky, tiled: false);
             draw_ui_record(OFF_DREAM_REC_NOISE, noise);
             draw_ui_record(OFF_DREAM_REC_SEPIA, 0);
             draw_ui_record(OFF_DREAM_REC_VIGN, vign);
@@ -737,8 +743,8 @@ public sealed unsafe partial class WiderscreenModule {
             if (*FhUtil.ptr_at<ushort>(OFF_G_SPARK_COUNTER) == 1) {
                 nint* dirt = FhUtil.ptr_at<nint>(OFF_DREAM_TEX_DIRT);
                 float* rec = FhUtil.ptr_at<float>(OFF_DREAM_REC_SPARK);
-                _dream_stock.SaveSpark(dream_rec(3));          // the game's own spark record, before it is moved
                 int a = Dream.Alpha(Dream.SPARK_BYTE, gated, fade);
+                _dream_stock.SaveSpark(dream_rec(3), a);          // the game's own spark record, before it is moved
                 for (int i = 0; i < 3; i++) {
                     float x = Dream.SparkX(_spark_rng.NextDouble(), k), y = Dream.TallY((float)(_spark_rng.NextDouble() * UiMath.PS2_H), _ui_ky);
                     rec[0] = x; rec[1] = y; rec[8] = x + Dream.SPARK; rec[9] = y + Dream.SPARK;
@@ -756,8 +762,6 @@ public sealed unsafe partial class WiderscreenModule {
     ///     from every widened frame and put back whenever the fills stop (update_ui, a fill error), so the filter is the
     ///     game's own box-sized one again if fix.fills or fix.ui goes off while the game is paused. The spark record is
     ///     kept on the game's spark frames only (it is rewritten then and the mod moves it afterwards).</summary>
-    private void save_dream_stock() => _dream_stock.Save(dream_rec(0), dream_rec(1), dream_rec(2));
-
     private void restore_dream_stock() {
         if (_dream_stock.Saved) { _dream_stock.Restore(dream_rec(0), dream_rec(1), dream_rec(2), dream_rec(3)); }
     }
