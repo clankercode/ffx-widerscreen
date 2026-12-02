@@ -6,6 +6,8 @@ portrait window, they show more above and below. The interface keeps its normal 
 the screen edges instead of stretching. It runs on the [Fahrenheit](https://github.com/fahrenheit-crew/fahrenheit)
 mod framework.
 
+[Visit the Widerscreen site](https://widerscreen.ffx.xk.io) for screenshots, setup and the latest download.
+
 ![Besaid Village at 3440 × 1440 with Widerscreen: the village and the slopes around it fill an ultrawide screen](docs/images/besaid-3440x1440.jpg)
 
 *Besaid Village at 3440 × 1440. Without the mod, the game shows this as a 16:9 picture with black bars at the sides.*

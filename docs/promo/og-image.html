@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Widerscreen social preview source</title>
+  <!-- Render this source at 1200×630 (DPR 1) into site/img/og-image.png. -->
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 1200px; height: 630px; margin: 0; }
+    body { background: #121a18; color: #f7f1df; font-family: system-ui, sans-serif; }
+    main { position: relative; width: 100%; height: 100%; isolation: isolate; padding: 78px 72px; }
+    img { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    main::before { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, #121a18 2%, #121a18f7 28%, #121a18c9 48%, #121a1840 72%, transparent 90%); }
+    main::after { content: ''; position: absolute; inset: 34px; border: 1px solid #f7f1df66; pointer-events: none; }
+    p, h1 { margin: 0; }
+    .game { color: #e6c58a; font-size: 24px; font-weight: 650; letter-spacing: .08em; }
+    h1 { margin-top: 50px; font: 400 108px/.95 Georgia, 'Times New Roman', serif; letter-spacing: -.055em; }
+    .pitch { margin-top: 20px; font-size: 42px; }
+    .proof { margin-top: 30px; color: #e6c58a; font-size: 27px; font-weight: 650; }
+    .place { position: absolute; left: 72px; bottom: 63px; color: #bbc7be; font-size: 22px; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="../../site/img/besaid-3440x1440.jpg" alt="Besaid Village from FINAL FANTASY X HD Remaster">
+    <p class="game">FINAL FANTASY X HD REMASTER</p>
+    <h1>Widerscreen</h1>
+    <p class="pitch">See more of Spira.</p>
+    <p class="proof">Ultrawide views · Unstretched HUD</p>
+    <p class="place">Besaid Village · 3440 × 1440</p>
+  </main>
+</body>
+</html>
