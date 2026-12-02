@@ -30,11 +30,11 @@
 //     again over the side strips (-e..0 and 512..512+e PS2 units, e = 256 (k - 1)) with the same colour, alpha and
 //     kind, so the dim covers the window with the game's own blend. The shared f32 512.0 at 0x00b41d9c is not touched.
 //   Textured menu backgrounds: TODrawMenuBG 0x008f5c10 / TODrawMenuBGC2 0x008f5c60 chain (the art stays centred and
-//     unstretched), then each side strip gets the art's outer UI-free band stretched over it, blurred (9 taps, a
-//     running mean: tap i at alpha 0x80/i) and darkened (tap rgb 0x5A: x 0.70 measured, the "Blurred" mockup's
-//     factor); while the art fades, the tap weights make the strip f x mean + (1 - f) x what is under it (review
-//     L2). Drawn through the game's own TOMkpShapeXYWHUVC2 0x00903ee0 with the art's sheet (-2), with the Tk menu
-//     scissor (g_TkMenuScissorOn 0x018716d0, box 0..512) off around those draws.
+//     unstretched), then the art is drawn again behind the page, scaled uniformly to fill the width (the height in a
+//     taller window), centred, blurred (9 taps, a running mean: tap i at alpha 0x80/i) and darkened (tap rgb 0x5A),
+//     clipped to the side strips (MenuBg.Pure.cs); while the art fades, the tap weights make the strip
+//     f x mean + (1 - f) x what is under it. Drawn as kind-4 quads straight through graphicDrawUIElement 0x0063eee0
+//     with the art's sheet; the Tk menu scissor flag is not touched.
 //   Esc (Iggy) backdrop: drawn by Iggy inside its 16:9 rect; the strips beside it get black at alpha 0.75 (the measured
 //     backdrop at the box edge) through the ImGui background draw list while graphicIsEscMenuActive 0x0063da80 holds.
 //   Flashback / dream filter (review L4; Max: a translucent filter covers 100 % of the target): graphicDrawDream
