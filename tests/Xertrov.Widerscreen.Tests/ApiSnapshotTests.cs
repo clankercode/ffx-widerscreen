@@ -1,0 +1,173 @@
+using System.Collections.Immutable;
+using System.Reflection;
+using System.Text;
+using Xertrov.Widerscreen.Api;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Xertrov.Widerscreen.Tests;
+
+/// <summary>The public API freeze (design section 3.1): within major 1 the API only grows. This writes one line per
+///     public type and member of <c>Xertrov.Widerscreen.Api</c> and checks that the committed snapshot
+///     (<c>tests/.../api-1.N.txt</c>) is a <b>subset</b> of them. An addition passes; a removed, renamed, retyped or
+///     reordered member fails. Update the snapshot after a version bump with <c>WS_API_SNAPSHOT=write dotnet test</c>
+///     and review the diff: only additions are allowed. The test assembly compiles every *.Pure.cs file, so it
+///     reflects over the types the mod ships; the game-side files add no public API (ApiSurfaceTests, by source).</summary>
+public class ApiSnapshotTests {
+    private const string NS = "Xertrov.Widerscreen.Api";
+
+    public ApiSnapshotTests(ITestOutputHelper output) { _output = output; }
+
+    private readonly ITestOutputHelper _output;
+
+    private static string Repo() {
+        string dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Xertrov.Widerscreen.slnx"))) { dir = Path.GetDirectoryName(dir)!; }
+        return dir;
+    }
+
+    public static string SnapshotPath() =>
+        Path.Combine(Repo(), "tests", "Xertrov.Widerscreen.Tests", $"api-{ApiVersion.Text}.txt");
+
+    /// <summary>Every public API type in a stable order (namespace, then full name).</summary>
+    public static ImmutableArray<Type> PublicTypes() =>
+        typeof(ApiVersion).Assembly.GetTypes()
+            .Where(t => t.Namespace == NS && (t.IsPublic || t.IsNestedPublic))
+            .OrderBy(t => t.FullName, StringComparer.Ordinal)
+            .ToImmutableArray();
+
+    [Fact]
+    public void the_committed_snapshot_is_a_subset_of_the_current_api() {
+        string[] committed = ReadSnapshot();
+        HashSet<string> current = Lines().ToHashSet(StringComparer.Ordinal);
+        string[] missing = committed.Where(l => !current.Contains(l)).ToArray();
+        _output.WriteLine($"{Path.GetFileName(SnapshotPath())}: {committed.Length} lines committed, {current.Count} now");
+        Assert.True(missing.Length == 0,
+            "the API changed or shrank; these committed members are gone or different:\n" + string.Join('\n', missing) +
+            "\n(within major 1 nothing is removed, renamed, retyped or reordered)");
+    }
+
+    [Fact]
+    public void the_snapshot_names_every_public_type() {
+        // additions are allowed, but a new type must be recorded in the same change, not left out by accident
+        HashSet<string> committed_types = ReadSnapshot().Where(l => l.StartsWith("T ", StringComparison.Ordinal))
+            .Select(l => l[2..].Split(' ')[0]).ToHashSet(StringComparer.Ordinal);
+        string[] unlisted = PublicTypes().Select(t => t.Name).Where(n => !committed_types.Contains(n)).ToArray();
+        Assert.True(unlisted.Length == 0, "public types missing from the snapshot (run with WS_API_SNAPSHOT=write):\n" +
+            string.Join('\n', unlisted));
+    }
+
+    [Fact]
+    public void no_public_type_outside_the_api() {
+        // L3, for the *.Pure.cs files the test assembly compiles. The mod's types sit in "Xertrov.Widerscreen" or a
+        // namespace under it; the test assembly's own classes (Xertrov.Widerscreen.Tests) are not the mod. The
+        // game-side sources are scanned by ApiSurfaceTests.
+        const string MOD = "Xertrov.Widerscreen";
+        string[] outside = typeof(ApiVersion).Assembly.GetTypes()
+            .Where(t => t.IsPublic || t.IsNestedPublic)
+            .Where(t => InMod(t.Namespace))
+            .Where(t => t.Namespace != NS).Select(t => t.FullName!).ToArray();
+        Assert.Empty(outside);
+
+        static bool InMod(string? ns) => ns == MOD || (ns != null && ns.StartsWith(MOD + ".", StringComparison.Ordinal)
+            && !ns.StartsWith(MOD + ".Tests", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void write_snapshot_when_asked() {
+        if (Environment.GetEnvironmentVariable("WS_API_SNAPSHOT") != "write") { return; }
+        string[] lines = Lines();
+        File.WriteAllLines(SnapshotPath(), lines, new UTF8Encoding(false));
+        _output.WriteLine($"wrote {lines.Length} lines to {SnapshotPath()}");
+    }
+
+    private static string[] ReadSnapshot() {
+        string path = SnapshotPath();
+        Assert.True(File.Exists(path), $"{Path.GetFileName(path)} is missing: run the tests with WS_API_SNAPSHOT=write");
+        return File.ReadAllLines(path).Where(l => l.Length > 0).ToArray();
+    }
+
+    // ---- the line format: "T <type> <kind> : <bases>" and "M <type> <member>" ----
+    // Only what a source declaration states. Left out on purpose, so the file does not move with the compiler: the
+    // record members the compiler synthesises (<Clone>$, the object overrides Equals/GetHashCode/ToString, and the
+    // positional value types' Deconstruct). Enum members carry their value: renumbering a released value is a break too.
+
+    public static string[] Lines() {
+        var lines = new List<string>();
+        foreach (Type t in PublicTypes()) {
+            string kind = t.IsEnum ? "enum" : t.IsInterface ? "interface" : t.IsValueType ? "struct"
+                         : typeof(Delegate).IsAssignableFrom(t) ? "delegate"
+                         : t.IsAbstract && t.IsSealed ? "static class" : t.IsAbstract ? "abstract class" : "class";
+            List<string> bases = [];
+            if (t.BaseType is { } b && b != typeof(object) && b != typeof(ValueType) && b != typeof(Enum) && b != typeof(MulticastDelegate)) {
+                bases.Add(Sig(b));
+            }
+            bases.AddRange(t.GetInterfaces().Select(Sig).OrderBy(n => n, StringComparer.Ordinal));
+            lines.Add($"T {Sig(t)} {kind}{(bases.Count > 0 ? " : " + string.Join(", ", bases) : "")}");
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+            if (t.IsEnum) {
+                foreach (FieldInfo f in t.GetFields(BindingFlags.Public | BindingFlags.Static)) {
+                    lines.Add($"M {Sig(t)} {f.Name} = {Convert.ToInt64(f.GetRawConstantValue())}");
+                }
+                continue;
+            }
+            if (typeof(Delegate).IsAssignableFrom(t)) {
+                MethodInfo invoke = t.GetMethod("Invoke")!;
+                lines.Add($"M {Sig(t)} {Sig(invoke.ReturnType)} ({Params(invoke.GetParameters())})");
+                continue;
+            }
+            foreach (FieldInfo f in t.GetFields(flags).OrderBy(f => f.Name, StringComparer.Ordinal)) {
+                if (f.IsSpecialName || !f.IsPublic) { continue; }
+                lines.Add($"M {Sig(t)} {(f.IsLiteral ? "const " : "static ")}{Sig(f.FieldType)} {f.Name}");
+            }
+            foreach (PropertyInfo p in t.GetProperties(flags).OrderBy(p => p.Name, StringComparer.Ordinal)) {
+                MethodInfo? g = p.GetMethod, s = p.GetSetMethod();
+                bool init = s?.ReturnParameter.GetRequiredCustomModifiers()
+                    .Any(m => m.Name == "IsExternalInit") == true;
+                lines.Add($"M {Sig(t)} {Sig(p.PropertyType)} {p.Name} {{ {(g?.IsPublic == true ? "get; " : "")}" +
+                          $"{(s == null ? "" : s.IsPublic ? (init ? "init;" : "set;") : "private set;")} }}".TrimEnd());
+            }
+            foreach (EventInfo e in t.GetEvents(flags).OrderBy(e => e.Name, StringComparer.Ordinal)) {
+                lines.Add($"M {Sig(t)} event {Sig(e.EventHandlerType!)} {e.Name}");
+            }
+            foreach (ConstructorInfo c in t.GetConstructors(flags).OrderBy(c => Params(c.GetParameters()), StringComparer.Ordinal)) {
+                lines.Add($"M {Sig(t)} new({Params(c.GetParameters())})");
+            }
+            foreach (MethodInfo m in t.GetMethods(flags)
+                         .Where(m => !m.IsSpecialName && !m.Name.Contains('<') && m.Name != "Deconstruct"
+                                     && m.GetBaseDefinition().DeclaringType != typeof(object))
+                         .OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => Params(m.GetParameters()), StringComparer.Ordinal)) {
+                lines.Add($"M {Sig(t)} {(m.IsStatic ? "static " : "")}{Sig(m.ReturnType)} {m.Name}({Params(m.GetParameters())})");
+            }
+        }
+        return lines.ToArray();
+    }
+
+    private static string Params(ParameterInfo[] ps) =>
+        string.Join(", ", ps.Select(p => (p.ParameterType.IsByRef ? (p.IsIn ? "in " : p.IsOut ? "out " : "ref ") : "")
+            + (p.HasDefaultValue ? "optional " : "") + Sig(p.ParameterType)));
+
+    /// <summary>The API's own types by simple name; the BCL's by their C# keyword or full name, unqualified by assembly.</summary>
+    private static string Sig(Type t) {
+        if (t.IsByRef) { return Sig(t.GetElementType()!); }
+        if (t.IsArray) { return Sig(t.GetElementType()!) + "[]"; }
+        if (t.IsGenericType) {
+            Type def = t.GetGenericTypeDefinition();
+            string name = Name(def);
+            if (name.StartsWith("System.Nullable`", StringComparison.Ordinal)) { return Sig(t.GetGenericArguments()[0]) + "?"; }
+            int tick = name.IndexOf('`');
+            if (tick > 0) { name = name[..tick]; }
+            return $"{name}<{string.Join(", ", t.GetGenericArguments().Select(Sig))}>";
+        }
+        return Name(t);
+    }
+
+    private static string Name(Type t) => t.IsNested ? Name(t.DeclaringType!) + "." + t.Name
+        : Keyword(t) ?? (t.Namespace == NS ? t.Name : t.FullName ?? t.Name);
+
+    private static string? Keyword(Type t) => t.FullName switch {
+        "System.Int32" => "int", "System.Int64" => "long", "System.Single" => "float", "System.Double" => "double",
+        "System.Boolean" => "bool", "System.String" => "string", "System.Object" => "object", "System.Void" => "void",
+        _ => null,
+    };
+}

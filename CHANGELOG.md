@@ -13,7 +13,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 - Alt+Enter (`fix.altenter`, default on) toggles windowed and the last non-windowed mode through the game’s own display-mode path. Defaults to borderless.
 - Taller windows show more above and below in real-time 3D scenes without losing horizontal framing. The unstretched HUD can move toward the top and bottom, while pre-rendered rooms, movies, and the Sphere Grid keep their original framing.
 - Public API v1.3, additive: `PolicyKind.Tall`, `PolicyReason.Tall3D`, live layout `ExtentY`, and `Box16x9`
-  reports the band within the output for tall targets, including custom ones.
+  reports the band within the output for tall targets, including custom ones. `ResolutionSource.Window` (added with
+  the resizable window): a player-sized window sets the render size for the session.
 - Subtitles over movies are a placed UI group (`msg.movie_text`; `IsPlaced` is true for it): a layout callback can
   move, scale or hide them while a movie plays and fix.ui is on, inside the movie's 16:9 picture. They are marked
   where the subtitle is really drawn: the message-window draw while a movie plays. A Tk menu opened over a movie

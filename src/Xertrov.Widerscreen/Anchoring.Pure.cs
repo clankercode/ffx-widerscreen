@@ -127,7 +127,7 @@ internal static class GroupStack {
 internal static class UiGroupSupport {
     /// <summary>What a placed group honours.</summary>
     [Flags]
-    public enum Caps { None = 0, Offset = 1, Scale = 2, Hide = 4, All = Offset | Scale | Hide }
+    internal enum Caps { None = 0, Offset = 1, Scale = 2, Hide = 4, All = Offset | Scale | Hide }
 
     /// <summary>The groups a hook marks (Tk quads: everything; the minimap and the autosave icon: offsets only).
     ///     menu.backdrop is not here: fills always draw full width, outside every group (L8).</summary>

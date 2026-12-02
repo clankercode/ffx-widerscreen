@@ -63,26 +63,28 @@ public sealed class WindowResizeTests {
             WindowResizePolicy.PolicySize(old, SizeI.Zero), scene, true).Kind);
     }
 
-    public static TheoryData<string, SizeI, SizeI, SizeI, DisplayModeAction, SizeI, bool> PagePicks => new() {
-        // case, pick, render override, manual (session) size, action, size the game gets, drops the session
+    // DisplayModeAction is internal (step 7: no public type outside the API), and a public theory's data cannot name it:
+    // the expected action is "does the game get its own pick?" (false = redirect to the override)
+    public static TheoryData<string, SizeI, SizeI, SizeI, bool, SizeI, bool> PagePicks => new() {
+        // case, pick, render override, manual (session) size, applies the pick, size the game gets, drops the session
         { "no override, after a manual resize", new SizeI(1920, 1080), SizeI.Zero, new SizeI(2000, 1000),
-          DisplayModeAction.Apply, new SizeI(1920, 1080), true },
+          true, new SizeI(1920, 1080), true },
         { "render override", new SizeI(1920, 1080), new SizeI(2560, 1080), SizeI.Zero,
-          DisplayModeAction.Redirect, new SizeI(2560, 1080), false },
+          false, new SizeI(2560, 1080), false },
         { "render override, after a manual resize", new SizeI(1920, 1080), new SizeI(2560, 1080), new SizeI(2000, 1000),
-          DisplayModeAction.Redirect, new SizeI(2560, 1080), true },
+          false, new SizeI(2560, 1080), true },
         { "no override, no manual resize", new SizeI(1920, 1080), SizeI.Zero, SizeI.Zero,
-          DisplayModeAction.Apply, new SizeI(1920, 1080), false },
+          true, new SizeI(1920, 1080), false },
         { "pick equal to the override", new SizeI(2560, 1080), new SizeI(2560, 1080), SizeI.Zero,
-          DisplayModeAction.Apply, new SizeI(2560, 1080), false },
+          true, new SizeI(2560, 1080), false },
     };
 
     [Theory]
     [MemberData(nameof(PagePicks))]
     public void A_Video_page_pick_is_never_dropped(string reason, SizeI pick, SizeI render_override, SizeI session,
-                                                   DisplayModeAction action, SizeI size, bool drops_session) {
+                                                   bool applies_pick, SizeI size, bool drops_session) {
         DisplayModePlan plan = DisplayModePolicy.Decide(pick, render_override, session);
-        Assert.True(action == plan.Action, $"{reason}: {plan.Action}");
+        Assert.True(applies_pick == (plan.Action == DisplayModeAction.Apply), $"{reason}: {plan.Action}");
         Assert.True(size == plan.Size, $"{reason}: {plan.Size}");
         Assert.True(drops_session == plan.DropsSession, $"{reason}: drops session {plan.DropsSession}");
     }
