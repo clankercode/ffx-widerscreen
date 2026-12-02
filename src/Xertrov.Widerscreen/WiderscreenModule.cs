@@ -528,12 +528,14 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _minimap_widened = ui;
     }
 
+    private SetCamAspectFn? _set_cam_fov_next;
+
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_set_camera_fov(nint scene, float radians) {
         _last_fov_scene = scene;
         _last_fov_input = radians;
         _last_fov_camera = 0;
-        at<SetCamAspectFn>(OFF_SET_CAM_FOV).chain_from(h_set_camera_fov).fnptr!(scene, radians);
+        (_set_cam_fov_next ??= at<SetCamAspectFn>(OFF_SET_CAM_FOV).chain_from(h_set_camera_fov).fnptr!)(scene, radians);
         if (scene == 0 || !expands_scene || *FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) == 0
             || *(int*)(scene + SCENE_SPLIT_SCREEN) == 1) { return; }
         SizeI target = new(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));

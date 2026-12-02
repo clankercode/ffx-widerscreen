@@ -373,9 +373,11 @@ public sealed unsafe partial class WiderscreenModule {
         return MinimapScissor.Y(w, *(byte*)(scene + SCENE_BLITZ) != 0);
     }
 
+    private SceneIntFn? _mm_top_next;
+
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_mm_top(nint scene) {
-        int game = at<SceneIntFn>(OFF_MM_TOP).chain_from(h_mm_top).fnptr!(scene);
+        int game = (_mm_top_next ??= at<SceneIntFn>(OFF_MM_TOP).chain_from(h_mm_top).fnptr!)(scene);
         if (!_ui_active || scene == 0) { return game; }
         int top = _ui_ky <= 1.0 ? game : MinimapScissor.Top(_ui_target, *(int*)(scene + SCENE_MINIMAP_TYPE), *(byte*)scene != 0);
         return top + MinimapAnchor.ScissorPx(_minimap_dy, _ui_target);
@@ -486,10 +488,12 @@ public sealed unsafe partial class WiderscreenModule {
         }
     }
 
+    private VoidFn? _draw_enemy_limit_next;
+
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_draw_enemy_limit() {
         _scissor_enemy_limit = _ui_active;
-        try { at<VoidFn>(OFF_DRAW_ENEMY_LIMIT).chain_from(h_draw_enemy_limit).fnptr!(); }
+        try { (_draw_enemy_limit_next ??= at<VoidFn>(OFF_DRAW_ENEMY_LIMIT).chain_from(h_draw_enemy_limit).fnptr!)(); }
         finally {
             // The original leaves a full-band scissor set for following unrelated passes; don't widen those.
             if (_scissor_enemy_limit) {
@@ -502,13 +506,15 @@ public sealed unsafe partial class WiderscreenModule {
         }
     }
 
+    private TkScissorFn? _tk_scissor_next;
+
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_tk_scissor(int x0, int y0, int x1, int y1) {
         if (_scissor_enemy_limit && x0 == 0 && y0 == 0 && x1 == 512 && y1 == 416) {
             x0 -= _cull_bias; x1 += _cull_bias;
             y0 -= _cull_y_bias; y1 += _cull_y_bias;
         }
-        at<TkScissorFn>(OFF_TK_SCISSOR).chain_from(h_tk_scissor).fnptr!(x0, y0, x1, y1);
+        (_tk_scissor_next ??= at<TkScissorFn>(OFF_TK_SCISSOR).chain_from(h_tk_scissor).fnptr!)(x0, y0, x1, y1);
     }
 
     /// <summary>The battle actor table (0x1f actors of 0xF90): Fahrenheit's Globals.Battle.player_characters, the
