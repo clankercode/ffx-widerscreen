@@ -28,5 +28,5 @@
     "readout.imgui.name": "Show the policy readout",
     "readout.imgui.desc": "A line at the bottom left with the render size, the 16:9 box and the current wide/pillarbox policy and its reason. Not drawn in dependency-only mode.",
     "fix.resize.name": "Fix: resizable window",
-    "fix.resize.desc": "Resize by dragging the window frame, or maximize and restore. Windowed mode only. The window starts at the configured render size; manual changes last until the game exits. Applies at the next start."
+    "fix.resize.desc": "Resize by dragging the window frame, or maximize. The picture takes the new size on the next game frame after the drag ends; it does not follow the drag while the mouse button is held. Windowed mode only, in full mode (not dependency-only). The window starts at the configured render size; manual changes last until the game exits. Applies at the next start."
 }
