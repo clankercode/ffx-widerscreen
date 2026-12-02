@@ -64,6 +64,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 - Internal: the movie subtitle's UI group (`msg.movie_text`) is now marked where the subtitle is really drawn (the
   message-window draw while a movie plays); it is still reported as not placed until that is confirmed live.
+- Dev: `dev.hook_timing` now logs frame-time windows (count, fps, mean, median, p95, p99, max, slow frames, hook calls
+  per frame, allocations) instead of a chain-lookup microbenchmark; 2 adds one line per frame.
 
 ### Fixed
 

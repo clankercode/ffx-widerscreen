@@ -400,6 +400,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private float h_project(nint scene, int* out_xy, nint p, int mode) {
+        if (_hook_timing != 0) { _n_project++; }
         float inv_w = (_project_next ??= at<ProjectFn>(OFF_PROJECT_3D).chain_from(h_project).fnptr!)(scene, out_xy, p, mode);
         if (_ui_active && mode != 2 && out_xy != null) {
             out_xy[0] = UiMath.ProjectX(out_xy[0], _ui_k) + _project_shift;
@@ -523,6 +524,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_tk_scissor(int x0, int y0, int x1, int y1) {
+        if (_hook_timing != 0) { _n_scissor++; }
         if (_scissor_enemy_limit && x0 == 0 && y0 == 0 && x1 == 512 && y1 == 416) {
             x0 -= _cull_bias; x1 += _cull_bias;
             y0 -= _cull_y_bias; y1 += _cull_y_bias;
@@ -612,6 +614,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_menu_bg() {
+        if (_hook_timing != 0) { _n_menu_bg++; }
         push(NO_GROUP);                                    // L8: fills draw outside every group
         try {
             (_menu_bg_next ??= at<VoidFn>(OFF_DRAW_MENU_BG).chain_from(h_menu_bg).fnptr!)();
@@ -622,6 +625,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_menu_bgc2(uint c0, uint c1) {
+        if (_hook_timing != 0) { _n_menu_bg++; }
         push(NO_GROUP);                                    // L8: fills draw outside every group
         try {
             (_menu_bgc2_next ??= at<MenuBgC2Fn>(OFF_DRAW_MENU_BGC2).chain_from(h_menu_bgc2).fnptr!)(c0, c1);

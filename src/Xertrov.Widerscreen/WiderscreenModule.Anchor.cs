@@ -102,7 +102,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private IggyMenuViewportFn? _iggy_menu_viewport_next;
     private GuideScreenFn? _guide_screen_next;
     private int _gid_command = -1, _gid_limit = -1;                // UiGroups.IndexOf results (init_anchor)
-    // dev.hook_timing: 1 = per-second counters in the log, 2 = the same plus a lookup microbenchmark (see update_hook_timing)
+    // dev.hook_timing: 1 = frame-time windows in the log, 2 = the same plus one line per frame (see update_hook_timing)
     private int _hook_timing;
     private long _n_ui_element, _n_font_draw, _n_vertex_info;
 
@@ -285,46 +285,58 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         _logger.Info($"dev probe: msg.movie_text {(dy == 0f ? "not placed" : $"placed, offset y {dy:0.#} UI units")} (the FMV subtitle; positive moves down)");
     }
 
-    // ---- dev.hook_timing ----
+    // ---- dev.hook_timing: frame-time measurement (step 6c; replaces step 5's chain-lookup microbenchmark) ----
 
-    private long _ht_last_ts, _ht_last_alloc;
-    private int _ht_last_gc0, _ht_frames;
+    private const double FT_WINDOW_S = 5.0;
+    private FrameStats? _ft_stats;
+    private long _ft_last_ts, _ft_last_alloc;
+    private int _ft_last_gc0;
+    private FtContext _ft_ctx;
+    private long _n_project, _n_scissor, _n_menu_bg;
 
-    /// <summary>Once a second while dev.hook_timing is on: the per-quad hooks' call counts, the game thread's managed
-    ///     allocations and gen-0 collections, and a 2000-iteration microbenchmark of the chain lookup the hooks do per
-    ///     call (cached field vs step 5's per-call FhCallHandle + chain_from).</summary>
-    private void update_hook_timing(int mode) {
+    /// <summary>dev.hook_timing, from on_update (once per game update, game thread). 1 = the game's frame intervals (one
+    ///     update to the next) summarised per window of FT_WINDOW_S seconds (FrameSummary): count, fps, mean, median,
+    ///     p95, p99, max, frames over 20 and 33 ms, with the UI hooks' calls per frame and the game thread's managed
+    ///     allocations. 2 = the same plus one line per frame. The window restarts when the policy, the scene kind or a
+    ///     size changes (FtContext), so each line describes one steady state. The interval is the frame's pacing as the
+    ///     player sees it, wait for the frame limit or vsync included: a hook's own cost shows only when the frame does
+    ///     not wait for either, so an A/B runs uncapped at the same spot and camera (notes/widerscreen/step6c/impl.md).</summary>
+    private void update_hook_timing(int mode, PolicyInputs inp, SizeI render, SizeI window) {
         _hook_timing = mode;
-        if (mode == 0) { _ht_last_ts = 0; return; }
-        _ht_frames++;
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        long alloc = GC.GetAllocatedBytesForCurrentThread();
-        int gc0 = GC.CollectionCount(0);
-        if (_ht_last_ts == 0) {
-            _ht_last_ts = now; _ht_last_alloc = alloc; _ht_last_gc0 = gc0; _ht_frames = 0;
-            _n_ui_element = _n_font_draw = _n_vertex_info = 0;
+        if (mode == 0) { _ft_stats = null; return; }
+        var ctx = new FtContext(_policy_kind, inp.Scene == SceneKind.Scene3D, render, window);
+        if (_ft_stats == null) {
+            _ft_stats = new FrameStats(FT_WINDOW_S);
+            _ft_ctx = ctx;
+            _ft_last_ts = now; _ft_last_alloc = GC.GetAllocatedBytesForCurrentThread(); _ft_last_gc0 = GC.CollectionCount(0);
+            zero_hook_counters();
+            _logger.Info($"frame time: measuring, window {FT_WINDOW_S:0.#} s [{_ft_ctx}]{(mode == 2 ? "; one line per frame" : "")}");
             return;
         }
-        double sec = (now - _ht_last_ts) / (double)System.Diagnostics.Stopwatch.Frequency;
-        if (sec < 1.0) { return; }
-        const int N = 2000;
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        DrawUiElementFn? sink = null;
-        for (int i = 0; i < N; i++) { sink = _nx_ui_element ?? sink; }
-        long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
-        for (int i = 0; i < N; i++) { sink = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(h_ui_element).fnptr; }
-        long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
-        GC.KeepAlive(sink);
-        double ns_cached = (t1 - t0) * 1e9 / System.Diagnostics.Stopwatch.Frequency / N, ns_legacy = (t2 - t1) * 1e9 / System.Diagnostics.Stopwatch.Frequency / N;
-        long calls = _n_ui_element + _n_font_draw + _n_vertex_info;
-        double per_frame = _ht_frames == 0 ? 0 : calls / (double)_ht_frames;
-        _logger.Info($"hook timing (cached links{(mode == 2 ? "; lookup benchmark on" : "")}): {_ht_frames / sec:0.#} updates/s; " +
-                     $"per update {per_frame:0} calls (ui_element {_n_ui_element / Math.Max(_ht_frames, 1)}, font_draw {_n_font_draw / Math.Max(_ht_frames, 1)}, " +
-                     $"vertex_info {_n_vertex_info / Math.Max(_ht_frames, 1)}); game thread alloc {(alloc - _ht_last_alloc) / sec / 1024:0.#} KB/s, " +
-                     $"gen0 GCs {(gc0 - _ht_last_gc0) / sec:0.##}/s; chain lookup {ns_cached:0.#} ns cached vs {ns_legacy:0.#} ns per call " +
-                     $"(-> {per_frame * ns_cached / 1000:0.#} vs {per_frame * ns_legacy / 1000:0.#} us per update)");
-        _ht_last_ts = System.Diagnostics.Stopwatch.GetTimestamp(); _ht_last_alloc = GC.GetAllocatedBytesForCurrentThread(); _ht_last_gc0 = GC.CollectionCount(0);
-        _ht_frames = 0; _n_ui_element = _n_font_draw = _n_vertex_info = 0;
+        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(_ft_last_ts, now).TotalMilliseconds;
+        _ft_last_ts = now;
+        if (ctx != _ft_ctx) {                    // another steady state: start over (the first interval holds the change's work)
+            _ft_ctx = ctx; _ft_stats.Reset(); zero_hook_counters();
+            _ft_last_alloc = GC.GetAllocatedBytesForCurrentThread(); _ft_last_gc0 = GC.CollectionCount(0);
+            return;
+        }
+        if (mode == 2) { _logger.Info($"frame {_ft_stats.Frames + 1}: {ms:0.00} ms"); }
+        if (!_ft_stats.Add(ms)) { return; }
+        long alloc = GC.GetAllocatedBytesForCurrentThread();
+        int gc0 = GC.CollectionCount(0);
+        FrameSummary s = _ft_stats.Summary();
+        int frames = Math.Max(s.Frames, 1);
+        _logger.Info($"frame time [{_ft_ctx}]: {s.Text}; per frame ui_element {_n_ui_element / frames}, font_draw {_n_font_draw / frames}, " +
+                     $"vertex_info {_n_vertex_info / frames}, project {_n_project / frames}, scissor {_n_scissor / frames}, " +
+                     $"menu_bg {_n_menu_bg / frames}; game thread {(alloc - _ft_last_alloc) / (double)frames / 1024:0.#} KB/frame, " +
+                     $"gen0 GCs {(gc0 - _ft_last_gc0) / Math.Max(s.Seconds, 0.001):0.##}/s");
+        _ft_stats.Reset(); zero_hook_counters();
+        _ft_last_alloc = alloc; _ft_last_gc0 = gc0;
+    }
+
+    private void zero_hook_counters() {
+        _n_ui_element = _n_font_draw = _n_vertex_info = _n_project = _n_scissor = _n_menu_bg = 0;
     }
 
     // ---- group stack ----

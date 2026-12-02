@@ -718,7 +718,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                 Render = next.Render, Box16x9 = next.Box16x9, UiRegion = next.UiRegion, AnchorMode = cfg.AnchorMode,
             };
             update_ui(scene, cfg, target, layout);          // step 4: UI cameras, cull, fills (WiderscreenModule.Ui.cs)
-            update_hook_timing(_settings?.dev_hook_timing.get() ?? 0);   // dev: the per-quad hooks' cost (review M1)
+            update_hook_timing(_settings?.dev_hook_timing.get() ?? 0, inp, next.Render, next.Window);   // dev: frame time (step 6c)
             update_probe(_settings?.dev_probe_movie_dy.get() ?? 0f);   // dev: a layout callback on msg.movie_text (re-review M2)
             MenuBgLook look = _settings?.menubg() ?? MenuBgLook.Default;
             if (look != _menubg) {
