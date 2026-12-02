@@ -626,7 +626,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
     private void log_config_change(WsConfig old, WsConfig cfg) {
         _logger.Info($"settings changed: mode {WsState.Name(cfg.Mode)}, render {cfg.RenderWidth}x{cfg.RenderHeight}, " +
-                     $"aspect {WsState.Name(cfg.Aspect)} ({cfg.AspectW}:{cfg.AspectH}), anchor {cfg.AnchorMode}, spread {cfg.UiSpread:0.###}, " +
+                     $"aspect {WsState.Name(cfg.Aspect)} ({cfg.AspectW}:{cfg.AspectH}), anchor {cfg.AnchorMode}, " +
+                     (cfg.UiSpreadAuto ? $"spread auto ({cfg.UiSpread21x9:0.##} at 21:9 .. {cfg.UiSpread32x9:0.##} at 32:9), "
+                                       : $"spread {cfg.UiSpread:0.###} (auto off), ") +
                      $"fix.resolution {cfg.FixResolution}, fix.wide3d {cfg.FixWide3D}, fix.ui {cfg.FixUi}, fix.fills {cfg.FixFills}, " +
                      $"fix.videopage {cfg.FixVideoPage}, readout.imgui {cfg.ReadoutImgui}");
         if (old.Mode != cfg.Mode || old.RenderWidth != cfg.RenderWidth || old.RenderHeight != cfg.RenderHeight

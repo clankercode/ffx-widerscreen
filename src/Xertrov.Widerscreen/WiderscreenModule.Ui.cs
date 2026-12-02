@@ -123,8 +123,8 @@ public sealed unsafe partial class WiderscreenModule {
     private int _project_shift;                             // UI units h_project adds to x (inside MsGetChrLimitBarFlag)
     private float _ui_cam_written = Wide3DMath.SIXTEEN_BY_NINE_F32;  // the aspect last written to the UI cameras
     private SizeI _ui_target = SizeI.Zero;
-    private bool _minimap_widened;
-    private bool _camera_failed;                            // widen_cameras threw once (logged once; step 4 re-review L3)                          // the minimap camera holds the target aspect + translation
+    private bool _minimap_widened;                          // the minimap camera holds the target aspect + translation
+    private bool _camera_failed;                            // widen_cameras threw once (logged once; step 4 re-review L3)
     private readonly int[] _num_saved = new int[CHR_COUNT * 3];
     private volatile bool _esc_strips;                      // the render thread draws the Esc strips
     private RectI _esc_rect = RectI.Empty;

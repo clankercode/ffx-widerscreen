@@ -553,6 +553,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AtelShpFn(int lo, int hi, nint shapes, nint obj, int shape);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nint RenderDataFn(int lo, int hi);
     private AtelShpFn? _nx_atel_shp;
+    private RenderDataFn? _render_data;                     // not hooked: resolved once (re-review L1)
+    private int _gid_blitz_plates = -1, _gid_blitz_score = -1;
 
     /// <summary>AtelExecDrawShape 0x00874420 calls this once per shown event sprite (lo = the sprite slot, hi = its
     ///     record at g_EventSprites 0x01327148 + 0x1c slot + 0xa, the six render instances lo + 10000 k). It writes the
@@ -565,10 +567,12 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         if (!_any_shift || obj == 0 || !in_blitz()) { return rv; }
         string? id = BlitzHud.SpriteGroup(lo);
         if (id == null) { return rv; }
-        int g = gid(id);
+        int g = ReferenceEquals(id, UiGroups.BlitzScore)
+            ? (_gid_blitz_score < 0 ? _gid_blitz_score = gid(id) : _gid_blitz_score)
+            : (_gid_blitz_plates < 0 ? _gid_blitz_plates = gid(id) : _gid_blitz_plates);
         float dx = BlitzHud.SpriteDx(_shifts[g]);
         if (dx == 0f) { return rv; }
-        RenderDataFn rd = at<RenderDataFn>(OFF_VFX_RENDER_DATA).fnptr!;
+        RenderDataFn rd = _render_data ??= at<RenderDataFn>(OFF_VFX_RENDER_DATA).fnptr!;
         for (int k = 0; k < 60000; k += 10000) {
             float* m = (float*)rd(lo + k, hi);
             if (m != null) { m[0xc] += dx; }
