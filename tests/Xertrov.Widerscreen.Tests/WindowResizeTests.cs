@@ -160,11 +160,19 @@ public sealed class AltEnterTests {
         Assert.Equal(next, AltEnterPolicy.Next(current, last, enabled: true, busy: false));
 
     [Theory]
-    [InlineData(0, 1600)]
-    [InlineData(1, 0)]
-    [InlineData(2, 0)]
-    public void client_override_is_only_for_returning_to_windowed(int target, int expectedWidth) =>
-        Assert.Equal(expectedWidth, AltEnterPolicy.WindowedOverride(target, new(1600, 900)).W);
+    [InlineData(0, true, true, true, 1600, 900)]
+    [InlineData(0, false, true, true, 2560, 1080)]
+    [InlineData(0, false, false, true, 1920, 1080)]
+    [InlineData(1, true, false, true, 3440, 1440)]
+    [InlineData(2, true, false, true, 3440, 1440)]
+    [InlineData(1, true, true, true, 2560, 1080)]
+    [InlineData(2, true, true, true, 2560, 1080)]
+    [InlineData(1, true, false, false, 1920, 1080)]
+    [InlineData(2, false, false, false, 1920, 1080)]
+    public void chooses_restore_or_override_then_monitor_for_nonwindowed(int target, bool restore, bool explicitSize,
+        bool monitor, int width, int height) =>
+        Assert.Equal(new SizeI(width, height), AltEnterPolicy.RequestedSize(target, restore ? new(1600, 900) : default,
+            explicitSize ? new(2560, 1080) : default, monitor ? new(3440, 1440) : default, new(1920, 1080)));
 
     [Theory]
     [InlineData(0, 1, 1)]

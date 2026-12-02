@@ -95,7 +95,11 @@ internal readonly record struct RememberedWindow(SizeI Normal, bool Maximized) {
 
 internal static class AltEnterPolicy {
     public const int Windowed = 0, Fullscreen = 1, Borderless = 2;
-    public static SizeI WindowedOverride(int target, SizeI previousWindow) => target == Windowed ? previousWindow : SizeI.Zero;
+    public static SizeI RequestedSize(int target, SizeI previousWindow, SizeI explicitSize, SizeI monitor, SizeI game) {
+        if (target == Windowed && !previousWindow.IsEmpty) { return previousWindow; }
+        if (!explicitSize.IsEmpty) { return explicitSize; }
+        return IsNonwindowed(target) && !monitor.IsEmpty ? monitor : game;
+    }
     public static int Remember(int active, int saved) => IsNonwindowed(active) ? active : saved;
     public static bool IsNonwindowed(int mode) => mode is Fullscreen or Borderless;
     public static bool IsChord(uint message, uint key, uint flags) =>

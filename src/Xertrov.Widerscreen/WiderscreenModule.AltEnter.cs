@@ -46,9 +46,16 @@ public sealed unsafe partial class WiderscreenModule {
             // after the round trip even though the restored caption has a resize frame.
             if (_alt_enter_maximized) { ShowWindow(_resize_window, 9); } // SW_RESTORE
         }
-        _alt_enter_size = AltEnterPolicy.WindowedOverride(next, _alt_enter_windowed);
-        SizeI requested = !_alt_enter_size.IsEmpty ? _alt_enter_size : !_override.IsEmpty ? _override
-            : new(*(short*)(settings + SETTINGS_RES_W), *(short*)(settings + SETTINGS_RES_H));
+        // Snapshot the target monitor before the game changes window style or desktop mode.
+        MonitorInfoEx monitor = default;
+        monitor.Info.Size = (uint)sizeof(MonitorInfoEx);
+        bool haveMonitor = AltEnterPolicy.IsNonwindowed(next) && GetMonitorInfoExA(
+            MonitorFromWindow(_resize_window, 2), &monitor); // MONITOR_DEFAULTTONEAREST
+        SizeI monitorSize = !haveMonitor ? default : next == AltEnterPolicy.Borderless ? monitor.Info.Bounds.Size
+            : read_display_mode(monitor.DeviceName);
+        SizeI game = new(*(short*)(settings + SETTINGS_RES_W), *(short*)(settings + SETTINGS_RES_H));
+        SizeI requested = AltEnterPolicy.RequestedSize(next, _alt_enter_windowed, _override, monitorSize, game);
+        _alt_enter_size = requested;
         _alt_enter_switching = true;
         mode = next;
         try {
@@ -58,7 +65,7 @@ public sealed unsafe partial class WiderscreenModule {
                 _alt_enter_maximized = false;
             }
             _logger.Info($"Alt+Enter: screen mode {previous} -> {next}, requested {requested}");
-            if (next == AltEnterPolicy.Fullscreen) { log_fullscreen_mode(requested); }
+            if (next == AltEnterPolicy.Fullscreen) { log_fullscreen_mode(requested, haveMonitor ? monitor.DeviceName : null); }
         }
         catch { mode = previous; throw; }
         finally { _alt_enter_size = SizeI.Zero; _alt_enter_switching = false; }
@@ -67,23 +74,37 @@ public sealed unsafe partial class WiderscreenModule {
 
     // applyScreenMode is void and ignores the ChangeDisplaySettingsA result, so observe the current mode
     // rather than reporting that the OS accepted it. DEVMODEA offsets are the Windows SDK layout.
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern bool EnumDisplaySettingsA(nint deviceName, uint mode, byte* devMode);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfoEx {
+        public MonitorInfo Info;
+        public fixed byte DeviceName[32]; // MONITORINFOEXA.szDevice[CCHDEVICENAME]
+    }
 
-    private void log_fullscreen_mode(SizeI requested) {
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoA", ExactSpelling = true)]
+    private static extern bool GetMonitorInfoExA(nint monitor, MonitorInfoEx* info);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool EnumDisplaySettingsA(byte* deviceName, uint mode, byte* devMode);
+
+    private static SizeI read_display_mode(byte* deviceName) {
         const int devModeSize = 156;
         byte* mode = stackalloc byte[devModeSize];
         new Span<byte>(mode, devModeSize).Clear();
         *(ushort*)(mode + 36) = devModeSize;
-        if (!EnumDisplaySettingsA(0, uint.MaxValue, mode)) {
+        return EnumDisplaySettingsA(deviceName, uint.MaxValue, mode) // ENUM_CURRENT_SETTINGS
+            ? new(*(int*)(mode + 108), *(int*)(mode + 112)) : default;
+    }
+
+    private void log_fullscreen_mode(SizeI requested, byte* deviceName) {
+        SizeI observed = read_display_mode(deviceName);
+        string display = deviceName == null ? "primary display" : "target display";
+        if (observed.IsEmpty) {
             _logger.Warning("Alt+Enter: the game discards the fullscreen result and the current display mode could not be read");
-            return;
         }
-        SizeI observed = new(*(int*)(mode + 108), *(int*)(mode + 112));
-        if (observed != requested) {
-            _logger.Warning($"Alt+Enter: fullscreen requested {requested}; primary display reports {observed}. The game does not report mode-change failures.");
+        else if (observed != requested) {
+            _logger.Warning($"Alt+Enter: fullscreen requested {requested}; {display} reports {observed}. The game does not report mode-change failures.");
         }
-        else { _logger.Info($"Alt+Enter: primary display reports fullscreen size {observed}"); }
+        else { _logger.Info($"Alt+Enter: {display} reports fullscreen size {observed}"); }
     }
 
     // Keyboard_Update fills the raw Phyre key array, then calls updateMappings to generate edge events.
