@@ -18,14 +18,18 @@ public sealed unsafe partial class WiderscreenModule {
 
     private FileStream? _window_state_file;
     private RememberedWindow _remembered_window;
-    private sealed record WindowStateData(int Width, int Height, bool Maximized);
+    private int _last_nonwindowed = AltEnterPolicy.Borderless;
+    private sealed record WindowStateData(int Width, int Height, bool Maximized, int LastNonwindowed = 0);
 
     private void load_window_state(FileStream file) {
-        if (_start_cfg.Mode != WiderscreenMode.Full || !_start_cfg.FixResize) { return; }
+        if (_start_cfg.Mode != WiderscreenMode.Full) { return; }
         _window_state_file = file;
         try {
             if (file.Length is <= 0 or > 4096) { return; }
             var data = JsonSerializer.Deserialize<WindowStateData>(file);
+            if (data != null && AltEnterPolicy.IsNonwindowed(data.LastNonwindowed)) {
+                _last_nonwindowed = data.LastNonwindowed;
+            }
             if (data != null && RememberedWindow.Valid(new(data.Width, data.Height))) {
                 _remembered_window = new(new(data.Width, data.Height), data.Maximized);
             }
@@ -35,14 +39,18 @@ public sealed unsafe partial class WiderscreenModule {
         }
     }
 
-    private void save_window_state(RememberedWindow next) {
-        if (_window_state_file is not { } file || _remembered_window == next) { return; }
+    private void remember_nonwindowed_mode(int mode) {
+        if (!AltEnterPolicy.IsNonwindowed(mode) || mode == _last_nonwindowed) { return; }
+        _last_nonwindowed = mode;
+        save_window_state(_remembered_window, modeChanged: true);
+    }
+
+    private void save_window_state(RememberedWindow next, bool modeChanged = false) {
+        if (_window_state_file is not { } file || (!modeChanged && _remembered_window == next)) { return; }
         _remembered_window = next;
         try {
             file.Position = 0;
-            if (!next.Normal.IsEmpty) {
-                JsonSerializer.Serialize(file, new WindowStateData(next.Normal.W, next.Normal.H, next.Maximized));
-            }
+            JsonSerializer.Serialize(file, new WindowStateData(next.Normal.W, next.Normal.H, next.Maximized, _last_nonwindowed));
             file.SetLength(file.Position);
             file.Flush();
         }

@@ -56,5 +56,7 @@
     "dev.spread_sweep.name": "Dev: UI spread sweep period (seconds)",
     "dev.spread_sweep.desc": "For testing. Overrides automatic and manual spread with a repeating eased 0 → 1 → 0 sweep. 0 = off.",
     "fix.resize.remember.name": "Remember window size",
-    "fix.resize.remember.desc": "Open the next window at its last manually resized size, or maximized if it was maximized. A Resolution change on the game’s Video page clears the remembered size."
+    "fix.resize.remember.desc": "Open the next window at its last manually resized size, or maximized if it was maximized. A Resolution change on the game’s Video page clears the remembered size.",
+    "fix.altenter.name": "Alt+Enter switches screen mode",
+    "fix.altenter.desc": "Switch between windowed and your last borderless or fullscreen mode (borderless by default). Disabled during movies and while the Esc settings menu is open. Full mode only."
 }

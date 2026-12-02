@@ -114,6 +114,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
         public readonly FhSettingToggle fix_resize_remember = new("fix.resize.remember", true);
 
+        public readonly FhSettingToggle fix_altenter = new("fix.altenter", true);
+
         public MenuBgLook menubg() => new(float.IsFinite(menubg_blur.get()) ? Math.Clamp(menubg_blur.get(), 0f, MenuBg.MAX_BLUR) : MenuBg.DEFAULT_BLUR,
             new MenuBgTransform(menubg_scale_x.get(), menubg_scale_y.get(), menubg_rotate.get(), menubg_offset_x.get(),
                                 menubg_offset_y.get()).Sane());
@@ -123,7 +125,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         protected override IEnumerable<FhSetting> get() =>
             [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread_auto, spread_21x9, spread_32x9, spread, dev_hook_timing, dev_probe_movie_dy, fix_resolution,
              fix_wide3d, fix_ui, fix_fills, fix_videopage, fix_resize, readout_imgui, menubg_blur, menubg_scale_x, menubg_scale_y,
-             menubg_rotate, menubg_offset_x, menubg_offset_y, dev_spread_sweep, fix_resize_remember];
+             menubg_rotate, menubg_offset_x, menubg_offset_y, dev_spread_sweep, fix_resize_remember, fix_altenter];
 
         public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
                                                 aspect_w.get(), aspect_h.get(), anchor.get(),
@@ -316,7 +318,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         // After a manual resize the windowed size is the session size, so a fullscreen to windowed switch returns
         // to it; otherwise the override, as since step 2.
         bool manual = settings != null && *(int*)(settings + 8) == 0 && !_session_size.IsEmpty;
-        SizeI want = manual ? _session_size : _override;
+        SizeI want = !_alt_enter_size.IsEmpty ? _alt_enter_size : manual ? _session_size : _override;
         if (!want.IsEmpty && settings != null) {
             res = (short*)(settings + SETTINGS_RES_H);
             old_h = res[0]; old_w = res[1];
@@ -325,6 +327,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         try {
             at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).chain_from(h_apply_screen_mode).fnptr!();
             if (_window_hooks) { make_window_resizable(); }
+            if (settings != null && _start_cfg.Mode == WiderscreenMode.Full) {
+                remember_nonwindowed_mode(*(int*)(settings + 8));
+            }
             // The window now takes the size the game asked for, not a dragged one: the commit that applies it
             // must not make it the session size.
             _game_sized = true;

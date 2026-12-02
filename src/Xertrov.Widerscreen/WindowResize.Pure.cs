@@ -89,3 +89,16 @@ internal readonly record struct RememberedWindow(SizeI Normal, bool Maximized) {
         return Valid(client) ? new(client, Maximized) : default;
     }
 }
+
+internal static class AltEnterPolicy {
+    public const int Windowed = 0, Fullscreen = 1, Borderless = 2;
+    public static bool IsNonwindowed(int mode) => mode is Fullscreen or Borderless;
+    public static bool IsChord(uint message, uint key, uint flags) =>
+        message == 0x104 && key == 13 && (flags & 0x20000000) != 0; // WM_SYSKEYDOWN, VK_RETURN, Alt context bit
+    public static bool IsFirstPress(uint flags) => (flags & 0x40000000) == 0;
+    public static int? Next(int current, int last, bool enabled, bool busy) => !enabled || busy ? null : current switch {
+        Windowed => IsNonwindowed(last) ? last : Borderless,
+        Fullscreen or Borderless => Windowed,
+        _ => null,
+    };
+}

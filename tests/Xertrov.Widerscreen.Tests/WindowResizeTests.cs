@@ -139,3 +139,32 @@ public sealed class RememberedWindowTests {
         Assert.Equal(default, saved.Start(true, true, new(500, 300), new(16, 39)));
     }
 }
+
+public sealed class AltEnterTests {
+    [Theory]
+    [InlineData(0, 0, 2)]
+    [InlineData(0, 1, 1)]
+    [InlineData(0, 2, 2)]
+    [InlineData(1, 2, 0)]
+    [InlineData(2, 1, 0)]
+    [InlineData(3, 2, null)]
+    public void toggles_the_last_nonwindowed_mode(int current, int last, int? next) =>
+        Assert.Equal(next, AltEnterPolicy.Next(current, last, enabled: true, busy: false));
+
+    [Fact]
+    public void disabled_and_busy_shortcuts_do_not_switch() {
+        Assert.Null(AltEnterPolicy.Next(0, 1, enabled: false, busy: false));
+        Assert.Null(AltEnterPolicy.Next(0, 1, enabled: true, busy: true));
+    }
+
+    [Theory]
+    [InlineData(0x104, 13, 0x20000000u, true, true)]
+    [InlineData(0x104, 13, 0x60000000u, true, false)]
+    [InlineData(0x104, 13, 0u, false, false)]
+    [InlineData(0x100, 13, 0x20000000u, false, false)]
+    [InlineData(0x104, 65, 0x20000000u, false, false)]
+    public void only_the_fresh_alt_return_message_queues(uint message, uint key, uint flags, bool chord, bool queues) {
+        Assert.Equal(chord, AltEnterPolicy.IsChord(message, key, flags));
+        Assert.Equal(queues, AltEnterPolicy.IsChord(message, key, flags) && AltEnterPolicy.IsFirstPress(flags));
+    }
+}
