@@ -257,6 +257,11 @@ public sealed unsafe partial class WiderscreenModule {
             }
             uint result = next(instance);
             _frame_ready = result == 0;
+            if (_frame_ready && _settings?.dev_hook_timing.get() == 2) {
+                byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
+                _logger.Info($"frame policy {_window_frames}: room {room_id()}, scene {policy_inputs(app, scene).Scene}, " +
+                             $"applied {_policy_kind}, output aspect {*FhUtil.ptr_at<float>(OFF_OUTPUT_ASPECT):0.######}");
+            }
             return result;
         }
         finally { _in_frame = false; }

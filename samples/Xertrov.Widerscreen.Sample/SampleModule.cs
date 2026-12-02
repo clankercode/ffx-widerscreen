@@ -93,6 +93,7 @@ public sealed class SampleModule : FhModule {
             // docs:subscribe begin
             ws.StateChanged += on_state_changed;                           // section 3: the handler, on the game thread
             // docs:subscribe end
+            ws.Resized += change => _logger.Info($"resized #{change.New.Sequence}: {change.Old.Render} -> {change.New.Render}");
             move_party_list(ws);
             force_pillarbox_in_room(ws);
             if (ws is IWiderscreenPatches patches && patches.Find(0x0079f7f8, 4) is { } site) {
