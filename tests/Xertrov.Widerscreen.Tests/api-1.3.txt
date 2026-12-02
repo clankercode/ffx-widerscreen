@@ -18,26 +18,26 @@ M Coordinates static RectI Box16x9(SizeI)
 M Coordinates static PointF Convert(PointF, UiSpace, UiSpace)
 M Coordinates static SizeI Fit16x9(SizeI)
 M Coordinates static RectI FitAspect(SizeI, double)
-M Coordinates static PointF FromScreen(ScreenLayout, UiSpace, PointF, optional Anchor)
+M Coordinates static PointF FromScreen(ScreenLayout, UiSpace, PointF, Anchor = Centre)
 M Coordinates static RectI OutputViewport(SizeI)
 M Coordinates static RectI OutputViewport(SizeI, float)
 M Coordinates static PointF Scale(ScreenLayout, UiSpace)
 M Coordinates static SizeI SpaceSize(UiSpace)
-M Coordinates static PointF ToScreen(ScreenLayout, UiSpace, PointF, optional Anchor)
+M Coordinates static PointF ToScreen(ScreenLayout, UiSpace, PointF, Anchor = Centre)
 M Coordinates static bool WiderThan16x9(SizeI)
 T IWiderscreen interface
 M IWiderscreen int ApiMajor { get;  }
 M IWiderscreen int ApiMinor { get;  }
 M IWiderscreen WiderscreenState State { get;  }
-M IWiderscreen event System.Action<StateChange> PolicyChanged
-M IWiderscreen event System.Action<StateChange> Resized
-M IWiderscreen event System.Action<StateChange> SceneChanged
-M IWiderscreen event System.Action<StateChange> StateChanged
+M IWiderscreen event System.Action<StateChange>? PolicyChanged
+M IWiderscreen event System.Action<StateChange>? Resized
+M IWiderscreen event System.Action<StateChange>? SceneChanged
+M IWiderscreen event System.Action<StateChange>? StateChanged
 T IWiderscreenLayout interface
 M IWiderscreenLayout float UiSpread { get;  }
 M IWiderscreenLayout UiPlacement GetPlacement(string)
 M IWiderscreenLayout bool IsPlaced(string)
-M IWiderscreenLayout System.IDisposable RegisterLayout(UiLayoutCallback, optional int)
+M IWiderscreenLayout System.IDisposable RegisterLayout(UiLayoutCallback, int = 0)
 T PointF struct : System.IEquatable<PointF>
 M PointF float X { get; init; }
 M PointF float Y { get; init; }
@@ -83,9 +83,9 @@ M SceneKind Scene3D = 1
 M SceneKind PreRendered = 2
 T ScreenLayout struct : System.IEquatable<ScreenLayout>
 M ScreenLayout UiAnchorMode AnchorMode { get; init; }
-M ScreenLayout RectI Box16x9 { get; init; }
-M ScreenLayout SizeI Render { get; init; }
-M ScreenLayout RectI UiRegion { get; init; }
+M ScreenLayout required RectI Box16x9 { get; init; }
+M ScreenLayout required SizeI Render { get; init; }
+M ScreenLayout required RectI UiRegion { get; init; }
 M ScreenLayout bool Equals(ScreenLayout)
 T SizeI struct : System.IEquatable<SizeI>
 M SizeI static SizeI Zero
@@ -95,13 +95,13 @@ M SizeI int W { get; init; }
 M SizeI new(int, int)
 M SizeI bool Equals(SizeI)
 T StateChange class : System.IEquatable<StateChange>
-M StateChange WiderscreenState New { get; init; }
-M StateChange WiderscreenState Old { get; init; }
+M StateChange required WiderscreenState New { get; init; }
+M StateChange required WiderscreenState Old { get; init; }
 M StateChange bool PolicyChanged { get;  }
 M StateChange bool Resized { get;  }
 M StateChange bool SceneChanged { get;  }
 M StateChange new()
-M StateChange bool Equals(StateChange)
+M StateChange bool Equals(StateChange?)
 T UiAnchorMode enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
 M UiAnchorMode Edges = 0
 M UiAnchorMode Centre16x9 = 1
@@ -150,11 +150,11 @@ M UiLayoutCallback UiPlacement (UiLayoutContext, UiPlacement)
 T UiLayoutContext class : System.IEquatable<UiLayoutContext>
 M UiLayoutContext float ExtentX { get; init; }
 M UiLayoutContext float ExtentY { get; init; }
-M UiLayoutContext string GroupId { get; init; }
-M UiLayoutContext ScreenLayout Layout { get; init; }
+M UiLayoutContext required string GroupId { get; init; }
+M UiLayoutContext required ScreenLayout Layout { get; init; }
 M UiLayoutContext float Spread { get; init; }
 M UiLayoutContext new()
-M UiLayoutContext bool Equals(UiLayoutContext)
+M UiLayoutContext bool Equals(UiLayoutContext?)
 T UiPlacement class : System.IEquatable<UiPlacement>
 M UiPlacement static UiPlacement Identity
 M UiPlacement Anchor Anchor { get; init; }
@@ -166,7 +166,7 @@ M UiPlacement float Scale { get; init; }
 M UiPlacement float Spread { get; init; }
 M UiPlacement VerticalAnchor VerticalAnchor { get; init; }
 M UiPlacement new()
-M UiPlacement bool Equals(UiPlacement)
+M UiPlacement bool Equals(UiPlacement?)
 T UiSpace enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
 M UiSpace Ps2 = 0
 M UiSpace Ui720 = 1
@@ -197,4 +197,4 @@ M WiderscreenState long Sequence { get; init; }
 M WiderscreenState RectI UiRegion { get; init; }
 M WiderscreenState SizeI Window { get; init; }
 M WiderscreenState new()
-M WiderscreenState bool Equals(WiderscreenState)
+M WiderscreenState bool Equals(WiderscreenState?)

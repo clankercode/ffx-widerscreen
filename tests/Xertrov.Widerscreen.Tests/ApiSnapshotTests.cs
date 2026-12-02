@@ -1,5 +1,8 @@
 using System.Collections.Immutable;
 using System.Reflection;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text;
 using Xertrov.Widerscreen.Api;
 using Xunit;
@@ -15,6 +18,7 @@ namespace Xertrov.Widerscreen.Tests;
 ///     allowed; the previous files are never rewritten. The test assembly compiles every *.Pure.cs file, so it
 ///     reflects over the types the mod ships; the game-side files add no public API (ApiSurfaceTests, by source).</summary>
 public class ApiSnapshotTests {
+    private static readonly NullabilityInfoContext Nullability = new();
     private const string NS = "Xertrov.Widerscreen.Api";
 
     public ApiSnapshotTests(ITestOutputHelper output) { _output = output; }
@@ -47,6 +51,15 @@ public class ApiSnapshotTests {
             .Where(t => t.Namespace == NS && (t.IsPublic || t.IsNestedPublic))
             .OrderBy(t => t.FullName, StringComparer.Ordinal)
             .ToImmutableArray();
+
+    [Fact]
+    public void snapshot_records_source_compatibility_metadata() {
+        string[] lines = Lines();
+        Assert.Contains("M PatchRequest required string Owner { get; init; }", lines);
+        Assert.Contains("M IWiderscreenHooks string? CurrentUiGroup { get;  }", lines);
+        Assert.Contains("M IWiderscreenPatches PatchInfo? Find(System.UInt32, int = 1)", lines);
+        Assert.Contains("M IWiderscreen event System.Action<StateChange>? StateChanged", lines);
+    }
 
     [Fact]
     public void every_committed_snapshot_is_a_subset_of_the_current_api() {
@@ -139,22 +152,23 @@ public class ApiSnapshotTests {
             }
             if (typeof(Delegate).IsAssignableFrom(t)) {
                 MethodInfo invoke = t.GetMethod("Invoke")!;
-                lines.Add($"M {Sig(t)} {Sig(invoke.ReturnType)} ({Params(invoke.GetParameters())})");
+                lines.Add($"M {Sig(t)} {Sig(invoke.ReturnType, Nullability.Create(invoke.ReturnParameter))} ({Params(invoke.GetParameters())})");
                 continue;
             }
             foreach (FieldInfo f in t.GetFields(flags).OrderBy(f => f.Name, StringComparer.Ordinal)) {
                 if (f.IsSpecialName || !f.IsPublic) { continue; }
-                lines.Add($"M {Sig(t)} {(f.IsLiteral ? "const " : "static ")}{Sig(f.FieldType)} {f.Name}");
+                lines.Add($"M {Sig(t)} {(f.IsLiteral ? "const " : "static ")}{Sig(f.FieldType, Nullability.Create(f))} {f.Name}");
             }
             foreach (PropertyInfo p in t.GetProperties(flags).OrderBy(p => p.Name, StringComparer.Ordinal)) {
                 MethodInfo? g = p.GetMethod, s = p.GetSetMethod();
                 bool init = s?.ReturnParameter.GetRequiredCustomModifiers()
                     .Any(m => m.Name == "IsExternalInit") == true;
-                lines.Add($"M {Sig(t)} {Sig(p.PropertyType)} {p.Name} {{ {(g?.IsPublic == true ? "get; " : "")}" +
+                string required = p.IsDefined(typeof(RequiredMemberAttribute), false) ? "required " : "";
+                lines.Add($"M {Sig(t)} {required}{Sig(p.PropertyType, Nullability.Create(p))} {p.Name} {{ {(g?.IsPublic == true ? "get; " : "")}" +
                           $"{(s == null ? "" : s.IsPublic ? (init ? "init;" : "set;") : "private set;")} }}".TrimEnd());
             }
             foreach (EventInfo e in t.GetEvents(flags).OrderBy(e => e.Name, StringComparer.Ordinal)) {
-                lines.Add($"M {Sig(t)} event {Sig(e.EventHandlerType!)} {e.Name}");
+                lines.Add($"M {Sig(t)} event {Sig(e.EventHandlerType!, Nullability.Create(e))} {e.Name}");
             }
             foreach (ConstructorInfo c in t.GetConstructors(flags).OrderBy(c => Params(c.GetParameters()), StringComparer.Ordinal)) {
                 lines.Add($"M {Sig(t)} new({Params(c.GetParameters())})");
@@ -163,7 +177,7 @@ public class ApiSnapshotTests {
                          .Where(m => !m.IsSpecialName && !m.Name.Contains('<') && m.Name != "Deconstruct"
                                      && m.GetBaseDefinition().DeclaringType != typeof(object))
                          .OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => Params(m.GetParameters()), StringComparer.Ordinal)) {
-                lines.Add($"M {Sig(t)} {(m.IsStatic ? "static " : "")}{Sig(m.ReturnType)} {m.Name}({Params(m.GetParameters())})");
+                lines.Add($"M {Sig(t)} {(m.IsStatic ? "static " : "")}{Sig(m.ReturnType, Nullability.Create(m.ReturnParameter))} {m.Name}({Params(m.GetParameters())})");
             }
         }
         return lines.ToArray();
@@ -171,21 +185,29 @@ public class ApiSnapshotTests {
 
     private static string Params(ParameterInfo[] ps) =>
         string.Join(", ", ps.Select(p => (p.ParameterType.IsByRef ? (p.IsIn ? "in " : p.IsOut ? "out " : "ref ") : "")
-            + (p.HasDefaultValue ? "optional " : "") + Sig(p.ParameterType)));
+            + Sig(p.ParameterType, Nullability.Create(p)) + (p.HasDefaultValue ? $" = {Default(p.DefaultValue)}" : "")));
+
+    private static string Default(object? value) => value switch {
+        null => "null", bool b => b ? "true" : "false", string s => JsonSerializer.Serialize(s),
+        char c => JsonSerializer.Serialize(c.ToString()), _ => Convert.ToString(value, CultureInfo.InvariantCulture)!,
+    };
 
     /// <summary>The API's own types by simple name; the BCL's by their C# keyword or full name, unqualified by assembly.</summary>
-    private static string Sig(Type t) {
-        if (t.IsByRef) { return Sig(t.GetElementType()!); }
-        if (t.IsArray) { return Sig(t.GetElementType()!) + "[]"; }
+    private static string Sig(Type t) => Sig(t, null);
+
+    private static string Sig(Type t, NullabilityInfo? info) {
+        string nullable = !t.IsValueType && info?.ReadState == NullabilityState.Nullable ? "?" : "";
+        if (t.IsByRef) { return Sig(t.GetElementType()!, info); }
+        if (t.IsArray) { return Sig(t.GetElementType()!, info?.ElementType) + "[]" + nullable; }
         if (t.IsGenericType) {
             Type def = t.GetGenericTypeDefinition();
             string name = Name(def);
-            if (name.StartsWith("System.Nullable`", StringComparison.Ordinal)) { return Sig(t.GetGenericArguments()[0]) + "?"; }
+            if (name.StartsWith("System.Nullable`", StringComparison.Ordinal)) { return Sig(t.GetGenericArguments()[0], info?.GenericTypeArguments[0]) + "?"; }
             int tick = name.IndexOf('`');
             if (tick > 0) { name = name[..tick]; }
-            return $"{name}<{string.Join(", ", t.GetGenericArguments().Select(Sig))}>";
+            return $"{name}<{string.Join(", ", t.GetGenericArguments().Select((arg, i) => Sig(arg, info?.GenericTypeArguments[i])))}>{nullable}";
         }
-        return Name(t);
+        return Name(t) + nullable;
     }
 
     private static string Name(Type t) => t.IsNested ? Name(t.DeclaringType!) + "." + t.Name
