@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace Xertrov.Widerscreen;
 
 public sealed unsafe partial class WiderscreenModule {
-    // Game-thread only. Disabling the sweep leaves the last width in this session, not on disk.
+    // Game-thread only. Disabling the sweep leaves the last width in place; later window actions may save it.
     private float _aspect_sweep_period;
     private long _aspect_sweep_start, _aspect_sweep_first_frame;
 

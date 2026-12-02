@@ -276,6 +276,7 @@ public sealed unsafe partial class WiderscreenModule {
         _last_zoomed = zoomed;
         if (!_pending_size.TryTake(old, out SizeI size)) {
             _failed_resize = SizeI.Zero;
+            // A zoom change without a resize commit can still save the current size during a sweep.
             if (zoom_changed) { remember_window_size(rect.Size, zoomed, game_asked); }
             if (!zoomed) { _normal_client = rect.Size; }
             return 0;
@@ -313,6 +314,7 @@ public sealed unsafe partial class WiderscreenModule {
         if (_aspect_sweep_period <= 0f && (!_session_size.IsEmpty || zoom_changed)) {
             remember_window_size(size, zoomed, game_asked);
         }
+        // Track the normal size for restore even during a sweep, when the resize commit skips saving.
         if (!zoomed) { _normal_client = size; }
         SizeI target = new(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
         _refit_want = expands_scene ? Wide3DMath.WideTarget(_cfg, size) : SizeI.Zero;
