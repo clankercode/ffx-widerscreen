@@ -1,0 +1,111 @@
+using Xunit;
+using Xertrov.Widerscreen.Api;
+
+namespace Xertrov.Widerscreen.Tests;
+
+public sealed class WindowResizeTests {
+    [Theory]
+    [InlineData(true, true, false, 0x16ca0000u, true)]
+    [InlineData(true, true, false, 0x16cf0000u, true)]
+    [InlineData(true, true, false, 0x96000000u, false)]
+    [InlineData(true, true, false, 0x56ca0000u, false)]
+    [InlineData(true, true, true, 0x16ca0000u, false)]
+    [InlineData(false, true, false, 0x16ca0000u, false)]
+    [InlineData(true, false, false, 0x16ca0000u, false)]
+    public void Only_owned_windowed_mode_gets_resize_controls(bool full, bool fix, bool hosted, uint style, bool enabled) =>
+        Assert.Equal(enabled, WindowResizePolicy.Enabled(full, fix, hosted, style));
+
+    [Fact]
+    public void Tracking_limits_include_nonclient_pixels() {
+        var chrome = new SizeI(16, 39);
+        Assert.Equal(new SizeI(656, 399), WindowResizePolicy.TrackSize(WindowResizePolicy.MinClient, chrome));
+        Assert.Equal(new SizeI(8208, 8231), WindowResizePolicy.TrackSize(WindowResizePolicy.MaxClient, chrome));
+    }
+
+    [Fact]
+    public void Take_uses_only_the_latest_size_and_consumes_it() {
+        var pending = new PendingWindowSize();
+        pending.Offer(new SizeI(1600, 900));
+        pending.Offer(new SizeI(2560, 1080));
+        Assert.True(pending.TryTake(new SizeI(1280, 720), out SizeI size));
+        Assert.Equal(new SizeI(2560, 1080), size);
+        Assert.False(pending.TryTake(new SizeI(1280, 720), out _));
+    }
+
+    [Fact]
+    public void Invalid_messages_never_reach_the_renderer() {
+        var pending = new PendingWindowSize();
+        pending.Offer(new SizeI(1600, 1200));
+        pending.Offer(SizeI.Zero);
+        pending.Offer(new SizeI(8193, 1000));
+        Assert.True(pending.TryTake(new SizeI(1280, 720), out SizeI size));
+        Assert.Equal(new SizeI(1600, 1200), size);
+    }
+
+    [Fact]
+    public void Drag_back_before_next_frame_needs_no_resize() {
+        var pending = new PendingWindowSize();
+        pending.Offer(new SizeI(2560, 1080));
+        pending.Offer(new SizeI(1280, 720));
+        Assert.False(pending.TryTake(new SizeI(1280, 720), out _));
+    }
+
+    [Fact]
+    public void Policy_uses_next_size_when_crossing_aspect_threshold() {
+        var scene = new PolicyInputs(SceneKind.Scene3D, false, false, false);
+        var old = new SizeI(2560, 1080);
+        var next = new SizeI(1600, 1200);
+        Assert.Equal(PolicyKind.Pillarbox16x9, PolicyDecision.Decide(WsConfig.Default,
+            WindowResizePolicy.PolicySize(old, next), scene, true).Kind);
+        Assert.Equal(PolicyKind.Wide, PolicyDecision.Decide(WsConfig.Default,
+            WindowResizePolicy.PolicySize(old, SizeI.Zero), scene, true).Kind);
+    }
+
+    public static TheoryData<string, SizeI, SizeI, SizeI, DisplayModeAction, SizeI, bool> PagePicks => new() {
+        // case, pick, render override, manual (session) size, action, size the game gets, drops the session
+        { "no override, after a manual resize", new SizeI(1920, 1080), SizeI.Zero, new SizeI(2000, 1000),
+          DisplayModeAction.Apply, new SizeI(1920, 1080), true },
+        { "render override", new SizeI(1920, 1080), new SizeI(2560, 1080), SizeI.Zero,
+          DisplayModeAction.Redirect, new SizeI(2560, 1080), false },
+        { "render override, after a manual resize", new SizeI(1920, 1080), new SizeI(2560, 1080), new SizeI(2000, 1000),
+          DisplayModeAction.Redirect, new SizeI(2560, 1080), true },
+        { "no override, no manual resize", new SizeI(1920, 1080), SizeI.Zero, SizeI.Zero,
+          DisplayModeAction.Apply, new SizeI(1920, 1080), false },
+        { "pick equal to the override", new SizeI(2560, 1080), new SizeI(2560, 1080), SizeI.Zero,
+          DisplayModeAction.Apply, new SizeI(2560, 1080), false },
+    };
+
+    [Theory]
+    [MemberData(nameof(PagePicks))]
+    public void A_Video_page_pick_is_never_dropped(string reason, SizeI pick, SizeI render_override, SizeI session,
+                                                   DisplayModeAction action, SizeI size, bool drops_session) {
+        DisplayModePlan plan = DisplayModePolicy.Decide(pick, render_override, session);
+        Assert.True(action == plan.Action, $"{reason}: {plan.Action}");
+        Assert.True(size == plan.Size, $"{reason}: {plan.Size}");
+        Assert.True(drops_session == plan.DropsSession, $"{reason}: drops session {plan.DropsSession}");
+    }
+
+    [Fact]
+    public void Every_page_pick_logs_one_line() {
+        SizeI manual = new(2000, 1000);
+        string applied = DisplayModePolicy.Log(DisplayModePolicy.Decide(new(1920, 1080), SizeI.Zero, manual), new(1920, 1080), manual);
+        Assert.Equal("resolution: Video page asked for 1920x1080; the game's own resize path runs; the manual window size 2000x1000 is dropped", applied);
+        string kept = DisplayModePolicy.Log(DisplayModePolicy.Decide(new(1920, 1080), new(2560, 1080), SizeI.Zero), new(1920, 1080), SizeI.Zero);
+        Assert.Equal("resolution: Video page asked for 1920x1080; keeping 2560x1080", kept);      // step 2's line, unchanged
+        string plain = DisplayModePolicy.Log(DisplayModePolicy.Decide(new(1920, 1080), SizeI.Zero, SizeI.Zero), new(1920, 1080), SizeI.Zero);
+        Assert.Equal("resolution: Video page asked for 1920x1080; the game's own resize path runs", plain);
+    }
+
+    [Fact]
+    public void Only_a_dragged_size_becomes_the_session_size() {
+        var session = new SizeI(2000, 1000);
+        // a drag: the new client size is the manual size from now on
+        Assert.Equal(new SizeI(1600, 900), DisplayModePolicy.SessionAfterCommit(session, new(1600, 900), session, game_asked: false));
+        // the game asked for this size (a screen-mode change back to the session size, a Video-page pick): it stands
+        Assert.Equal(session, DisplayModePolicy.SessionAfterCommit(session, new(1920, 1080), session, game_asked: true));
+        // fullscreen to windowed with an override and no manual size: nothing is pinned, the window is the override
+        Assert.Equal(SizeI.Zero, DisplayModePolicy.SessionAfterCommit(SizeI.Zero, new(2560, 1080), new(3840, 2160), game_asked: true));
+        // the size did not change: nothing new
+        Assert.Equal(session, DisplayModePolicy.SessionAfterCommit(session, session, session, game_asked: false));
+    }
+}

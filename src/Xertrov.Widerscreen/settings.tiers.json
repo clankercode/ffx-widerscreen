@@ -13,6 +13,7 @@
         "Xertrov.Widerscreen.WiderscreenModule.fix.ui": "standard",
         "Xertrov.Widerscreen.WiderscreenModule.fix.fills": "standard",
         "Xertrov.Widerscreen.WiderscreenModule.fix.videopage": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.fix.resize": "standard",
         "Xertrov.Widerscreen.WiderscreenModule.ui.spread": "advanced",
         "Xertrov.Widerscreen.WiderscreenModule.ui.spread.21x9": "advanced",
         "Xertrov.Widerscreen.WiderscreenModule.ui.spread.32x9": "advanced",

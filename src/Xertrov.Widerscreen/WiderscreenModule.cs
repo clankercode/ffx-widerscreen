@@ -31,6 +31,16 @@
 //       order PApplication_frame uses for its own resize; then the camera is set again with the last frustum aspect.
 // - Unstretched UI (fix group "ui", step 4): WiderscreenModule.Ui.cs.
 // - UI anchoring, ui.spread and the layout layer (step 5, part of fix group "ui"): WiderscreenModule.Anchor.cs.
+// - Resizable window (fix group "resize", step 5c), WiderscreenModule.Resize.cs, full mode only: after createWindow
+//     and after applyScreenMode the game's owned windowed window gets WS_THICKFRAME | WS_MAXIMIZEBOX (never a
+//     hosted, supplied, borderless or fullscreen window) and a 640x360 minimum client size (WM_GETMINMAXINFO, 8192
+//     at most). The game's WndProc stages each WM_SIZE and PApplication_frame 0x00627940 commits the latest one
+//     before animate: submit, syncRender, FFXApplication_resize 0x0042f9a0, then the cameras and UI. So the render
+//     size follows at the next frame after each resize message, not live during a held drag. A dragged size lasts
+//     for the session (a screen-mode change returns to it); a Video-page Resolution pick (Renderer_SetDisplayMode)
+//     replaces it and lets the game's own resize path run. An error in the resize path stops resizing for the
+//     session with one log line, and the game's own resize takes over. fix.resize (default on) applies at the next
+//     start.
 // - State readout: every game update reads the window, back buffer and scene-target sizes and the policy inputs,
 //   publishes an immutable WiderscreenState when anything changed, logs one line, and raises the API events.
 // - Hook check (review M1): Fahrenheit alpha12 only queues hooks at init and installs them after every module's init
@@ -104,16 +114,18 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             new MenuBgTransform(menubg_scale_x.get(), menubg_scale_y.get(), menubg_rotate.get(), menubg_offset_x.get(),
                                 menubg_offset_y.get()).Sane());
 
+        public readonly FhSettingToggle      fix_resize     = new("fix.resize", true);
+
         protected override IEnumerable<FhSetting> get() =>
             [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread_auto, spread_21x9, spread_32x9, spread, dev_hook_timing, dev_probe_movie_dy, fix_resolution,
-             fix_wide3d, fix_ui, fix_fills, fix_videopage, readout_imgui, menubg_blur, menubg_scale_x, menubg_scale_y,
+             fix_wide3d, fix_ui, fix_fills, fix_videopage, fix_resize, readout_imgui, menubg_blur, menubg_scale_x, menubg_scale_y,
              menubg_rotate, menubg_offset_x, menubg_offset_y];
 
         public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
                                                 aspect_w.get(), aspect_h.get(), anchor.get(),
                                                 fix_resolution.get(), readout_imgui.get(), fix_wide3d.get(),
                                                 fix_ui.get(), fix_fills.get(), fix_videopage.get(), spread.get(),
-                                                spread_auto.get(), spread_21x9.get(), spread_32x9.get());
+                                                spread_auto.get(), spread_21x9.get(), spread_32x9.get()) with { FixResize = fix_resize.get() };
     }
 
     // ---- game addresses (offsets = VA - 0x400000) ----
@@ -215,7 +227,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _logger.Info($"xertrov.widerscreen {mod_context.Manifest.Version} (API {ApiVersion.Text}): mode {WsState.Name(_cfg.Mode)}, " +
                      $"render {(_cfg.RenderWidth == 0 && _cfg.RenderHeight == 0 ? "game" : $"{_cfg.RenderWidth}x{_cfg.RenderHeight}")}, " +
                      $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, spread {(_cfg.UiSpreadAuto ? $"auto ({_cfg.UiSpread21x9:0.##} at 21:9 .. {_cfg.UiSpread32x9:0.##} at 32:9)" : $"{_cfg.UiSpread:0.###}")}, " +
-                     $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}, fix.videopage {_cfg.FixVideoPage}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
+                     $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}, fix.videopage {_cfg.FixVideoPage}, fix.resize {_cfg.FixResize}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
 
         // hook() only queues here (alpha12); a failed install shows up in check_hooks on the first update.
         bool ok = at<CreateWindowFn>(OFF_CREATE_WINDOW).hook(this, h_create_window)
@@ -227,6 +239,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                      && at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).hook(this, h_set_camera_aspect)
                      && at<IggyViewportFn>(OFF_IGGY_VIEWPORT).hook(this, h_iggy_viewport);
         if (!_wide3d_hooks) { _logger.Error("could not queue the wide-3D hooks; every scene stays 16:9"); }
+        init_resize();
         init_ui();                                          // step 4 (WiderscreenModule.Ui.cs)
         // Video-page crash guard: queued in every mode (see the header); check_hooks confirms the install
         _videopage_hook = at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).hook(this, h_video_page_init);
@@ -262,39 +275,59 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             }
         }
         catch (Exception e) { _logger.Error($"create_window: {e.Message}"); }
-        return at<CreateWindowFn>(OFF_CREATE_WINDOW).chain_from(h_create_window).fnptr!(window, suffix);
+        int result = at<CreateWindowFn>(OFF_CREATE_WINDOW).chain_from(h_create_window).fnptr!(window, suffix);
+        if (_window_hooks && result >= 0 && window != 0 && *(byte**)window is var desc && desc != null
+            && *(nint*)(desc + 0x28) == 0) {               // do not modify a supplied HWND
+            _resize_window = *FhUtil.ptr_at<nint>(OFF_G_HWND);
+            _window_thread = GetCurrentThreadId();
+            make_window_resizable();
+        }
+        return result;
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_apply_screen_mode() {
         short* res = null;
         short old_w = 0, old_h = 0;
-        if (override_active) {
-            byte* settings = settings_ptr();
-            if (settings != null) {
-                res = (short*)(settings + SETTINGS_RES_H);
-                old_h = res[0]; old_w = res[1];
-                res[0] = (short)_override.H; res[1] = (short)_override.W;
-            }
+        byte* settings = settings_ptr();
+        // After a manual resize the windowed size is the session size, so a fullscreen to windowed switch returns
+        // to it; otherwise the override, as since step 2.
+        bool manual = settings != null && *(int*)(settings + 8) == 0 && !_session_size.IsEmpty;
+        SizeI want = manual ? _session_size : _override;
+        if (!want.IsEmpty && settings != null) {
+            res = (short*)(settings + SETTINGS_RES_H);
+            old_h = res[0]; old_w = res[1];
+            res[0] = (short)want.H; res[1] = (short)want.W;
         }
         try {
             at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).chain_from(h_apply_screen_mode).fnptr!();
+            if (_window_hooks) { make_window_resizable(); }
+            // The window now takes the size the game asked for, not a dragged one: the commit that applies it
+            // must not make it the session size.
+            _game_sized = true;
         }
         finally {
             if (res != null) {
                 res[0] = old_h; res[1] = old_w;
-                _logger.Info($"resolution: screen-mode change kept {_override} (game's Resolution stays {old_w}x{old_h})");
+                _logger.Info($"resolution: screen-mode change kept {want} ({(manual ? "the manual window size" : "the override")}); " +
+                             $"the game's Resolution stays {old_w}x{old_h}");
             }
         }
     }
 
+    /// <summary>Renderer_SetDisplayMode is the Video page's Resolution pick: the page sets application +0x17 and the
+    ///     next frame's post-animate block calls it with g_Settings' Resolution (0x00627c32, its only caller). The
+    ///     pick is an explicit size request and is never dropped (review M1): a manual window size ends here and the
+    ///     game's own path runs as without the resize fix (windowed: ResizeTarget, WM_SIZE, the next frame's commit).
+    ///     With a render override the game gets the override, as since step 2.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_set_display_mode(nint renderer, int w, int h) {
-        if (override_active && (w != _override.W || h != _override.H)) {
-            _logger.Info($"resolution: Video page asked for {w}x{h}; keeping {_override}");
-            w = _override.W; h = _override.H;
-        }
-        return at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!(renderer, w, h);
+        var pick = new SizeI(w, h);
+        DisplayModePlan plan = DisplayModePolicy.Decide(pick, _override, _session_size);
+        _logger.Info(DisplayModePolicy.Log(plan, pick, _session_size));
+        _session_size = plan.DropsSession ? SizeI.Zero : _session_size;
+        _game_sized = true;
+        return at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!(renderer, plan.Size.W, plan.Size.H);
     }
 
     /// <summary>Video-page crash guard (header, VideoPage.Pure.cs): before the page is built, an out-of-range selected
@@ -392,6 +425,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             } else {
                 _logger.Warning($"PWindowWin32Base_createWindow 0x00626cb0: {why} (no override asked for: {plan.Why})");
             }
+        }
+        if (_window_hooks && !resize_hooks_installed()) {
+            _logger.Error("window resize hooks were not installed; retaining the game's window style");
         }
         check_wide3d_hooks();
         check_ui_hooks();
@@ -554,25 +590,21 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             if (app == null) { return; }
             var window = new SizeI(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
             if (!_hooks_checked) { check_hooks(window); }
-            ResolutionSource source = WsState.Source(_requested, window);
+            ResolutionSource source = manual_size_in_force(_resize_window) && window == _session_size
+                ? ResolutionSource.Window : WsState.Source(_requested, window);
             if (source != _last_source) {
                 if (source == ResolutionSource.OverrideNotApplied) {
                     _logger.Warning($"resolution: the window is {window}, not the override's {_requested}");
                 }
                 _last_source = source;
             }
-            byte* rnd = FhUtil.ptr_at<byte>(OFF_G_RENDERER);
-            var render = new SizeI(*(int*)(rnd + RENDERER_BB_W), *(int*)(rnd + RENDERER_BB_H));
+            SizeI render = back_buffer();
             byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
             SizeI target = scene == null ? SizeI.Zero : new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
-            var inp = new PolicyInputs(
-                scene == null ? SceneKind.Unknown : (*FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) != 0 ? SceneKind.Scene3D : SceneKind.PreRendered),
-                movie_playing(),
-                sphere_grid_up(),
-                *(app + APP_LOADING) != 0,
-                scene != null && (*(int*)(scene + SCENE_CLUSTERS_3D) != 0 || *(int*)(scene + SCENE_CLUSTERS_2D) != 0));
+            var inp = policy_inputs(app, scene);
             PolicyDecision desired = PolicyDecision.Decide(cfg, render, inp, _wide3d_hooks);
-            bool kind_changed = _debounce.Step(desired, inp);
+            _debounce.Step(desired, inp);
+            bool kind_changed = _wide != (_debounce.Applied.Kind == PolicyKind.Wide);
             SizeI want = Wide3DMath.WideTarget(cfg, window);
             // review M2: still wide, but the aspect settings now ask for another target (window <-> custom, custom w:h)
             if (kind_changed || WideRefit.Needed(_debounce.Applied.Kind, want, target, _refit_want)) {
@@ -632,8 +664,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                      $"fix.resolution {cfg.FixResolution}, fix.wide3d {cfg.FixWide3D}, fix.ui {cfg.FixUi}, fix.fills {cfg.FixFills}, " +
                      $"fix.videopage {cfg.FixVideoPage}, readout.imgui {cfg.ReadoutImgui}");
         if (old.Mode != cfg.Mode || old.RenderWidth != cfg.RenderWidth || old.RenderHeight != cfg.RenderHeight
-            || old.FixResolution != cfg.FixResolution || old.FixVideoPage != cfg.FixVideoPage) {
-            _logger.Info("the render size, mode, fix.resolution and fix.videopage apply at the next game start");
+            || old.FixResolution != cfg.FixResolution || old.FixVideoPage != cfg.FixVideoPage
+            || old.FixResize != cfg.FixResize) {
+            _logger.Info("the render size, mode, fix.resolution, fix.videopage and fix.resize apply at the next game start");
         }
     }
 
@@ -656,6 +689,11 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _pp_sizes = s;
         _logger.Info($"post-process targets:{s}");
     }
+
+    private static PolicyInputs policy_inputs(byte* app, byte* scene) => new(
+        scene == null ? SceneKind.Unknown : (*FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) != 0 ? SceneKind.Scene3D : SceneKind.PreRendered),
+        movie_playing(), sphere_grid_up(), *(app + APP_LOADING) != 0,
+        scene != null && (*(int*)(scene + SCENE_CLUSTERS_3D) != 0 || *(int*)(scene + SCENE_CLUSTERS_2D) != 0));
 
     private static byte* app_ptr() => *(byte**)FhUtil.ptr_at<nint>(OFF_G_APPLICATION);
     private static byte* settings_ptr() => *(byte**)FhUtil.ptr_at<nint>(OFF_G_SETTINGS);

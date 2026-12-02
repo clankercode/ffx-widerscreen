@@ -50,5 +50,7 @@
     "fills.menubg.offset_x.name": "Dev: menu background offset, x",
     "fills.menubg.offset_x.desc": "For testing. Moves the menu background right, in UI units (1920 across the 16:9 page; 0 = none). Applies at once.",
     "fills.menubg.offset_y.name": "Dev: menu background offset, y",
-    "fills.menubg.offset_y.desc": "For testing. Moves the menu background down, in UI units (1080 down the 16:9 page; 0 = none). Applies at once."
+    "fills.menubg.offset_y.desc": "For testing. Moves the menu background down, in UI units (1080 down the 16:9 page; 0 = none). Applies at once.",
+    "fix.resize.name": "Fix: resizable window",
+    "fix.resize.desc": "Resize by dragging the window frame, or maximize. The picture takes the new size on the next game frame after the drag ends; it does not follow the drag while the mouse button is held. Windowed mode only, in full mode (not dependency-only). The window starts at the configured render size; manual changes last until the game exits. Applies at the next start."
 }
