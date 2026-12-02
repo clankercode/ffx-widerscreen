@@ -134,6 +134,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private const nint OFF_SET_DISPLAY_MODE  = 0x18DF00; // 0x0058df00 thiscall(renderer, w, h) ret 8 -> 0 / 0x13
     private const nint OFF_SET_RES_SCALE     = 0x252910; // 0x00652910 thiscall(scene), no stack args
     // 0x0066cda0 thiscall(scene, f32 radians), ret 4; caller and camera +0x154 verified in Ghidra (25501027).
+    private const nint OFF_MAGIC_LOAD = 0x5DA430; // 0x009da430 cdecl(): int status
+    private const nint OFF_GET_CAM_FOV = 0x239570; // 0x00639570 cdecl(): float in ST(0)
     private const nint OFF_SET_CAM_FOV = 0x26CDA0;
     private const nint OFF_SET_CAM_ASPECT    = 0x26CBE0; // 0x0066cbe0 thiscall(scene, f32 a) ret 4
     private const nint OFF_IGGY_VIEWPORT     = 0x626BD0; // 0x00a26bd0 thiscall(iggy, x, y, w, h, full_w, full_h) ret 0x18
@@ -205,6 +207,13 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private volatile PolicyKind _policy_kind;                // the kind currently applied by the hooks
     private bool expands_scene => Wide3DMath.Expands(_policy_kind);
     private volatile bool _slot_written;                   // 0x00c34154 holds our value, not 16/9
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int MagicLoadFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate float GetCamFovFn();
+    private MagicLoadFn? _magic_load_next;
+    private GetCamFovFn? _get_cam_fov_next;
+    private int _magic_load_depth;
+    private nint _last_fov_camera;
+    private CameraFovSample _last_fov_sample;
     private nint _last_fov_scene;
     private float _last_fov_input;
     private float _last_frustum_aspect = float.NaN;        // the last a passed to setCameraAspectRatio
@@ -244,6 +253,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _wide3d_hooks = at<SetResScaleFn>(OFF_SET_RES_SCALE).hook(this, h_set_resolution_scale)
                      && at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).hook(this, h_set_camera_aspect)
                      && at<SetCamAspectFn>(OFF_SET_CAM_FOV).hook(this, h_set_camera_fov)
+                     && at<MagicLoadFn>(OFF_MAGIC_LOAD).hook(this, h_magic_load)
+                     && at<GetCamFovFn>(OFF_GET_CAM_FOV).hook(this, h_get_camera_fov)
                      && at<IggyViewportFn>(OFF_IGGY_VIEWPORT).hook(this, h_iggy_viewport);
         if (!_wide3d_hooks) { _logger.Error("could not queue the wide-3D hooks; every scene stays 16:9"); }
         init_resize();
@@ -521,6 +532,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private void h_set_camera_fov(nint scene, float radians) {
         _last_fov_scene = scene;
         _last_fov_input = radians;
+        _last_fov_camera = 0;
         at<SetCamAspectFn>(OFF_SET_CAM_FOV).chain_from(h_set_camera_fov).fnptr!(scene, radians);
         if (scene == 0 || !expands_scene || *FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) == 0
             || *(int*)(scene + SCENE_SPLIT_SCREEN) == 1) { return; }
@@ -530,9 +542,32 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             // The original can override the incoming FOV by level. Scale its final main value, never the minimap's.
             float* fov = (float*)(main + CAMERA_FOV_OR_HALF_HEIGHT);
             float want = Wide3DMath.VerticalFov(*fov, Wide3DMath.TallScale(target));
-            if (want != *fov) { *fov = want; rebuild_projection(main); }
+            if (want != *fov) {
+                _last_fov_sample = new(*fov, want);
+                _last_fov_camera = (nint)main;
+                *fov = want;
+                rebuild_projection(main);
+            }
         }
         if (_minimap_widened) { update_minimap_fov((byte*)scene, target); }
+    }
+
+    // MagicFile_Load saves a FOV for the stock setter to replay later. Only its snapshot needs stock units;
+    // other callers of the getter (e.g. wave effects) still see the actual camera projection.
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_magic_load() {
+        _magic_load_depth++;
+        try { return (_magic_load_next ??= at<MagicLoadFn>(OFF_MAGIC_LOAD).chain_from(h_magic_load).fnptr!)(); }
+        finally { _magic_load_depth--; }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private float h_get_camera_fov() {
+        float live = (_get_cam_fov_next ??= at<GetCamFovFn>(OFF_GET_CAM_FOV).chain_from(h_get_camera_fov).fnptr!)();
+        if (_magic_load_depth == 0 || _last_fov_camera == 0) { return live; }
+        byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
+        return _last_fov_sample.ForMagicSave(live, (nint)scene == _last_fov_scene
+            && *(nint*)(scene + SCENE_CAMERA_MAIN) == _last_fov_camera);
     }
 
     private void update_minimap_fov(byte* scene, SizeI target) {
@@ -616,6 +651,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             (at<SetResScaleFn>(OFF_SET_RES_SCALE).chain_from(h_set_resolution_scale).fnptr != null ? "" : " PhyreScene_setResolutionScale 0x00652910")
           + (at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).chain_from(h_set_camera_aspect).fnptr != null ? "" : " PhyreScene_setCameraAspectRatio 0x0066cbe0")
           + (at<SetCamAspectFn>(OFF_SET_CAM_FOV).chain_from(h_set_camera_fov).fnptr != null ? "" : " PhyreScene_setCameraFOVy 0x0066cda0")
+          + (at<MagicLoadFn>(OFF_MAGIC_LOAD).chain_from(h_magic_load).fnptr != null ? "" : " MagicFile_Load 0x009da430")
+          + (at<GetCamFovFn>(OFF_GET_CAM_FOV).chain_from(h_get_camera_fov).fnptr != null ? "" : " graphicCameraGetFOVy 0x00639570")
           + (at<IggyViewportFn>(OFF_IGGY_VIEWPORT).chain_from(h_iggy_viewport).fnptr != null ? "" : " IggyMenuManager_setViewportRect 0x00a26bd0");
         if (missing.Length == 0) { return; }
         _wide3d_hooks = false;

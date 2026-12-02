@@ -57,6 +57,11 @@ internal static class Wide3DMath {
         ? stock : (float)(2 * Math.Atan(k * Math.Tan(stock / 2.0)));
 }
 
+/// <summary>The stock (after level overrides) and rendered FOV of the last camera rebuild.</summary>
+internal readonly record struct CameraFovSample(float Stock, float Rendered) {
+    public float ForMagicSave(float live, bool sameCamera) => sameCamera && live == Rendered ? Stock : live;
+}
+
 /// <summary>Review M2: a re-fit while the applied kind stays wide. A live change of render.aspect (window to custom or back)
 ///     or of the custom aspect keeps the kind Wide, so <see cref="PolicyDebouncer.Step"/> does not re-fit; the scene
 ///     target, the output slot and the cameras would keep the old aspect.</summary>
