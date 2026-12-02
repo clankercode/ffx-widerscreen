@@ -9,9 +9,12 @@ Load Widerscreen early (before mods that change the UI).
 
 See [Fahrenheit load order](docs/load-order.md) for using Widerscreen with `ff33.control` and the FPS-unlock fork.
 
-In Full mode, Borderless and Fullscreen startup default to the monitor size; set `render.width` and `render.height`
-with `fix.resolution` enabled to use a smaller size. Switching directly from a picked Fullscreen mode to Borderless
-can keep the old mode's size until the next mode switch; return to Windowed first to use the desktop size.
+In Full mode, Borderless uses the window's monitor and Fullscreen uses the primary monitor; both start on the
+primary. They default to the monitor size on startup and Screen Mode changes. Set `render.width` and `render.height`
+with `fix.resolution` enabled to use a smaller size. A Video Resolution pick still takes effect without an override.
+Switching directly from a picked Fullscreen mode to Borderless can keep the old mode's size until the next mode
+switch; return to Windowed first to use the desktop size. Returning to Windowed restores the old placement if known,
+or the remembered size on the first return when enabled.
 
 ## UI anchoring (step 5)
 
