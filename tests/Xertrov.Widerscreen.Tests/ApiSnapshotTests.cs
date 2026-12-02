@@ -8,10 +8,11 @@ using Xunit.Abstractions;
 namespace Xertrov.Widerscreen.Tests;
 
 /// <summary>The public API freeze (design section 3.1): within major 1 the API only grows. This writes one line per
-///     public type and member of <c>Xertrov.Widerscreen.Api</c> and checks that the committed snapshot
-///     (<c>tests/.../api-1.N.txt</c>) is a <b>subset</b> of them. An addition passes; a removed, renamed, retyped or
-///     reordered member fails. Update the snapshot after a version bump with <c>WS_API_SNAPSHOT=write dotnet test</c>
-///     and review the diff: only additions are allowed. The test assembly compiles every *.Pure.cs file, so it
+///     public type and member of <c>Xertrov.Widerscreen.Api</c> and checks every committed snapshot
+///     (<c>tests/.../api-1.N.txt</c>, one per released minor) is a <b>subset</b> of them. An addition passes; a removed,
+///     renamed, retyped or reordered member fails. After a version bump, write the new file with
+///     <c>WS_API_SNAPSHOT=write dotnet test</c> and review the diff against the previous one: only additions are
+///     allowed; the previous files are never rewritten. The test assembly compiles every *.Pure.cs file, so it
 ///     reflects over the types the mod ships; the game-side files add no public API (ApiSurfaceTests, by source).</summary>
 public class ApiSnapshotTests {
     private const string NS = "Xertrov.Widerscreen.Api";
@@ -26,8 +27,19 @@ public class ApiSnapshotTests {
         return dir;
     }
 
+    /// <summary>The snapshot of the current version (<see cref="ApiVersion.Text"/>).</summary>
     public static string SnapshotPath() =>
         Path.Combine(Repo(), "tests", "Xertrov.Widerscreen.Tests", $"api-{ApiVersion.Text}.txt");
+
+    /// <summary>Every committed snapshot, oldest version first.</summary>
+    public static string[] SnapshotPaths() =>
+        Directory.GetFiles(Path.GetDirectoryName(SnapshotPath())!, "api-*.txt").OrderBy(VersionOf).ToArray();
+
+    private static (int Major, int Minor) VersionOf(string path) {
+        string[] parts = Path.GetFileName(path)["api-".Length..^".txt".Length].Split('.');
+        return (int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture),
+                int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture));
+    }
 
     /// <summary>Every public API type in a stable order (namespace, then full name).</summary>
     public static ImmutableArray<Type> PublicTypes() =>
@@ -37,18 +49,31 @@ public class ApiSnapshotTests {
             .ToImmutableArray();
 
     [Fact]
-    public void the_committed_snapshot_is_a_subset_of_the_current_api() {
-        string[] committed = ReadSnapshot();
+    public void every_committed_snapshot_is_a_subset_of_the_current_api() {
+        string[] paths = SnapshotPaths();
+        Assert.Equal(Path.GetFileName(SnapshotPath()), Path.GetFileName(paths[^1]));   // the newest file is this version's
         HashSet<string> current = Lines().ToHashSet(StringComparer.Ordinal);
-        string[] missing = committed.Where(l => !current.Contains(l)).ToArray();
-        _output.WriteLine($"{Path.GetFileName(SnapshotPath())}: {committed.Length} lines committed, {current.Count} now");
-        Assert.True(missing.Length == 0,
+        var missing = new List<string>();
+        for (int i = 0; i < paths.Length; i++) {
+            string[] committed = ReadSnapshot(paths[i]);
+            _output.WriteLine($"{Path.GetFileName(paths[i])}: {committed.Length} lines committed, {current.Count} now");
+            missing.AddRange(committed.Where(l => !current.Contains(l))
+                .Select(l => $"{Path.GetFileName(paths[i])}: {l}"));
+            if (i > 0) {
+                // the API only grows: every member of an older version is in the next snapshot too (so an older file
+                // was not rewritten with something else)
+                HashSet<string> newer = ReadSnapshot(paths[i]).ToHashSet(StringComparer.Ordinal);
+                missing.AddRange(ReadSnapshot(paths[i - 1]).Where(l => !newer.Contains(l))
+                    .Select(l => $"{Path.GetFileName(paths[i - 1])} has it, {Path.GetFileName(paths[i])} does not: {l}"));
+            }
+        }
+        Assert.True(missing.Count == 0,
             "the API changed or shrank; these committed members are gone or different:\n" + string.Join('\n', missing) +
             "\n(within major 1 nothing is removed, renamed, retyped or reordered)");
     }
 
     [Fact]
-    public void the_snapshot_names_every_public_type() {
+    public void the_current_snapshot_names_every_public_type() {
         // additions are allowed, but a new type must be recorded in the same change, not left out by accident
         HashSet<string> committed_types = ReadSnapshot().Where(l => l.StartsWith("T ", StringComparison.Ordinal))
             .Select(l => l[2..].Split(' ')[0]).ToHashSet(StringComparer.Ordinal);
@@ -81,11 +106,12 @@ public class ApiSnapshotTests {
         _output.WriteLine($"wrote {lines.Length} lines to {SnapshotPath()}");
     }
 
-    private static string[] ReadSnapshot() {
-        string path = SnapshotPath();
+    private static string[] ReadSnapshot(string path) {
         Assert.True(File.Exists(path), $"{Path.GetFileName(path)} is missing: run the tests with WS_API_SNAPSHOT=write");
         return File.ReadAllLines(path).Where(l => l.Length > 0).ToArray();
     }
+
+    private static string[] ReadSnapshot() => ReadSnapshot(SnapshotPath());
 
     // ---- the line format: "T <type> <kind> : <bases>" and "M <type> <member>" ----
     // Only what a source declaration states. Left out on purpose, so the file does not move with the compiler: the

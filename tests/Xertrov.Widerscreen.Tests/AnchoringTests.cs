@@ -144,15 +144,15 @@ public class SpreadMathTests {
 public class UiAnchorsTests {
     [Fact]
     public void battle_layout_matches_the_browser_build() {
-        Assert.Equal(Anchor.Left, UiAnchors.Natural(UiGroups.BattleCommand).X);
-        Assert.Equal(Anchor.Left, UiAnchors.Natural(UiGroups.BattleCommandRight).X);
-        Assert.Equal(Anchor.Left, UiAnchors.Natural(UiGroups.BattleHelp).X);
-        Assert.Equal(Anchor.Right, UiAnchors.Natural(UiGroups.BattlePartyHp).X);
-        Assert.Equal(Anchor.Right, UiAnchors.Natural(UiGroups.BattleTurnOrder).X);
+        Assert.Equal(Anchor.Left, UiGroups.NaturalAnchor(UiGroups.BattleCommand).X);
+        Assert.Equal(Anchor.Left, UiGroups.NaturalAnchor(UiGroups.BattleCommandRight).X);
+        Assert.Equal(Anchor.Left, UiGroups.NaturalAnchor(UiGroups.BattleHelp).X);
+        Assert.Equal(Anchor.Right, UiGroups.NaturalAnchor(UiGroups.BattlePartyHp).X);
+        Assert.Equal(Anchor.Right, UiGroups.NaturalAnchor(UiGroups.BattleTurnOrder).X);
         foreach (string id in new[] { UiGroups.BattleInfo, UiGroups.BattleSimpleHelp, UiGroups.BattleLimit,
                                       UiGroups.BattleScan, UiGroups.MsgWindow, UiGroups.MsgChoice, UiGroups.MenuMain,
                                       UiGroups.MenuBackdrop, UiGroups.Other }) {
-            Assert.Equal(Anchor.Centre, UiAnchors.Natural(id).X);
+            Assert.Equal(Anchor.Centre, UiGroups.NaturalAnchor(id).X);
         }
     }
 
@@ -368,7 +368,7 @@ public class MinimapAnchorTests {
 public class AutosaveAndVerticalTests {
     [Fact]
     public void autosave_icon_anchors_bottom_right() {
-        Assert.Equal((Anchor.Right, VerticalAnchor.Bottom), UiAnchors.Natural(UiGroups.SystemAutosaveIcon));
+        Assert.Equal((Anchor.Right, VerticalAnchor.Bottom), UiGroups.NaturalAnchor(UiGroups.SystemAutosaveIcon));
         Assert.Equal(320, MinimapAnchor.UiPx(320f, new SizeI(2560, 1080)));
         Assert.Equal(0, MinimapAnchor.UiPx(0f, new SizeI(2560, 1080)));
     }
@@ -399,11 +399,11 @@ public class GroupSupportTests {
     [Fact]
     public void the_movie_subtitle_takes_everything_a_placed_group_can() {
         // step 6c fix 1: the FMV subtitle moved live (lane 6d), so msg.movie_text is placed like the other Tk groups
-        Assert.Equal(UiGroupSupport.Caps.All, UiGroupSupport.Of(UiGroups.MsgMovieText));
+        Assert.Equal(UiGroupCaps.All, UiGroups.Capabilities(UiGroups.MsgMovieText));
         Assert.True(UiGroupSupport.IsPlaced(UiGroups.MsgMovieText));
         var ask = new UiPlacement { OffsetY = -100f, Scale = 2f, Hidden = true };
         Assert.Equal(ask with { IsApplied = true }, UiGroupSupport.Applied(UiGroups.MsgMovieText, ask, drawable: true));
-        Assert.Equal(UiGroupSupport.Caps.None, UiGroupSupport.Of("no.such.group"));
+        Assert.Equal(UiGroupCaps.None, UiGroups.Capabilities("no.such.group"));
     }
 
     [Fact]
@@ -440,7 +440,7 @@ public class GroupSupportTests {
 
     [Fact]
     public void subtitles_anchor_centre_bottom() =>
-        Assert.Equal((Anchor.Centre, VerticalAnchor.Bottom), UiAnchors.Natural(UiGroups.MsgMovieText));
+        Assert.Equal((Anchor.Centre, VerticalAnchor.Bottom), UiGroups.NaturalAnchor(UiGroups.MsgMovieText));
 
     // ---- step 7 item 2 (L2): IsApplied is false when the writer hooks are not installed ----
 
@@ -647,10 +647,10 @@ public class LayoutScopeTests {
 public class BlitzHudTests {
     [Fact]
     public void anchors_follow_the_re_note() {
-        Assert.Equal((Anchor.Right, VerticalAnchor.Top), UiAnchors.Natural(UiGroups.BlitzPlates));
-        Assert.Equal((Anchor.Right, VerticalAnchor.Bottom), UiAnchors.Natural(UiGroups.BlitzScore));
-        Assert.Equal((Anchor.Left, VerticalAnchor.Bottom), UiAnchors.Natural(UiGroups.BlitzNarration));
-        Assert.Equal((Anchor.Left, VerticalAnchor.Top), UiAnchors.Natural(UiGroups.BlitzChoices));
+        Assert.Equal((Anchor.Right, VerticalAnchor.Top), UiGroups.NaturalAnchor(UiGroups.BlitzPlates));
+        Assert.Equal((Anchor.Right, VerticalAnchor.Bottom), UiGroups.NaturalAnchor(UiGroups.BlitzScore));
+        Assert.Equal((Anchor.Left, VerticalAnchor.Bottom), UiGroups.NaturalAnchor(UiGroups.BlitzNarration));
+        Assert.Equal((Anchor.Left, VerticalAnchor.Top), UiGroups.NaturalAnchor(UiGroups.BlitzChoices));
         Assert.Equal(Anchor.Right, UiAnchors.Minimap(3));             // the blitz minimap (type 3) follows the box right
     }
 

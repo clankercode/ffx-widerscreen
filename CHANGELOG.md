@@ -8,6 +8,9 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ### Added
 
+- Public API v1.4, additive: `UiGroupCaps` and the UI group facts `UiGroups.Capabilities(id)` (what a placement for a
+  group can do: offsets only, everything, or nothing for a reserved id) and `UiGroups.NaturalAnchor(id)` (where the
+  ui.spread setting moves a group). See docs/api.md.
 - Dev tools: `dev.aspect_sweep` cycles the real window width at fixed height, `dev.spread_curve` selects a comparison curve without changing the shipped default, and `dev.ui_extents` logs pre-clip HUD bounds at spread 0.
 
 - Alt+Enter (`fix.altenter`, default on) toggles windowed and the last non-windowed mode through the game’s own display-mode path. Defaults to borderless.

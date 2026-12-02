@@ -16,25 +16,9 @@ using Xertrov.Widerscreen.Api;
 
 namespace Xertrov.Widerscreen;
 
-/// <summary>Each group's natural anchor (census section 4, the browser build's layout: command and help left, the HP
-///     list and the turn order right, everything else centred).</summary>
+/// <summary>The field minimap's anchor and sign helpers. The other groups' natural anchors are public data
+///     (<see cref="UiGroups.NaturalAnchor"/>); the minimap's depend on the map, so they stay here.</summary>
 internal static class UiAnchors {
-    public static (Anchor X, VerticalAnchor Y) Natural(string id) => id switch {
-        UiGroups.BattleCommand or UiGroups.BattleCommandRight => (Anchor.Left, VerticalAnchor.Bottom),
-        UiGroups.MsgMovieText => (Anchor.Centre, VerticalAnchor.Bottom),
-        UiGroups.BattlePartyHp => (Anchor.Right, VerticalAnchor.Bottom),
-        UiGroups.BattleTurnOrder => (Anchor.Right, VerticalAnchor.Top),
-        UiGroups.BattleHelp => (Anchor.Left, VerticalAnchor.Top),
-        UiGroups.BattleSimpleHelp => (Anchor.Centre, VerticalAnchor.Top),
-        UiGroups.BattleInfo => (Anchor.Centre, VerticalAnchor.Top),
-        UiGroups.SystemAutosaveIcon => (Anchor.Right, VerticalAnchor.Bottom),
-        UiGroups.BlitzPlates => (Anchor.Right, VerticalAnchor.Top),
-        UiGroups.BlitzScore => (Anchor.Right, VerticalAnchor.Bottom),
-        UiGroups.BlitzNarration => (Anchor.Left, VerticalAnchor.Bottom),
-        UiGroups.BlitzChoices => (Anchor.Left, VerticalAnchor.Top),
-        _ => (Anchor.Centre, VerticalAnchor.Centre),
-    };
-
     /// <summary>The field minimap's anchor from the game's own minimap type (scene +0x74: 1, 2 left; 3, 4 right). In
     ///     blitzball (scene +0x0 set) always right, with the TIME/score box (blitz.score): the blitz minimap only has a
     ///     right-hand place (getMinimapViewportX 0x0065e3f0 has a blitz x base for types 3/4 only), and its type is not a
@@ -123,43 +107,22 @@ internal static class GroupStack {
     public static bool Subtitle(bool fmv_playing, bool tk_menu_open) => fmv_playing && !tk_menu_open;
 }
 
-/// <summary>Which groups widerscreen places, and what each can do (review M2).</summary>
+/// <summary>Which groups widerscreen places (the table is public: <see cref="UiGroups.Capabilities"/>), and what each
+///     can be drawn with (review M2).</summary>
 internal static class UiGroupSupport {
-    /// <summary>What a placed group honours.</summary>
-    [Flags]
-    internal enum Caps { None = 0, Offset = 1, Scale = 2, Hide = 4, All = Offset | Scale | Hide }
-
-    /// <summary>The groups a hook marks (Tk quads: everything; the minimap and the autosave icon: offsets only).
-    ///     menu.backdrop is not here: fills always draw full width, outside every group (L8).</summary>
-    public static Caps Of(string id) => id switch {
-        UiGroups.BattleCommand or UiGroups.BattleCommandRight or UiGroups.BattlePartyHp or UiGroups.BattleTurnOrder
-            or UiGroups.BattleHelp or UiGroups.BattleInfo or UiGroups.BattleSimpleHelp or UiGroups.BattleLimit
-            or UiGroups.BattleScan or UiGroups.MsgWindow or UiGroups.MsgChoice
-            or UiGroups.MenuMain => Caps.All,
-        // msg.movie_text (the FMV subtitle): step 6c found the draw that reaches the Tk record path (TODrawWindow /
-        // TODrawMessage at top level while a movie plays; the old TODrawMovieMessage hook never ran on PC) and hooks
-        // it. Shown live (lane 6d, step 6 fix round 1): a layout callback's offset moves the subtitle. The group is on
-        // only while a movie plays (update_anchor), inside the movie's 16:9 picture
-        UiGroups.MsgMovieText => Caps.All,
-        UiGroups.BlitzNarration or UiGroups.BlitzChoices => Caps.All,
-        // plates mix Tk names and event sprites (offset only), so the pair takes offsets only and stays together
-        UiGroups.FieldMinimap or UiGroups.SystemAutosaveIcon or UiGroups.BlitzPlates or UiGroups.BlitzScore => Caps.Offset,
-        _ => Caps.None,
-    };
-
-    public static bool IsPlaced(string id) => Of(id) != Caps.None;
+    public static bool IsPlaced(string id) => UiGroups.Capabilities(id) != UiGroupCaps.None;
 
     /// <summary>The placement as applied: the identity for a group not placed, or one that cannot be drawn now
     ///     (<see cref="LayoutScope.CanDraw"/>; nothing moves then: design L2); a scale or hide the group cannot do is
     ///     dropped. <see cref="UiPlacement.IsApplied"/> says whether nothing had to be dropped and the group is drawn
     ///     with it.</summary>
     public static UiPlacement Applied(string id, UiPlacement wanted, bool drawable) {
-        Caps c = Of(id);
-        if (c == Caps.None || !drawable) { return UiPlacement.Identity; }
+        UiGroupCaps c = UiGroups.Capabilities(id);
+        if (c == UiGroupCaps.None || !drawable) { return UiPlacement.Identity; }
         UiPlacement p = wanted;
         bool ok = true;
-        if ((c & Caps.Scale) == 0 && p.Scale != 1f) { p = p with { Scale = 1f }; ok = false; }
-        if ((c & Caps.Hide) == 0 && p.Hidden) { p = p with { Hidden = false }; ok = false; }
+        if ((c & UiGroupCaps.Scale) == 0 && p.Scale != 1f) { p = p with { Scale = 1f }; ok = false; }
+        if ((c & UiGroupCaps.Hide) == 0 && p.Hidden) { p = p with { Hidden = false }; ok = false; }
         return p with { IsApplied = ok };
     }
 }
@@ -206,7 +169,7 @@ internal static class AnchorPlacer {
             string id = UiGroups.All[i];
             (Anchor ax, VerticalAnchor ay) = id == UiGroups.FieldMinimap
                 ? (UiAnchors.Minimap(mm_type, blitz), UiAnchors.MinimapVertical(mm_type, blitz))
-                : UiAnchors.Natural(id);
+                : UiGroups.NaturalAnchor(id);
             // widerscreen's default: the natural anchor, moved by the spread (0 where the UI is not widened)
             UiPlacement p = new() { Anchor = ax, VerticalAnchor = ay, Spread = spread };
             // step 7 (L1): with a callback registered the callbacks run in every picture, so a consumer's move does not
