@@ -141,8 +141,9 @@ public sealed unsafe partial class WiderscreenModule {
     private bool _minimap_widened;                          // the minimap camera holds the target aspect + translation
     private bool _camera_failed;                            // widen_cameras threw once (logged once; step 4 re-review L3)
     private readonly int[] _num_saved = new int[CHR_COUNT * 6];
-    private volatile bool _esc_strips;                      // the render thread draws the Esc strips
-    private RectI _esc_rect = RectI.Empty;
+    // Publish the output and Iggy rect together to the render thread, only when they change.
+    private sealed record EscBackdrop(RectI Output, RectI Iggy);
+    private volatile EscBackdrop? _esc_backdrop;
 
     private void init_ui() {
         _ui_hooks = at<SceneIntFn>(OFF_MM_SIZE).hook(this, h_mm_size)
@@ -520,7 +521,7 @@ public sealed unsafe partial class WiderscreenModule {
     private void fills_failed() {
         _fills_failed = true;
         _fills_active = false;
-        _esc_strips = false;
+        _esc_backdrop = null;
         _logger.Error("full-screen fills turned off after the error above (restart the game to retry)");
     }
 
@@ -762,25 +763,30 @@ public sealed unsafe partial class WiderscreenModule {
     // ---- Esc (Iggy) backdrop ----
 
     private void update_esc_strips() {
-        bool on = _fills_active && at<IntFn>(OFF_IS_ESC_MENU).fnptr!() != 0;
-        if (on) {
-            byte* app = app_ptr();
-            var window = app == null ? SizeI.Zero : new SizeI(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
-            _esc_rect = _policy_kind == PolicyKind.Tall ? WsState.UiBox(_cfg, window, _policy_kind) : Coordinates.OutputViewport(window);
+        if (!_fills_active || at<IntFn>(OFF_IS_ESC_MENU).fnptr!() == 0) {
+            _esc_backdrop = null;
+            return;
         }
-        _esc_strips = on;
+        byte* app = app_ptr();
+        var window = app == null ? SizeI.Zero : new SizeI(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
+        RectI output = WsState.OutputViewport(_cfg, window, _policy_kind);
+        RectI box = _policy_kind == PolicyKind.Tall ? WsState.UiBox(_cfg, window, _policy_kind) : Coordinates.OutputViewport(window);
+        EscBackdrop? old = _esc_backdrop;
+        if (old == null || old.Output != output || old.Iggy != box) { _esc_backdrop = new(output, box); }
     }
 
-    /// <summary>Render thread: black at the Esc backdrop's alpha beside the Iggy rect, under every ImGui window.</summary>
+    /// <summary>Render thread: black at the Esc backdrop's alpha outside the Iggy rect, under every ImGui window.</summary>
     private void render_esc_strips() {
-        if (!_esc_strips) { return; }
-        RectI box = _esc_rect;
-        Vector2 disp = ImGui.GetIO().DisplaySize;
-        var window = new SizeI((int)disp.X, (int)disp.Y);
-        (RectI l, RectI r) = Fills.EscStrips(window, box);
+        EscBackdrop? backdrop = _esc_backdrop;
+        if (backdrop == null) { return; }
+        var (top, bottom, left, right) = Fills.EscStrips(backdrop.Output, backdrop.Iggy);
         uint col = (uint)Math.Round(Fills.ESC_DIM_ALPHA * 255) << 24;   // ABGR: black at the alpha
         ImDrawListPtr dl = ImGui.GetBackgroundDrawList();
-        if (!l.Size.IsEmpty) { dl.AddRectFilled(new Vector2(l.X, l.Y), new Vector2(l.Right, l.Bottom), col); }
-        if (!r.Size.IsEmpty) { dl.AddRectFilled(new Vector2(r.X, r.Y), new Vector2(r.Right, r.Bottom), col); }
+        draw(top); draw(bottom); draw(left); draw(right);
+
+        void draw(RectI rect) {
+            if (!rect.Size.IsEmpty) { dl.AddRectFilled(new Vector2(rect.X, rect.Y), new Vector2(rect.Right, rect.Bottom), col); }
+        }
     }
+
 }

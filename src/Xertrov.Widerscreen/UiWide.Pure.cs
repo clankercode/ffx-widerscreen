@@ -258,15 +258,20 @@ internal static class Fills {
     ///     black at alpha 0.75.</summary>
     public const float ESC_DIM_ALPHA = 0.75f;
 
-    /// <summary>The window strips beside the Iggy rect (window pixels): left and right; empty when the rect fills the
-    ///     window.</summary>
-    public static (RectI Left, RectI Right) EscStrips(SizeI window, RectI iggy) {
-        if (window.IsEmpty || iggy.Size.IsEmpty) { return (RectI.Empty, RectI.Empty); }
-        if (iggy.H < window.H && iggy.W == window.W) {
-            return (new RectI(0, 0, window.W, iggy.Y), new RectI(0, iggy.Bottom, window.W, window.H - iggy.Bottom));
-        }
-        if (iggy.W >= window.W) { return (RectI.Empty, RectI.Empty); }
-        return (new RectI(0, 0, iggy.X, window.H), new RectI(iggy.Right, 0, window.W - iggy.Right, window.H));
+    /// <summary>The scene output minus the Iggy band (window pixels), never including the black bars.</summary>
+    public static (RectI Top, RectI Bottom, RectI Left, RectI Right) EscStrips(RectI output, RectI iggy) {
+        int x0 = Math.Max(output.X, iggy.X), x1 = Math.Min(output.Right, iggy.Right);
+        int y0 = Math.Max(output.Y, iggy.Y), y1 = Math.Min(output.Bottom, iggy.Bottom);
+        if (x0 >= x1 || y0 >= y1) { return (RectI.Empty, RectI.Empty, RectI.Empty, RectI.Empty); }
+        // Iggy fits a fractional 16:9 height: cover its edge row when the integer band height is odd.
+        int overlap = iggy.H & 1;
+        return (rect(output.X, output.Y, output.Right, y0 > output.Y ? y0 + overlap : y0),
+                rect(output.X, y1 < output.Bottom ? y1 - overlap : y1, output.Right, output.Bottom),
+                rect(output.X, y0 + (y0 > output.Y ? overlap : 0), x0, y1 - (y1 < output.Bottom ? overlap : 0)),
+                rect(x1, y0 + (y0 > output.Y ? overlap : 0), output.Right, y1 - (y1 < output.Bottom ? overlap : 0)));
+
+        static RectI rect(int left, int top, int right, int bottom) => right > left && bottom > top
+            ? new RectI(left, top, right - left, bottom - top) : RectI.Empty;
     }
 }
 

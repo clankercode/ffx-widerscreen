@@ -178,10 +178,26 @@ public class BlitzTallMinimapTests {
 
 public class FillsTests {
     [Fact]
-    public void esc_dim_covers_square_strips_but_never_the_iggy_band() {
-        var (top, bottom) = Fills.EscStrips(new SizeI(1080, 1080), new RectI(0, 236, 1080, 607));
-        Assert.Equal(new RectI(0, 0, 1080, 236), top);
-        Assert.Equal(new RectI(0, 843, 1080, 237), bottom);
+    public void esc_dim_overlaps_odd_iggy_edges_by_one_pixel() {
+        var (top, bottom, left, right) = Fills.EscStrips(new RectI(0, 0, 1080, 1080), new RectI(0, 236, 1080, 607));
+        Assert.Equal(new RectI(0, 0, 1080, 237), top);
+        Assert.Equal(new RectI(0, 842, 1080, 238), bottom);
+        Assert.True(left.Size.IsEmpty && right.Size.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData(2560, 1080, 560, 1440, 135, 810)]
+    [InlineData(2560, 1440, 320, 1920, 180, 1080)]
+    public void esc_dim_stays_in_custom_tall_output(int w, int h, int x, int width, int y, int bandHeight) {
+        SizeI window = new(w, h);
+        WsConfig cfg = WsConfig.Default with { Aspect = AspectSetting.Custom, AspectW = 4, AspectH = 3 };
+        RectI output = WsState.OutputViewport(cfg, window, PolicyKind.Tall);
+        RectI band = WsState.UiBox(cfg, window, PolicyKind.Tall);
+        Assert.Equal(new RectI(x, y, width, bandHeight), band);
+        var (top, bottom, left, right) = Fills.EscStrips(output, band);
+        Assert.Equal(new RectI(x, 0, width, y), top);
+        Assert.Equal(new RectI(x, y + bandHeight, width, y), bottom);
+        Assert.True(left.Size.IsEmpty && right.Size.IsEmpty);
     }
 
     [Fact]
@@ -263,10 +279,10 @@ public class FillsTests {
     [Fact]
     public void esc_strips_beside_the_iggy_rect() {
         var win = new SizeI(2560, 1080);
-        (RectI l, RectI r) = Fills.EscStrips(win, Coordinates.OutputViewport(win));
+        var (_, _, l, r) = Fills.EscStrips(new RectI(0, 0, win.W, win.H), Coordinates.OutputViewport(win));
         Assert.Equal(new RectI(0, 0, 320, 1080), l);
         Assert.Equal(new RectI(2240, 0, 320, 1080), r);
-        (RectI l2, RectI r2) = Fills.EscStrips(new SizeI(1920, 1080), new RectI(0, 0, 1920, 1080));
+        var (_, _, l2, r2) = Fills.EscStrips(new RectI(0, 0, 1920, 1080), new RectI(0, 0, 1920, 1080));
         Assert.Equal(RectI.Empty, l2); Assert.Equal(RectI.Empty, r2);
     }
 }
