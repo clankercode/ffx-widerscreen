@@ -12,7 +12,7 @@
         <Product>Widerscreen</Product>
         <Description>Any render resolution, wide 3D and an unstretched UI for FFX HD, plus a screen-shape API for other mods.</Description>
         <!-- no semicolons in Description: the SDK writes the manifest with WriteLinesToFile, which splits lines on them -->
-        <Version>0.1.0</Version>
+        <Version>0.9.0</Version>
         <Authors>XertroV</Authors>
         <RepositoryUrl>https://github.com/clankercode/ffx-widerscreen</RepositoryUrl>
         <FhManifestFlags>NONE</FhManifestFlags>

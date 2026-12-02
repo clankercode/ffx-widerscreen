@@ -6,6 +6,10 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
+First test release, for testing before 1.0. Public API 1.4.
+
 ### Added
 
 - Licence: Widerscreen is released into the public domain under the Unlicense (`LICENSE`, also shipped as
