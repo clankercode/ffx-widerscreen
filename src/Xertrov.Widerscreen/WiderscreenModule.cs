@@ -323,6 +323,10 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_apply_screen_mode() {
+        if (!_alt_enter_switching) {
+            _alt_enter_windowed = SizeI.Zero;
+            _alt_enter_maximized = false;
+        }
         short* res = null;
         short old_w = 0, old_h = 0;
         byte* settings = settings_ptr();
@@ -365,6 +369,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         DisplayModePlan plan = DisplayModePolicy.Decide(pick, _override, _session_size);
         _logger.Info(DisplayModePolicy.Log(plan, pick, _session_size));
         _session_size = plan.DropsSession ? SizeI.Zero : _session_size;
+        _alt_enter_windowed = SizeI.Zero;
+        _alt_enter_maximized = false;
         save_window_state(_remembered_window.AfterResolutionPick());
         _game_sized = true;
         return (_set_display_mode_next ??= at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!)(renderer, plan.Size.W, plan.Size.H);

@@ -4,7 +4,7 @@ namespace Xertrov.Widerscreen;
 
 public sealed unsafe partial class WiderscreenModule {
     private const int SettingsScreenMode = 8, AppDisplayModePending = 0x17;
-    private bool _alt_enter_queued;
+    private bool _alt_enter_queued, _alt_enter_switching;
     private SizeI _alt_enter_size, _alt_enter_windowed;
     private bool _alt_enter_maximized;
     private ApplyScreenModeFn? _screen_mode_entry;
@@ -49,6 +49,7 @@ public sealed unsafe partial class WiderscreenModule {
         _alt_enter_size = AltEnterPolicy.WindowedOverride(next, _alt_enter_windowed);
         SizeI requested = !_alt_enter_size.IsEmpty ? _alt_enter_size : !_override.IsEmpty ? _override
             : new(*(short*)(settings + SETTINGS_RES_W), *(short*)(settings + SETTINGS_RES_H));
+        _alt_enter_switching = true;
         mode = next;
         try {
             entry();
@@ -60,7 +61,7 @@ public sealed unsafe partial class WiderscreenModule {
             if (next == AltEnterPolicy.Fullscreen) { log_fullscreen_mode(requested); }
         }
         catch { mode = previous; throw; }
-        finally { _alt_enter_size = SizeI.Zero; }
+        finally { _alt_enter_size = SizeI.Zero; _alt_enter_switching = false; }
         return true;
     }
 
