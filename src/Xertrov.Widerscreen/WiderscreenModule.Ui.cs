@@ -74,6 +74,7 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_CULL_COUNTER_Y = 0x39F802;  // 0079f801 cmp eax, 0x1b1 / ja
     private const nint OFF_CULL_POPUP_Y   = 0x39F957;  // 0079f955 cmp edi, 0x1a0 / jg
     private const nint OFF_DRAW_ENEMY_LIMIT = 0x4933C0; // 008933c0 TOBtlDrawEnemyLimit, cdecl()
+    private const nint OFF_TK_SCISSOR_BOX = 0x14716F8; // 0x018716f8 four f32 scissor edges
     private const nint OFF_TK_SCISSOR = 0x4FDEE0;     // 008fdee0 TOMakePktScissor, cdecl(x0,y0,x1,y1)
     private const nint OFF_CULL_COUNTER    = 0x39F7F8; // 0x0079f7f8: imm32 of cmp eax, 0x209 (3d 09 02 00 00 at 0x0079f7f7)
     private const nint OFF_CULL_POPUP      = 0x39F947; // 0x0079f947: imm32 of cmp ebx, 0x200 (81 fb 00 02 00 00 at 0x0079f945)
@@ -471,8 +472,8 @@ public sealed unsafe partial class WiderscreenModule {
         _limit_unclipped_y = null;
         try {
             int shown = orig(actor);
-            if (_limit_unclipped_y is int y && *bar_x != LimitBarCull.SENTINEL) {
-                *(float*)(top + actor * CHR_SIZE + CHR_LIMIT_BAR_Y) = BitConverter.Int32BitsToSingle(y);
+            if (shown == 1 && _limit_unclipped_y is int y && *bar_x != LimitBarCull.SENTINEL) {
+                *(float*)(top + actor * CHR_SIZE + CHR_LIMIT_BAR_Y) = BitConverter.Int32BitsToSingle(y); // FFX stores and reads the raw signed integer bits at +0xf58
             }
             return shown;
         }
@@ -488,7 +489,16 @@ public sealed unsafe partial class WiderscreenModule {
     private void h_draw_enemy_limit() {
         _scissor_enemy_limit = _ui_active;
         try { at<VoidFn>(OFF_DRAW_ENEMY_LIMIT).chain_from(h_draw_enemy_limit).fnptr!(); }
-        finally { _scissor_enemy_limit = false; }
+        finally {
+            // The original leaves a full-band scissor set for following unrelated passes; don't widen those.
+            if (_scissor_enemy_limit) {
+                float* box = FhUtil.ptr_at<float>(OFF_TK_SCISSOR_BOX);
+                if (box[0] == -_cull_bias && box[2] == 512 + _cull_bias && box[1] == -_cull_y_bias && box[3] == 416 + _cull_y_bias) {
+                    box[0] = 0; box[1] = 0; box[2] = 512; box[3] = 416;
+                }
+            }
+            _scissor_enemy_limit = false;
+        }
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
