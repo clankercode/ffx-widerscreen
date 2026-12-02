@@ -98,7 +98,7 @@ internal static class BlitzHud {
 /// <summary>The group a nested draw is marked with. A window draw (the TODrawWindow / TODrawMessage hooks) takes its own
 ///     group even inside another pushed group, so the Tk quads it draws are tagged with it; inside msg.movie_text it keeps
 ///     that group (fix round 1 re-review M2); and a top-level message window while a movie plays is the FMV subtitle
-///     (step 6c).</summary>
+///     (step 6c), unless a Tk menu is open (<see cref="Subtitle"/>).</summary>
 internal static class GroupStack {
     public const int NO_GROUP = -1;
 
@@ -112,6 +112,15 @@ internal static class GroupStack {
         current == movie_text ? movie_text
         : current == NO_GROUP && own == msg_window && movie_subtitle ? movie_text
         : own;
+
+    /// <summary>Whether a top-level message window is the FMV subtitle now: the player's playing byte is set and the
+    ///     Tk menu loop is not running (step 6c follow-up, re-review L1). A Tk menu opened over a movie pauses the
+    ///     video without clearing that byte (TkMenuMainLoop 0x008a9ca0, PhyFMVPlayerManager_pauseMovie 0x006da4b0) and
+    ///     draws its own message windows at top level (TODrawMessageWindowForMenu 0x008abe40): they would take the
+    ///     subtitle's placement. g_MovieFading (0x01340824) is set from the menu's open frame to its closing frame, by
+    ///     that function only; while it is set Sg_MainLoop skips its TODrawMessageWindow call (jump 0x00820cc2 to
+    ///     0x008216bf), so no subtitle is drawn then.</summary>
+    public static bool Subtitle(bool fmv_playing, bool tk_menu_open) => fmv_playing && !tk_menu_open;
 }
 
 /// <summary>Which groups widerscreen places, and what each can do (review M2).</summary>

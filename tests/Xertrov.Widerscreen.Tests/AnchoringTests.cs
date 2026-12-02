@@ -463,6 +463,19 @@ public class GroupStackTests {
     }
 
     [Fact]
+    public void a_movie_paused_under_a_tk_menu_does_not_tag_the_subtitle() {
+        // re-review L1: the Tk menu loop pauses the video without clearing the playing byte and draws its own message
+        // windows at top level; with the menu flag set no window is the subtitle (they stay msg.window)
+        Assert.True(GroupStack.Subtitle(fmv_playing: true, tk_menu_open: false));
+        Assert.False(GroupStack.Subtitle(fmv_playing: true, tk_menu_open: true));
+        Assert.False(GroupStack.Subtitle(fmv_playing: false, tk_menu_open: false));
+        Assert.False(GroupStack.Subtitle(fmv_playing: false, tk_menu_open: true));
+        int movie = G(UiGroups.MsgMovieText), window = G(UiGroups.MsgWindow);
+        Assert.Equal(movie, GroupStack.Window(NONE, window, window, movie, GroupStack.Subtitle(true, false)));
+        Assert.Equal(window, GroupStack.Window(NONE, window, window, movie, GroupStack.Subtitle(true, true)));
+    }
+
+    [Fact]
     public void a_window_elsewhere_keeps_its_own_group() {
         int movie = G(UiGroups.MsgMovieText), window = G(UiGroups.MsgWindow);
         Assert.Equal(window, GroupStack.Window(NONE, window, window, movie, false));
