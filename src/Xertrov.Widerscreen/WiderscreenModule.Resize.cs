@@ -50,6 +50,9 @@ public sealed unsafe partial class WiderscreenModule {
     // or a Video-page pick ran since the last commit, so the size the window takes next is the game's choice, not a
     // drag's, and does not become the manual (session) size.
     private bool _frame_ready, _in_frame, _game_sized;
+    // The resize path threw once (review L2): no more commits or staging this session, and the game's own WM_SIZE
+    // resize does the work. Nothing is thrown into the game.
+    private bool _resize_failed;
     private PendingWindowSize _pending_size;
     private SizeI _session_size;
     private SizeI _failed_resize;
@@ -93,6 +96,30 @@ public sealed unsafe partial class WiderscreenModule {
     private bool manual_size_in_force(nint hwnd) => !_session_size.IsEmpty && hwnd != 0
         && resize_windowed(hwnd, unchecked((uint)GetWindowLongA(hwnd, GWL_STYLE)));
 
+    /// <summary>Review L2: the first error in the resize path ends resizing for this session with one log line;
+    ///     nothing is thrown into the game. The window keeps its frame: WM_SIZE is left to the game's own handler,
+    ///     whose post-animate resize then applies it, as without the fix.</summary>
+    private void resize_failed(string what) {
+        if (_resize_failed) { return; }
+        _resize_failed = true;
+        _pending_size = default;
+        _session_size = SizeI.Zero;
+        _game_sized = false;
+        _logger.Error($"resize stopped for this session ({what}); the game's own window resize takes over from here");
+    }
+
+    /// <summary>After a commit threw: hands the window's client size to the game's own post-animate resize, so this
+    ///     frame does not draw the old render size into the resized window.</summary>
+    private void settle_stock(byte* app) {
+        try {
+            if (GetClientRect(_resize_window, out WinRect rect) && WindowResizePolicy.Valid(rect.Size)) {
+                set_app_client(app, rect.Size);
+                app[APP_RESIZE_PENDING] = 1;
+            }
+        }
+        catch { /* nothing more to try: the next WM_SIZE reaches the game's handler anyway */ }
+    }
+
     private static SizeI app_client(byte* app) => new(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
 
     private static void set_app_client(byte* app, SizeI size) {
@@ -118,37 +145,52 @@ public sealed unsafe partial class WiderscreenModule {
             return next(hwnd, msg, wparam, lparam);
         }
 
-        uint style = unchecked((uint)GetWindowLongA(hwnd, GWL_STYLE));
-        bool windowed = resize_windowed(hwnd, style);
-        byte* app = app_ptr();
-        // Stock WM_SIZE writes the application dimensions immediately, even if sent synchronously from a resize.
-        // Chain first, then stage its result and leave the current frame's inputs unchanged until the next frame.
-        bool stage = msg == WM_SIZE && wparam != SIZE_MINIMIZED && windowed && _frame_ready && app != null;
-        SizeI current = stage ? app_client(app) : SizeI.Zero;
-        byte old_pending = stage ? app[APP_RESIZE_PENDING] : (byte)0;
-        nint result = next(hwnd, msg, wparam, lparam);
-        if (stage) {
-            SizeI size = app_client(app);
-            set_app_client(app, current);
-            app[APP_RESIZE_PENDING] = old_pending;
-            _pending_size.Offer(size);
+        // Everything the fix adds around the game's handler is in try/catch (review L2): the first error ends
+        // resizing for this session with one log line (resize_failed), and from then on the game's handler works
+        // alone, as without the fix. The chain itself is outside both blocks: what it throws is the game's own.
+        uint style = 0;
+        bool windowed = false, stage = false;
+        byte* app = null;
+        SizeI current = SizeI.Zero;
+        byte old_pending = 0;
+        try {
+            style = unchecked((uint)GetWindowLongA(hwnd, GWL_STYLE));
+            windowed = resize_windowed(hwnd, style);
+            app = app_ptr();
+            // Stock WM_SIZE writes the application dimensions immediately, even if sent synchronously from a resize.
+            // Chain first, then stage its result and leave the current frame's inputs unchanged until the next frame.
+            bool can_stage = msg == WM_SIZE && wparam != SIZE_MINIMIZED && windowed && !_resize_failed && _frame_ready && app != null;
+            current = can_stage ? app_client(app) : SizeI.Zero;
+            old_pending = can_stage ? app[APP_RESIZE_PENDING] : (byte)0;
+            stage = can_stage;
         }
-        if (msg == WM_GETMINMAXINFO && lparam != 0) {
-            if (windowed && (style & WindowResizePolicy.ResizeStyle) == WindowResizePolicy.ResizeStyle) {
-                WinRect chrome = default;
-                if (adjust_rect(hwnd, style, ref chrome)) {
-                    var info = (MinMaxInfo*)lparam;
-                    SizeI min = WindowResizePolicy.TrackSize(WindowResizePolicy.MinClient, chrome.Size);
-                    SizeI max = WindowResizePolicy.TrackSize(WindowResizePolicy.MaxClient, chrome.Size);
-                    info->MinTrackX = Math.Max(info->MinTrackX, min.W);
-                    info->MinTrackY = Math.Max(info->MinTrackY, min.H);
-                    info->MaxTrackX = Math.Min(info->MaxTrackX, max.W);
-                    info->MaxTrackY = Math.Min(info->MaxTrackY, max.H);
-                    info->MaxSizeX = Math.Min(info->MaxSizeX, max.W);
-                    info->MaxSizeY = Math.Min(info->MaxSizeY, max.H);
+        catch (Exception e) { resize_failed($"window message {msg}, before the game's handler: {e.Message}"); }
+        nint result = next(hwnd, msg, wparam, lparam);
+        try {
+            if (stage) {
+                SizeI size = app_client(app);
+                set_app_client(app, current);
+                app[APP_RESIZE_PENDING] = old_pending;
+                _pending_size.Offer(size);
+            }
+            if (msg == WM_GETMINMAXINFO && lparam != 0) {
+                if (windowed && (style & WindowResizePolicy.ResizeStyle) == WindowResizePolicy.ResizeStyle) {
+                    WinRect chrome = default;
+                    if (adjust_rect(hwnd, style, ref chrome)) {
+                        var info = (MinMaxInfo*)lparam;
+                        SizeI min = WindowResizePolicy.TrackSize(WindowResizePolicy.MinClient, chrome.Size);
+                        SizeI max = WindowResizePolicy.TrackSize(WindowResizePolicy.MaxClient, chrome.Size);
+                        info->MinTrackX = Math.Max(info->MinTrackX, min.W);
+                        info->MinTrackY = Math.Max(info->MinTrackY, min.H);
+                        info->MaxTrackX = Math.Min(info->MaxTrackX, max.W);
+                        info->MaxTrackY = Math.Min(info->MaxTrackY, max.H);
+                        info->MaxSizeX = Math.Min(info->MaxSizeX, max.W);
+                        info->MaxSizeY = Math.Min(info->MaxSizeY, max.H);
+                    }
                 }
             }
         }
+        catch (Exception e) { resize_failed($"window message {msg}, after the game's handler: {e.Message}"); }
         return result;
     }
 
@@ -165,7 +207,12 @@ public sealed unsafe partial class WiderscreenModule {
             long previous = _last_frame_start;
             _last_frame_start = start;
             _window_frames++;
-            int resize_result = _frame_ready && app[APP_QUITTING] == 0 ? commit_window_size(app, start, previous) : 0;
+            int resize_result = 0;
+            if (!_resize_failed && _frame_ready && app[APP_QUITTING] == 0) {
+                // review L2: an error is logged once and ends resizing for the session; the stock frame still runs
+                try { resize_result = commit_window_size(app, start, previous); }
+                catch (Exception e) { resize_failed($"frame {_window_frames}: {e.Message}"); settle_stock(app); }
+            }
             if (resize_result != 0) { return unchecked((uint)resize_result); }
             uint result = next(instance);
             _frame_ready = result == 0;
