@@ -327,12 +327,6 @@ public class LayoutPipelineTests {
 
 public class MinimapAnchorTests {
     [Fact]
-    public void guide_units_are_four_thirds_ps2_per_box_unit() {
-        Assert.Equal(0f, MinimapAnchor.GuideDx(0f));
-        Assert.Equal(-320f * 512f / 1920f * 4f / 3f, MinimapAnchor.GuideDx(-320f), 4);
-    }
-
-    [Fact]
     public void scissor_moves_by_the_same_pixels() {
         Assert.Equal(0, MinimapAnchor.ScissorPx(0f, new SizeI(2560, 1080)));
         Assert.Equal(-320, MinimapAnchor.ScissorPx(-320f, new SizeI(2560, 1080)));

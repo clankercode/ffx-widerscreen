@@ -295,12 +295,20 @@ internal sealed class LayoutPipeline {
     }
 }
 
-/// <summary>The field minimap anchored: everything moves by the group's x shift (UI units).</summary>
-internal static class MinimapAnchor {
-    /// <summary>rcbgGuideGetScreen's x offset change (panel, grid, markers, fog): 4/3 PS2 units per box unit.</summary>
-    public static float GuideDx(float dx_ui) => dx_ui == 0f ? 0f : dx_ui * 512f / 1920f * 4f / 3f;
+/// <summary>The exact minimap inputs cached alongside the camera projection, including the native corner.</summary>
+internal readonly record struct MinimapOffset(int Type, bool Blitz, float Dx, float Dy);
 
-    public static float GuideDy(float dy_ui) => dy_ui * 416f / 1080f;
+/// <summary>The field minimap anchored: everything moves by the group's shift (UI units).</summary>
+internal static class MinimapAnchor {
+    /// <summary>Clip the native Tk quad in stock space, then translate its final vertices. Moving the guide's source
+    /// coordinates instead would change rcPrimDraw2D's stock corner selection and the native minimap type.</summary>
+    public static void PlaceGuideQuad(Span<float> positions, Span<float> uv, Span<float> colors, float dx, float dy) {
+        StockQuadClip.Apply(positions, uv, colors, 1, 1, 0, 0);
+        for (int i = 0; i < 12; i += 3) {
+            positions[i] += dx;
+            positions[i + 1] += dy;
+        }
+    }
 
     /// <summary>The scissor's (and a box viewport's) x change in pixels for a target <paramref name="target"/>.</summary>
     public static int ScissorPx(float dx_ui, SizeI target) => UiPx(dx_ui, target);

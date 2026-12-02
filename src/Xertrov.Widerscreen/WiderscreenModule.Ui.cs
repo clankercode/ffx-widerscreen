@@ -271,16 +271,15 @@ public sealed unsafe partial class WiderscreenModule {
     private void apply_minimap_offset(byte* scene, SizeI target) {
         byte* cam = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
         if (cam == null) { return; }
-        float dx = _minimap_dx;
-        *(float*)(cam + CAMERA_PROJ + 8 * 4) = MinimapAnchor.ProjM20(*(int*)(scene + SCENE_MINIMAP_TYPE),
-            *(byte*)(scene + SCENE_BLITZ) != 0, UiMath.Widen(true, target), dx);
-        int type = *(int*)(scene + SCENE_MINIMAP_TYPE);
-        bool blitz = *scene != 0;
-        *(float*)(cam + CAMERA_PROJ + 9 * 4) = MinimapAnchor.TallProjM21(target, type, blitz,
-            Wide3DMath.TallScale(target), _minimap_dy);
-        _minimap_dx_applied = dx;
-        _minimap_dy_applied = _minimap_dy;
+        MinimapOffset offset = minimap_offset(scene);
+        *(float*)(cam + CAMERA_PROJ + 8 * 4) = MinimapAnchor.ProjM20(offset.Type, offset.Blitz, UiMath.Widen(true, target), offset.Dx);
+        *(float*)(cam + CAMERA_PROJ + 9 * 4) = MinimapAnchor.TallProjM21(target, offset.Type, offset.Blitz,
+            Wide3DMath.TallScale(target), offset.Dy);
+        _minimap_offset_applied = offset;
     }
+
+    private MinimapOffset minimap_offset(byte* scene) =>
+        new(*(int*)(scene + SCENE_MINIMAP_TYPE), scene[SCENE_BLITZ] != 0, _minimap_dx, _minimap_dy);
 
     /// <summary>Writes the two cull immediates for <paramref name="bias"/> (0 = the original values). Before every
     ///     write the immediates and their opcodes must hold what this mod last left there (the originals at first),

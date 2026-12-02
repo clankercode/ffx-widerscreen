@@ -77,6 +77,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ### Fixed
 
+- The field minimap stays in its intended corner on super-ultrawide displays, including when entering Luca Main Gate from a room with a left-hand minimap.
+
 - Flashback / dream filter: the layers now reach at least as far as the full-screen fills (no unfiltered sliver at a
   fractional side extent), and with the fills switched off while the game is paused the filter is the game's own again.
 
