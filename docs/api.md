@@ -351,7 +351,7 @@ private void move_party_list(IWiderscreen ws) {
 }
 ```
 
-- `UiGroups.Capabilities(id)` says what a placement for the group can do in this build. `UiGroupCaps.All`: move,
+- `UiGroups.Capabilities(id)` says what a placement for the group can do in this build. `Offset | Scale | Hide`: move,
   scale and hide. `UiGroupCaps.Offset`: move only. `UiGroupCaps.None`: a reserved id; callbacks still see it, but
   nothing moves. It is a fact of the build and does not change with the picture.
 - `RegisterLayout` returns an `IDisposable`. A lower `priority` runs first; equal priorities run in registration

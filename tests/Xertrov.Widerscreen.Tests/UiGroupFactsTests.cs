@@ -27,7 +27,7 @@ public class UiGroupFactsTests {
     ];
 
     private static string[] EverythingElse() =>
-        UiGroups.All.Where(id => UiGroups.Capabilities(id) == UiGroupCaps.All).ToArray();
+        UiGroups.All.Where(id => UiGroups.Capabilities(id) == (UiGroupCaps.Offset | UiGroupCaps.Scale | UiGroupCaps.Hide)).ToArray();
 
     [Fact]
     public void every_id_is_reserved_offset_only_or_placed_whole() {
@@ -43,7 +43,7 @@ public class UiGroupFactsTests {
     [Fact]
     public void every_id_has_the_capabilities_the_layout_code_places_it_with() {
         foreach (string id in UiGroups.All) {
-            UiGroupCaps want = Reserved.Contains(id) ? UiGroupCaps.None : OffsetOnly.Contains(id) ? UiGroupCaps.Offset : UiGroupCaps.All;
+            UiGroupCaps want = Reserved.Contains(id) ? UiGroupCaps.None : OffsetOnly.Contains(id) ? UiGroupCaps.Offset : (UiGroupCaps.Offset | UiGroupCaps.Scale | UiGroupCaps.Hide);
             Assert.Equal(want, UiGroups.Capabilities(id));
             Assert.Equal(want != UiGroupCaps.None, UiGroupSupport.IsPlaced(id));     // IsPlaced is "capabilities != None"
         }
@@ -95,10 +95,11 @@ public class UiGroupFactsTests {
 
     [Fact]
     public void the_flags_are_the_three_things_a_placement_can_ask() {
+        Assert.DoesNotContain("All", Enum.GetNames<UiGroupCaps>());
         Assert.Equal(0, (int)UiGroupCaps.None);
-        Assert.Equal(1 | 2 | 4, (int)UiGroupCaps.All);
-        Assert.Equal(UiGroupCaps.Offset | UiGroupCaps.Scale | UiGroupCaps.Hide, UiGroupCaps.All);
-        Assert.Equal(UiGroupCaps.All, UiGroupCaps.All & ~UiGroupCaps.None);
+        Assert.Equal(1, (int)UiGroupCaps.Offset);
+        Assert.Equal(2, (int)UiGroupCaps.Scale);
+        Assert.Equal(4, (int)UiGroupCaps.Hide);
     }
 
     [Fact]

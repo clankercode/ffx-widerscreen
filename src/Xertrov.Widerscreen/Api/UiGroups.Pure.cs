@@ -125,9 +125,11 @@ public static class UiGroups {
 
     // ---- API 1.4: the group facts as data (design 2.3). The layout code reads these too: no second table. ----
 
+    private const UiGroupCaps Whole = UiGroupCaps.Offset | UiGroupCaps.Scale | UiGroupCaps.Hide;
+
     /// <summary>What a placement for <paramref name="id"/> can do in this widerscreen build (API 1.4): a flags value
     ///     from <see cref="UiGroupCaps"/>. <see cref="UiGroupCaps.None"/> for a reserved id or an unknown one (nothing
-    ///     moves), <see cref="UiGroupCaps.Offset"/> for the groups that take an offset only, <see cref="UiGroupCaps.All"/>
+    ///     moves), <see cref="UiGroupCaps.Offset"/> for the groups that take an offset only, all three flags
     ///     for every other placed group (the same groups <see cref="IWiderscreenLayout.IsPlaced"/> names). Build-wide:
     ///     it does not change with the picture. One picture rule sits on top: an offset for <see cref="FieldMinimap"/>
     ///     is drawn only while the UI is widened, elsewhere it is reported not applied (see
@@ -136,11 +138,11 @@ public static class UiGroups {
     public static UiGroupCaps Capabilities(string id) => id switch {
         // Tk groups a hook marks: every quad of the group can be moved, rescaled or hidden
         BattleCommand or BattleCommandRight or BattlePartyHp or BattleTurnOrder or BattleHelp or BattleInfo
-            or BattleSimpleHelp or BattleLimit or BattleScan or MsgWindow or MsgChoice or MenuMain => UiGroupCaps.All,
+            or BattleSimpleHelp or BattleLimit or BattleScan or MsgWindow or MsgChoice or MenuMain => Whole,
         // the FMV subtitle: its window draw (TODrawWindow / TODrawMessage at top level while a movie plays) reaches the
         // Tk record path (step 6c); the group is on while a movie plays
-        MsgMovieText => UiGroupCaps.All,
-        BlitzNarration or BlitzChoices => UiGroupCaps.All,
+        MsgMovieText => Whole,
+        BlitzNarration or BlitzChoices => Whole,
         // the minimap and the autosave icon move through the guide offset, the scissor and the Iggy rect: an offset
         // only, nothing to rescale or collapse; the blitz plates mix Tk names with event sprites (offset only), so
         // plates and score take offsets only and stay together
@@ -184,6 +186,4 @@ public enum UiGroupCaps {
     Scale = 2,
     /// <summary><see cref="UiPlacement.Hidden"/> is drawn.</summary>
     Hide = 4,
-    /// <summary>Everything a placement can ask.</summary>
-    All = Offset | Scale | Hide,
 }

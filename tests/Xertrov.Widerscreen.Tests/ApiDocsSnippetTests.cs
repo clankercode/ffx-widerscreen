@@ -124,7 +124,7 @@ public class ApiDocsSnippetTests {
         foreach (string id in UiGroups.All) {
             Assert.True(rows.ContainsKey(id), $"api.md's group table lacks {id}");
             UiGroupCaps caps = UiGroups.Capabilities(id);
-            Assert.Equal(caps == UiGroupCaps.All ? "whole" : caps == UiGroupCaps.Offset ? "offsets only" : "reserved", rows[id].Caps);
+            Assert.Equal(caps == (UiGroupCaps.Offset | UiGroupCaps.Scale | UiGroupCaps.Hide) ? "whole" : caps == UiGroupCaps.Offset ? "offsets only" : "reserved", rows[id].Caps);
             (Anchor x, VerticalAnchor y) = UiGroups.NaturalAnchor(id);
             Assert.Equal($"{x}/{y}", rows[id].Anchor);
         }

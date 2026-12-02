@@ -165,7 +165,6 @@ M UiGroupCaps None = 0
 M UiGroupCaps Offset = 1
 M UiGroupCaps Scale = 2
 M UiGroupCaps Hide = 4
-M UiGroupCaps All = 7
 T UiGroups static class
 M UiGroups const string BattleCommand
 M UiGroups const string BattleCommandRight

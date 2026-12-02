@@ -393,7 +393,7 @@ public class GroupSupportTests {
     [Fact]
     public void the_movie_subtitle_takes_everything_a_placed_group_can() {
         // step 6c fix 1: the FMV subtitle moved live (lane 6d), so msg.movie_text is placed like the other Tk groups
-        Assert.Equal(UiGroupCaps.All, UiGroups.Capabilities(UiGroups.MsgMovieText));
+        Assert.Equal((UiGroupCaps.Offset | UiGroupCaps.Scale | UiGroupCaps.Hide), UiGroups.Capabilities(UiGroups.MsgMovieText));
         Assert.True(UiGroupSupport.IsPlaced(UiGroups.MsgMovieText));
         var ask = new UiPlacement { OffsetY = -100f, Scale = 2f, Hidden = true };
         Assert.Equal(ask with { IsApplied = true }, UiGroupSupport.Applied(UiGroups.MsgMovieText, ask, drawable: true));
