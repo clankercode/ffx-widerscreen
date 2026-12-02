@@ -22,7 +22,7 @@ public enum PatchStatus {
     /// <summary>The patch's bytes are in place.</summary>
     Applied = 1,
     /// <summary>Nothing was written: the bytes were not what the patch expected (another mod changed them?), or the
-    ///     range belongs to another registered patch. Widerscreen stays off this site until the game restarts.</summary>
+    ///     range belongs to another registered patch. Widerscreen stays off its own refused sites until restart; consumers can dispose and register again.</summary>
     Refused = 2,
     /// <summary>The write did not take (the memory's protection could not be changed).</summary>
     Failed = 3,
