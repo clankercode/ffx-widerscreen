@@ -178,6 +178,13 @@ public class BlitzTallMinimapTests {
 
 public class FillsTests {
     [Fact]
+    public void vertical_strips_cover_only_the_added_scene() {
+        var (top, bottom) = Fills.VerticalStrips(72);
+        Assert.Equal(new Ps2Rect(0, -72, 512, 0), top);
+        Assert.Equal(new Ps2Rect(0, 416, 512, 488), bottom);
+    }
+
+    [Fact]
     public void esc_dim_overlaps_odd_iggy_edges_by_one_pixel() {
         var (top, bottom, left, right) = Fills.EscStrips(new RectI(0, 0, 1080, 1080), new RectI(0, 236, 1080, 607));
         Assert.Equal(new RectI(0, 0, 1080, 237), top);
@@ -410,6 +417,13 @@ public class GameSideAddressTests {
 }
 
 public class DreamTests {
+    [Fact]
+    public void dream_covers_both_ends_of_a_square_target() {
+        Assert.Equal(-161.77778f, Dream.TallY(0, 16.0 / 9), 4);
+        Assert.Equal(208f, Dream.TallY(208, 16.0 / 9));
+        Assert.Equal(577.77778f, Dream.TallY(416, 16.0 / 9), 4);
+    }
+
     [Fact]
     public void draws_follows_the_game_gate() {
         Assert.True(Dream.Draws(0xa5, 0, 0, 1, 0.5f));                // Zanarkand flashback, fading in
