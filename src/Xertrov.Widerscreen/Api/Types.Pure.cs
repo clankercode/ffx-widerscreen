@@ -97,7 +97,7 @@ public enum PolicyReason {
     DependencyOnly = 1,
     /// <summary>The render.aspect setting is 16:9.</summary>
     AspectSetting16x9 = 2,
-    /// <summary>The window (or the custom aspect) is 16:9 or narrower: nothing to widen.</summary>
+    /// <summary>The effective target is already 16:9 or the render size is unavailable. The enum name is retained for compatibility.</summary>
     NotWiderThan16x9 = 3,
     /// <summary>A pre-rendered room (<c>g_PhyreScene3D</c> == 0).</summary>
     PreRenderedRoom = 4,

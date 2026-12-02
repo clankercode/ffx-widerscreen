@@ -22,7 +22,7 @@ internal static class Wide3DMath {
     /// <summary>f32 16/9 as the game stores it (0x00c34154, 0x00b41cf0).</summary>
     public const float SIXTEEN_BY_NINE_F32 = 1.7777778f;
 
-    /// <summary>The scene-target size when the policy is wide: the window (render.aspect = window) or the largest box
+    /// <summary>The scene-target size when the policy expands 3D: the window (render.aspect = window) or the largest box
     ///     of the custom aspect inside it (render.aspect = custom). A custom aspect wider than the window gives the
     ///     window: the output copy can pillarbox a narrower target, but its letterbox branch ignores the slot (k = r x
     ///     0.5625, f64 0x00b47c90), so a wider target would be drawn stretched past the window's top and bottom.</summary>

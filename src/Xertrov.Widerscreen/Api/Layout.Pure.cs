@@ -59,7 +59,7 @@ public sealed record UiLayoutContext {
     /// <summary>How far the UI region reaches past the 16:9 box on each side, in UI units: (1080 x aspect - 1920) / 2
     ///     while the UI is widened (0 otherwise). 0 in a 16:9 picture, in dependency-only mode and with fix.ui off.</summary>
     public float ExtentX { get; init; }
-    /// <summary>The same above and below the box: (1920 / aspect - 1080) / 2 in a taller window (step 5b; 0 until then).</summary>
+    /// <summary>The same above and below the box: (1920 / aspect - 1080) / 2 in a tall UI target; zero otherwise.</summary>
     public float ExtentY { get; init; }
     /// <summary>The spread in force (automatic or manual, see <see cref="IWiderscreenLayout.UiSpread"/>; 0 with
     ///     ui.anchor = centre16x9).</summary>
