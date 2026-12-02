@@ -46,7 +46,10 @@ public sealed unsafe partial class WiderscreenModule {
 
     private nint _resize_window;
     private uint _window_thread;
-    private bool _frame_ready, _in_frame, _inside_screen_mode;
+    // _frame_ready: the first frame has returned 0; _in_frame: the re-entry guard. _game_sized: a screen-mode change
+    // or a Video-page pick ran since the last commit, so the size the window takes next is the game's choice, not a
+    // drag's, and does not become the manual (session) size.
+    private bool _frame_ready, _in_frame, _game_sized;
     private PendingWindowSize _pending_size;
     private SizeI _session_size;
     private SizeI _failed_resize;
@@ -85,7 +88,9 @@ public sealed unsafe partial class WiderscreenModule {
     private bool resize_hooks_installed() => at<WndProcFn>(OFF_WND_PROC).chain_from(h_resize_wnd_proc).fnptr != null
         && FhCall.Phyre_PFramework_PApplication_frame.chain_from(h_window_frame).fnptr != null;
 
-    private bool keep_session_size(nint hwnd) => !_session_size.IsEmpty && hwnd != 0
+    /// <summary>Whether a manual window size is in force: the resizable windowed game window has one. The style is
+    ///     read again on each game update (once per frame, not per window message).</summary>
+    private bool manual_size_in_force(nint hwnd) => !_session_size.IsEmpty && hwnd != 0
         && resize_windowed(hwnd, unchecked((uint)GetWindowLongA(hwnd, GWL_STYLE)));
 
     private static SizeI app_client(byte* app) => new(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
@@ -167,6 +172,10 @@ public sealed unsafe partial class WiderscreenModule {
     }
 
     private int commit_window_size(byte* app, long frame_start, long previous_start) {
+        // A size the game asked for since the last commit (a screen-mode change, a Video-page pick) is no manual
+        // size. The flag lasts until here, whatever this commit then does.
+        bool game_asked = _game_sized;
+        _game_sized = false;
         if (!resize_windowed(_resize_window, unchecked((uint)GetWindowLongA(_resize_window, GWL_STYLE)))) {
             _pending_size = default;
             _failed_resize = SizeI.Zero;
@@ -211,7 +220,7 @@ public sealed unsafe partial class WiderscreenModule {
             return result;
         }
         _failed_resize = SizeI.Zero;
-        if (!_inside_screen_mode && size != previous_client) { _session_size = size; }
+        _session_size = DisplayModePolicy.SessionAfterCommit(_session_size, size, previous_client, game_asked);
         SizeI target = new(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
         _refit_want = _wide ? Wide3DMath.WideTarget(_cfg, size) : SizeI.Zero;
         reapply_camera(scene);

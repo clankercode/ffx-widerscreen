@@ -267,26 +267,31 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             old_h = res[0]; old_w = res[1];
             res[0] = (short)want.H; res[1] = (short)want.W;
         }
-        _inside_screen_mode = true;
         try {
             at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).chain_from(h_apply_screen_mode).fnptr!();
             if (_window_hooks) { make_window_resizable(); }
+            // The window now takes the size the game asked for, not a dragged one: the commit that applies it
+            // must not make it the session size.
+            _game_sized = true;
         }
         finally {
-            _inside_screen_mode = false;
             if (res != null) { res[0] = old_h; res[1] = old_w; }
         }
     }
 
+    /// <summary>Renderer_SetDisplayMode is the Video page's Resolution pick: the page sets application +0x17 and the
+    ///     next frame's post-animate block calls it with g_Settings' Resolution (0x00627c32, its only caller). The
+    ///     pick is an explicit size request and is never dropped (review M1): a manual window size ends here and the
+    ///     game's own path runs as without the resize fix (windowed: ResizeTarget, WM_SIZE, the next frame's commit).
+    ///     With a render override the game gets the override, as since step 2.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_set_display_mode(nint renderer, int w, int h) {
-        // ResizeTarget would move the OS window back to a monitor mode after a manual resize.
-        if (keep_session_size(_resize_window)) { return 0; }
-        if (override_active && (w != _override.W || h != _override.H)) {
-            _logger.Info($"resolution: Video page asked for {w}x{h}; keeping {_override}");
-            w = _override.W; h = _override.H;
-        }
-        return at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!(renderer, w, h);
+        var pick = new SizeI(w, h);
+        DisplayModePlan plan = DisplayModePolicy.Decide(pick, _override, _session_size);
+        _logger.Info(DisplayModePolicy.Log(plan, pick, _session_size));
+        _session_size = plan.DropsSession ? SizeI.Zero : _session_size;
+        _game_sized = true;
+        return at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!(renderer, plan.Size.W, plan.Size.H);
     }
 
     /// <summary>Video-page crash guard (header, VideoPage.Pure.cs): before the page is built, an out-of-range selected
@@ -542,7 +547,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             if (app == null) { return; }
             var window = new SizeI(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
             if (!_hooks_checked) { check_hooks(window); }
-            ResolutionSource source = keep_session_size(_resize_window) && window == _session_size
+            ResolutionSource source = manual_size_in_force(_resize_window) && window == _session_size
                 ? ResolutionSource.Window : WsState.Source(_requested, window);
             if (source != _last_source) {
                 if (source == ResolutionSource.OverrideNotApplied) {

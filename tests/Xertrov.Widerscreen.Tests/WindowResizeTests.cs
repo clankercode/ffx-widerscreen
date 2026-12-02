@@ -60,4 +60,52 @@ public sealed class WindowResizeTests {
         Assert.Equal(PolicyKind.Wide, PolicyDecision.Decide(WsConfig.Default,
             WindowResizePolicy.PolicySize(old, SizeI.Zero), scene, true).Kind);
     }
+
+    public static TheoryData<string, SizeI, SizeI, SizeI, DisplayModeAction, SizeI, bool> PagePicks => new() {
+        // case, pick, render override, manual (session) size, action, size the game gets, drops the session
+        { "no override, after a manual resize", new SizeI(1920, 1080), SizeI.Zero, new SizeI(2000, 1000),
+          DisplayModeAction.Apply, new SizeI(1920, 1080), true },
+        { "render override", new SizeI(1920, 1080), new SizeI(2560, 1080), SizeI.Zero,
+          DisplayModeAction.Redirect, new SizeI(2560, 1080), false },
+        { "render override, after a manual resize", new SizeI(1920, 1080), new SizeI(2560, 1080), new SizeI(2000, 1000),
+          DisplayModeAction.Redirect, new SizeI(2560, 1080), true },
+        { "no override, no manual resize", new SizeI(1920, 1080), SizeI.Zero, SizeI.Zero,
+          DisplayModeAction.Apply, new SizeI(1920, 1080), false },
+        { "pick equal to the override", new SizeI(2560, 1080), new SizeI(2560, 1080), SizeI.Zero,
+          DisplayModeAction.Apply, new SizeI(2560, 1080), false },
+    };
+
+    [Theory]
+    [MemberData(nameof(PagePicks))]
+    public void A_Video_page_pick_is_never_dropped(string reason, SizeI pick, SizeI render_override, SizeI session,
+                                                   DisplayModeAction action, SizeI size, bool drops_session) {
+        DisplayModePlan plan = DisplayModePolicy.Decide(pick, render_override, session);
+        Assert.True(action == plan.Action, $"{reason}: {plan.Action}");
+        Assert.True(size == plan.Size, $"{reason}: {plan.Size}");
+        Assert.True(drops_session == plan.DropsSession, $"{reason}: drops session {plan.DropsSession}");
+    }
+
+    [Fact]
+    public void Every_page_pick_logs_one_line() {
+        SizeI manual = new(2000, 1000);
+        string applied = DisplayModePolicy.Log(DisplayModePolicy.Decide(new(1920, 1080), SizeI.Zero, manual), new(1920, 1080), manual);
+        Assert.Equal("resolution: Video page asked for 1920x1080; the game's own resize path runs; the manual window size 2000x1000 is dropped", applied);
+        string kept = DisplayModePolicy.Log(DisplayModePolicy.Decide(new(1920, 1080), new(2560, 1080), SizeI.Zero), new(1920, 1080), SizeI.Zero);
+        Assert.Equal("resolution: Video page asked for 1920x1080; keeping 2560x1080", kept);      // step 2's line, unchanged
+        string plain = DisplayModePolicy.Log(DisplayModePolicy.Decide(new(1920, 1080), SizeI.Zero, SizeI.Zero), new(1920, 1080), SizeI.Zero);
+        Assert.Equal("resolution: Video page asked for 1920x1080; the game's own resize path runs", plain);
+    }
+
+    [Fact]
+    public void Only_a_dragged_size_becomes_the_session_size() {
+        var session = new SizeI(2000, 1000);
+        // a drag: the new client size is the manual size from now on
+        Assert.Equal(new SizeI(1600, 900), DisplayModePolicy.SessionAfterCommit(session, new(1600, 900), session, game_asked: false));
+        // the game asked for this size (a screen-mode change back to the session size, a Video-page pick): it stands
+        Assert.Equal(session, DisplayModePolicy.SessionAfterCommit(session, new(1920, 1080), session, game_asked: true));
+        // fullscreen to windowed with an override and no manual size: nothing is pinned, the window is the override
+        Assert.Equal(SizeI.Zero, DisplayModePolicy.SessionAfterCommit(SizeI.Zero, new(2560, 1080), new(3840, 2160), game_asked: true));
+        // the size did not change: nothing new
+        Assert.Equal(session, DisplayModePolicy.SessionAfterCommit(session, session, session, game_asked: false));
+    }
 }
