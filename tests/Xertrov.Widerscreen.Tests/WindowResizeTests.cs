@@ -151,6 +151,13 @@ public sealed class AltEnterTests {
     public void toggles_the_last_nonwindowed_mode(int current, int last, int? next) =>
         Assert.Equal(next, AltEnterPolicy.Next(current, last, enabled: true, busy: false));
 
+    [Theory]
+    [InlineData(0, 1600)]
+    [InlineData(1, 0)]
+    [InlineData(2, 0)]
+    public void client_override_is_only_for_returning_to_windowed(int target, int expectedWidth) =>
+        Assert.Equal(expectedWidth, AltEnterPolicy.WindowedOverride(target, new(1600, 900)).W);
+
     [Fact]
     public void disabled_and_busy_shortcuts_do_not_switch() {
         Assert.Null(AltEnterPolicy.Next(0, 1, enabled: false, busy: false));

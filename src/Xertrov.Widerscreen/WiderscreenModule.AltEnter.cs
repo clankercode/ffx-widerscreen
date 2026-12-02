@@ -45,7 +45,9 @@ public sealed unsafe partial class WiderscreenModule {
             // after the round trip even though the restored caption has a resize frame.
             if (_alt_enter_maximized) { ShowWindow(_resize_window, 9); } // SW_RESTORE
         }
-        _alt_enter_size = next == AltEnterPolicy.Windowed && !_alt_enter_windowed.IsEmpty ? _alt_enter_windowed : current;
+        _alt_enter_size = AltEnterPolicy.WindowedOverride(next, _alt_enter_windowed);
+        SizeI requested = !_alt_enter_size.IsEmpty ? _alt_enter_size : !_override.IsEmpty ? _override
+            : new(*(short*)(settings + SETTINGS_RES_W), *(short*)(settings + SETTINGS_RES_H));
         mode = next;
         try {
             entry();
@@ -53,11 +55,33 @@ public sealed unsafe partial class WiderscreenModule {
                 ShowWindow(_resize_window, 3); // SW_MAXIMIZE, after the normal client rect is restored
                 _alt_enter_maximized = false;
             }
-            _logger.Info($"Alt+Enter: screen mode {previous} -> {next}, client {_alt_enter_size}");
+            _logger.Info($"Alt+Enter: screen mode {previous} -> {next}, requested {requested}");
+            if (next == AltEnterPolicy.Fullscreen) { log_fullscreen_mode(requested); }
         }
         catch { mode = previous; throw; }
         finally { _alt_enter_size = SizeI.Zero; }
         return true;
+    }
+
+    // applyScreenMode is void and ignores the ChangeDisplaySettingsA result, so observe the current mode
+    // rather than reporting that the OS accepted it. DEVMODEA offsets are the Windows SDK layout.
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool EnumDisplaySettingsA(nint deviceName, uint mode, byte* devMode);
+
+    private void log_fullscreen_mode(SizeI requested) {
+        const int devModeSize = 156;
+        byte* mode = stackalloc byte[devModeSize];
+        new Span<byte>(mode, devModeSize).Clear();
+        *(ushort*)(mode + 36) = devModeSize;
+        if (!EnumDisplaySettingsA(0, uint.MaxValue, mode)) {
+            _logger.Warning("Alt+Enter: the game discards the fullscreen result and the current display mode could not be read");
+            return;
+        }
+        SizeI observed = new(*(int*)(mode + 108), *(int*)(mode + 112));
+        if (observed != requested) {
+            _logger.Warning($"Alt+Enter: fullscreen requested {requested}; primary display reports {observed}. The game does not report mode-change failures.");
+        }
+        else { _logger.Info($"Alt+Enter: primary display reports fullscreen size {observed}"); }
     }
 
     // Keyboard_Update fills the raw Phyre key array, then calls updateMappings to generate edge events.
