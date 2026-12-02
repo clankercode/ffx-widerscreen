@@ -111,7 +111,10 @@ public sealed unsafe partial class WiderscreenModule {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvStdcall)])]
     private nint h_resize_wnd_proc(nint hwnd, uint msg, nuint wparam, nint lparam) {
         var next = at<WndProcFn>(OFF_WND_PROC).chain_from(h_resize_wnd_proc).fnptr!;
-        if (hwnd == 0 || hwnd != _resize_window || GetCurrentThreadId() != _window_thread) {
+        // Only WM_SIZE and WM_GETMINMAXINFO need the window style. Every other message of the game window (mouse
+        // move, keys, timers) goes straight to the game without a user32 call (review L1).
+        if (hwnd == 0 || hwnd != _resize_window || (msg != WM_SIZE && msg != WM_GETMINMAXINFO)
+            || GetCurrentThreadId() != _window_thread) {
             return next(hwnd, msg, wparam, lparam);
         }
 
