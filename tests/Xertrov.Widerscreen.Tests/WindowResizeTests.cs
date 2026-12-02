@@ -140,6 +140,13 @@ public sealed class WindowResizeTests {
 }
 
 public sealed class RememberedWindowTests {
+    [Theory]
+    [InlineData(-1800, 90, 800, 600, -1800, 90)] // a visible negative-origin window stays put
+    [InlineData(-100, 740, 800, 600, -800, 440)] // bring a partially off-screen window fully back
+    [InlineData(-100, 740, 2000, 1200, -1920, 40)] // oversized: keep the title bar accessible
+    public void restore_clamps_the_outer_origin_to_the_monitor_work_area(int x, int y, int w, int h, int expectedX, int expectedY) =>
+        Assert.Equal((expectedX, expectedY), WindowResizePolicy.ClampOrigin(x, y, new(-1920, 40, 1920, 1000), new(w, h)));
+
     [Fact]
     public void a_resolution_pick_or_changed_render_settings_clear_saved_size() {
         var saved = new RememberedWindow(new(2000, 1000), true);
@@ -200,6 +207,23 @@ public sealed class AltEnterTests {
         bool monitor, int width, int height) =>
         Assert.Equal(new SizeI(width, height), AltEnterPolicy.RequestedSize(target, restore ? new(1600, 900) : default,
             explicitSize ? new(2560, 1080) : default, monitor ? new(3440, 1440) : default, new(1920, 1080)));
+
+    [Theory]
+    [InlineData(1, 32768, 1440)]
+    [InlineData(2, 3440, 0)]
+    public void unrepresentable_monitor_sizes_fall_back_to_the_game(int target, int width, int height) =>
+        Assert.Equal(new SizeI(1600, 900), AltEnterPolicy.RequestedSize(target, default, default,
+            new(width, height), new(1600, 900)));
+
+    [Theory]
+    [InlineData(1, 2, 3, 1)]
+    [InlineData(2, 2, 3, 3)]
+    [InlineData(2, 2, 0, 2)]
+    [InlineData(2, 0, 0, 1)]
+    [InlineData(2, 0, 3, 3)]
+    public void exclusive_uses_primary_and_borderless_prefers_the_windowed_monitor(int target,
+        int windowMonitor, int rememberedMonitor, int expected) =>
+        Assert.Equal((nint)expected, AltEnterPolicy.TargetMonitor(target, 1, windowMonitor, rememberedMonitor));
 
     [Theory]
     [InlineData(0, 1, 1)]
