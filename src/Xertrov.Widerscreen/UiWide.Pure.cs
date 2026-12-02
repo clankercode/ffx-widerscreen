@@ -263,12 +263,13 @@ internal static class Fills {
         int x0 = Math.Max(output.X, iggy.X), x1 = Math.Min(output.Right, iggy.Right);
         int y0 = Math.Max(output.Y, iggy.Y), y1 = Math.Min(output.Bottom, iggy.Bottom);
         if (x0 >= x1 || y0 >= y1) { return (RectI.Empty, RectI.Empty, RectI.Empty, RectI.Empty); }
-        // Iggy fits a fractional 16:9 height: cover its edge row when the integer band height is odd.
-        int overlap = iggy.H & 1;
-        return (rect(output.X, output.Y, output.Right, y0 > output.Y ? y0 + overlap : y0),
-                rect(output.X, y1 < output.Bottom ? y1 - overlap : y1, output.Right, output.Bottom),
-                rect(output.X, y0 + (y0 > output.Y ? overlap : 0), x0, y1 - (y1 < output.Bottom ? overlap : 0)),
-                rect(x1, y0 + (y0 > output.Y ? overlap : 0), output.Right, y1 - (y1 < output.Bottom ? overlap : 0)));
+        // With an odd band height the centred Iggy dim raster starts and ends one row below the integer rect.
+        if ((iggy.H & 1) != 0) {
+            if (y0 > output.Y) { y0++; }
+            if (y1 < output.Bottom) { y1++; }
+        }
+        return (rect(output.X, output.Y, output.Right, y0), rect(output.X, y1, output.Right, output.Bottom),
+                rect(output.X, y0, x0, y1), rect(x1, y0, output.Right, y1));
 
         static RectI rect(int left, int top, int right, int bottom) => right > left && bottom > top
             ? new RectI(left, top, right - left, bottom - top) : RectI.Empty;

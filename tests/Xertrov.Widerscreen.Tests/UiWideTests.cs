@@ -185,10 +185,10 @@ public class FillsTests {
     }
 
     [Fact]
-    public void esc_dim_overlaps_odd_iggy_edges_by_one_pixel() {
+    public void esc_dim_meets_odd_iggy_band_without_a_double_dim() {
         var (top, bottom, left, right) = Fills.EscStrips(new RectI(0, 0, 1080, 1080), new RectI(0, 236, 1080, 607));
         Assert.Equal(new RectI(0, 0, 1080, 237), top);
-        Assert.Equal(new RectI(0, 842, 1080, 238), bottom);
+        Assert.Equal(new RectI(0, 844, 1080, 236), bottom);
         Assert.True(left.Size.IsEmpty && right.Size.IsEmpty);
     }
 
