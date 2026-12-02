@@ -77,6 +77,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private readonly LayoutPipeline _layout = new();
     private string _shift_key = "";
     private volatile float _spread_in_force;
+    private float _minimap_dy, _minimap_dy_applied;
     private float _minimap_dx;                              // UI units, field.minimap's x shift now
     private float _minimap_dx_applied;                      // what the minimap camera's projection carries
     private volatile int _autosave_dx_px;                   // system.autosave_icon's shift in window pixels (Iggy)
@@ -322,13 +323,12 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private void update_anchor(byte* scene, WsConfig cfg, SizeI target, bool active, ScreenLayout layout) {
         float spread = active ? SpreadMath.Effective(cfg, target) : 0f;
         _spread_in_force = spread;
-        (float ex, _) = active ? SpreadMath.Extent(target) : (0f, 0f);
-        float ey = 0f;                                      // vertical anchoring: step 5b
+        (float ex, float ey) = active ? SpreadMath.Extent(target) : (0f, 0f);
         float ppu = SpreadMath.PixelsPerUnit(target);
         int mm_type = scene == null ? 0 : *(int*)(scene + SCENE_MINIMAP_TYPE);
         bool blitz = scene != null && *(byte*)(scene + SCENE_BLITZ) != 0;
         bool callbacks = _layout.Count > 0;
-        string key = $"{active}|{spread}|{ex}|{ppu}|{mm_type}|{blitz}|{cfg.AnchorMode}|{_anchor_hooks}";
+        string key = $"{active}|{spread}|{ex}|{ey}|{ppu}|{mm_type}|{blitz}|{cfg.AnchorMode}|{_anchor_hooks}";
         if (!callbacks && key == _shift_key) { update_minimap_offset(scene, target); return; }
         _shift_key = callbacks ? "" : key;
 
@@ -339,7 +339,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         for (int i = 0; i < n; i++) {
             string id = UiGroups.All[i];
             (Anchor ax, VerticalAnchor ay) = id == UiGroups.FieldMinimap
-                ? (UiAnchors.Minimap(mm_type, blitz), VerticalAnchor.Centre)
+                ? (UiAnchors.Minimap(mm_type, blitz), UiAnchors.MinimapVertical(mm_type, blitz))
                 : UiAnchors.Natural(id);
             UiPlacement p = new() { Anchor = ax, VerticalAnchor = ay, Spread = spread };
             if (callbacks && active) {
@@ -362,6 +362,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         _any_shift = any;
         GroupShift mm = shifts[gid(UiGroups.FieldMinimap)];
         _minimap_dx = mm.Hidden ? 0f : mm.Dx;
+        _minimap_dy = mm.Hidden ? 0f : mm.Dy;
         GroupShift au = shifts[gid(UiGroups.SystemAutosaveIcon)];
         _autosave_dx_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dx, target);
         if (key != _logged_anchor_key) {
@@ -380,7 +381,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     ///     camera hook writes it on every camera set while the UI fix applies, via apply_minimap_offset).</summary>
     private void update_minimap_offset(byte* scene, SizeI target) {
         update_autosave_icon(scene);
-        if (scene == null || !_minimap_widened || _minimap_dx == _minimap_dx_applied) { return; }
+        if (scene == null || !_minimap_widened || (_minimap_dx == _minimap_dx_applied && _minimap_dy == _minimap_dy_applied)) { return; }
         apply_minimap_offset(scene, target);
     }
 
@@ -572,11 +573,12 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
             ? (_gid_blitz_score < 0 ? _gid_blitz_score = gid(id) : _gid_blitz_score)
             : (_gid_blitz_plates < 0 ? _gid_blitz_plates = gid(id) : _gid_blitz_plates);
         float dx = BlitzHud.SpriteDx(_shifts[g]);
-        if (dx == 0f) { return rv; }
+        float dy = _shifts[g].Hidden ? 0f : _shifts[g].Dy;
+        if (dx == 0f && dy == 0f) { return rv; }
         RenderDataFn rd = _render_data ??= at<RenderDataFn>(OFF_VFX_RENDER_DATA).fnptr!;
         for (int k = 0; k < 60000; k += 10000) {
             float* m = (float*)rd(lo + k, hi);
-            if (m != null) { m[0xc] += dx; }
+            if (m != null) { m[0xc] += dx; m[0xd] += dy; }
         }
         return rv;
     }
@@ -587,6 +589,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private void h_guide_screen(nint guide, float* scale, float* offset) {
         at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr!(guide, scale, offset);
         float dx = _minimap_dx;
-        if (dx != 0f && offset != null) { offset[0] += MinimapAnchor.GuideDx(dx); }
+        if (offset != null) {
+            if (dx != 0f) { offset[0] += MinimapAnchor.GuideDx(dx); }
+            if (_minimap_dy != 0f) { offset[1] += MinimapAnchor.GuideDy(_minimap_dy); }
+        }
     }
 }

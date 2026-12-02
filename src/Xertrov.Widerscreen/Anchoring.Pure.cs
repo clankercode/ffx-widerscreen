@@ -50,6 +50,12 @@ internal static class UiAnchors {
     };
 
     public static int Sign(Anchor a) => a switch { Anchor.Left => -1, Anchor.Right => 1, _ => 0 };
+    public static VerticalAnchor MinimapVertical(int type, bool blitz) => type switch {
+        1 or 3 => VerticalAnchor.Top,
+        2 or 4 => VerticalAnchor.Bottom,
+        _ => VerticalAnchor.Centre,
+    };
+
     public static int Sign(VerticalAnchor a) => a switch { VerticalAnchor.Top => -1, VerticalAnchor.Bottom => 1, _ => 0 };
 }
 
@@ -157,6 +163,7 @@ internal static class SpreadMath {
     ///     32:9 (and wider), linear in the aspect between them.</summary>
     public static float Auto(double aspect, float at21x9, float at32x9) {
         if (!double.IsFinite(aspect)) { return at21x9; }
+        if (aspect > 0.0 && aspect < 16.0 / 9) { aspect = (16.0 / 9) * (16.0 / 9) / aspect; }
         double f = Math.Clamp((aspect - ASPECT_21X9) / (ASPECT_32X9 - ASPECT_21X9), 0.0, 1.0);
         return (float)(at21x9 + (at32x9 - at21x9) * f);
     }
@@ -170,7 +177,7 @@ internal static class SpreadMath {
     }
 
     /// <summary>Screen pixels per UI unit in <paramref name="target"/> (the UI camera's half-height is 540).</summary>
-    public static float PixelsPerUnit(SizeI target) => target.IsEmpty ? 1f : target.H / UI_H;
+    public static float PixelsPerUnit(SizeI target) => target.IsEmpty ? 1f : Math.Min(target.W / UI_W, target.H / UI_H);
 }
 
 /// <summary>A resolved placement: what the Tk writers do to each vertex of the group (x' = px + (x - px) s + dx, the
@@ -258,6 +265,8 @@ internal static class MinimapAnchor {
     /// <summary>rcbgGuideGetScreen's x offset change (panel, grid, markers, fog): 4/3 PS2 units per box unit.</summary>
     public static float GuideDx(float dx_ui) => dx_ui == 0f ? 0f : dx_ui * 512f / 1920f * 4f / 3f;
 
+    public static float GuideDy(float dy_ui) => dy_ui * 416f / 1080f;
+
     /// <summary>The scissor's (and a box viewport's) x change in pixels for a target <paramref name="target"/>.</summary>
     public static int ScissorPx(float dx_ui, SizeI target) => UiPx(dx_ui, target);
 
@@ -271,6 +280,14 @@ internal static class MinimapAnchor {
     ///     the camera route the y translation goes in [2][1] = +dy/540/ky (w = -z, as for [2][0]).</summary>
     public static float ProjM21(float dy_ui, double ky = 1.0) =>
         dy_ui == 0f || !(ky > 0) ? 0f : (float)(dy_ui / 540.0 / ky);
+
+    public static float TallProjM21(SizeI target, int type, bool blitz, double ky, float dy_ui) {
+        if (ky <= 1.0) { return ProjM21(dy_ui); }
+        RectI band = Coordinates.Box16x9(target);
+        double centre = MinimapScissor.Top(target, type, blitz) - band.Y + MinimapScissor.Size(band.W, blitz) / 2.0;
+        double o = 1.0 - 2.0 * centre / band.H;
+        return (float)(o * (1.0 - 1.0 / ky)) + ProjM21(dy_ui, ky);
+    }
 
     /// <summary>The minimap camera's projection entry [2][0] (step 4's clip translation, MinimapContent) with the panel
     ///     moved by <paramref name="dx_ui"/>: the content goes to the panel's new centre o' = o + dx / 960 (box NDC), which

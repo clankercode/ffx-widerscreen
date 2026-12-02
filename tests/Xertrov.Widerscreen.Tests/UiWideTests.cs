@@ -9,6 +9,35 @@ public class UiMathTests {
 
     private static readonly SizeI W21 = new(2560, 1080), W32 = new(5120, 1440), S169 = new(1920, 1080);
 
+    [Theory]
+    [InlineData(-100, 162, true)]
+    [InlineData(450, 162, true)]
+    [InlineData(680, 162, false)]
+    [InlineData(312, 162, false)]
+    public void tall_limit_bars_proxy_only_newly_visible_rows(int y, int extent, bool proxy) =>
+        Assert.Equal(proxy, LimitBarCull.NeedsTallProxy(y, extent));
+
+    [Fact]
+    public void tall_popup_keeps_its_base_in_the_new_strip() {
+        Assert.Equal(-65, NumberCull.ClampY(-65, 162));
+        Assert.Equal(740, NumberCull.PopupYImm(162));
+        Assert.Equal(757, NumberCull.CounterYImm(162));
+    }
+
+    [Theory]
+    [InlineData(1440, 1080, 720f, 810, 70)]
+    [InlineData(1080, 1080, 960f, 607, 162)]
+    [InlineData(1080, 1920, 1706.6667f, 607, 450)]
+    public void tall_ui_preserves_size_and_projects_ndc_edge_to_full_target(int w, int h, float hh, int band, int bias) {
+        SizeI target = new(w, h);
+        double k = Wide3DMath.TallScale(target);
+        Assert.Equal(band, Coordinates.Box16x9(target).H);
+        Assert.Equal(hh, UiMath.HalfHeight(k), 3);
+        Assert.Equal(bias, UiMath.VerticalExtentPs2Ceil(k));
+        Assert.Equal((int)Math.Round(hh), UiMath.ProjectY(540, k));
+        Assert.True(UiMath.Active(WsConfig.Default, true, target));
+    }
+
     [Fact]
     public void active_only_when_full_fix_on_wide_and_wider_than_16x9() {
         Assert.True(UiMath.Active(cfg(), true, W21));

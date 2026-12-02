@@ -60,6 +60,7 @@ public sealed unsafe partial class WiderscreenModule {
     // ---- addresses (offsets = VA - 0x400000) ----
     private const nint OFF_MM_SIZE         = 0x25E320; // 0x0065e320 PhyreScene_getMinimapViewportSize, thiscall(scene)
     private const nint OFF_MM_X            = 0x25E3F0; // 0x0065e3f0 PhyreScene_getMinimapViewportX
+    private const nint OFF_MM_TOP          = 0x25E4A0; // 0x0065e4a0 PhyreScene_getMinimapViewportTop, thiscall(scene) -> int
     private const nint OFF_MM_Y            = 0x25E560; // 0x0065e560 PhyreScene_getMinimapViewportY
     private const nint OFF_PROJECT_3D      = 0x2526A0; // 0x006526a0 PhyreScene_Project3DPointOntoScreen
     private const nint OFF_MS_NUMBER_DRAW  = 0x39F660; // 0x0079f660 MsNumberDrawProcess, cdecl()
@@ -70,6 +71,10 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_DRAW_UI_ELEMENT = 0x23EEE0; // 0x0063eee0 graphicDrawUIElement, cdecl(quad, name, ps2, kind, vkind)
     private const nint OFF_GET_ABMAP       = 0x241060; // 0x00641060 graphicGetAbmap, cdecl() -> 1 while the grid is up
     private const nint OFF_IS_ESC_MENU     = 0x23DA80; // 0x0063da80 graphicIsEscMenuActive, cdecl() -> int
+    private const nint OFF_CULL_COUNTER_Y = 0x39F802;  // 0079f801 cmp eax, 0x1b1 / ja
+    private const nint OFF_CULL_POPUP_Y   = 0x39F957;  // 0079f955 cmp edi, 0x1a0 / jg
+    private const nint OFF_DRAW_ENEMY_LIMIT = 0x4933C0; // 008933c0 TOBtlDrawEnemyLimit, cdecl()
+    private const nint OFF_TK_SCISSOR = 0x4FDEE0;     // 008fdee0 TOMakePktScissor, cdecl(x0,y0,x1,y1)
     private const nint OFF_CULL_COUNTER    = 0x39F7F8; // 0x0079f7f8: imm32 of cmp eax, 0x209 (3d 09 02 00 00 at 0x0079f7f7)
     private const nint OFF_CULL_POPUP      = 0x39F947; // 0x0079f947: imm32 of cmp ebx, 0x200 (81 fb 00 02 00 00 at 0x0079f945)
     private const nint OFF_LIMIT_BAR_FLAG  = 0x395250; // 0x00795250 MsGetChrLimitBarFlag, cdecl(u8 actor) -> int flag
@@ -97,6 +102,7 @@ public sealed unsafe partial class WiderscreenModule {
     private const int SCENE_BLITZ = 0x0, SCENE_MINIMAP_TYPE = 0x74;
     private const int CAMERA_PROJ = 0x34;                   // the camera's projection matrix (row-major, row vectors)
     private const int CHR_SIZE = 0xF90, CHR_COUNT = 0x1F, CHR_SHOWN = 0x10;
+    private const int CHR_TARGET_Y = 0xF40, CHR_NUMBER_Y = 0xF48, CHR_NUMBER_Y_CLAMP = 0xF50, CHR_LIMIT_BAR_Y = 0xF58;
     private const int CHR_TARGET_X = 0xF3C, CHR_NUMBER_X = 0xF44, CHR_NUMBER_X_CLAMP = 0xF4C, CHR_LIMIT_BAR_X = 0xF54;
 
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate int SceneIntFn(nint scene);
@@ -108,11 +114,19 @@ public sealed unsafe partial class WiderscreenModule {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int LimitBarFlagFn(byte actor);
 
     // ---- state ----
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void TkScissorFn(int x0, int y0, int x1, int y1);
+
+    private bool _scissor_enemy_limit;
+    private bool _limit_capture_y;
+    private int? _limit_unclipped_y;
+    private int _cull_y_bias, _cull_y_applied;
+    private bool _cull_y_ok = true;
     private bool _ui_hooks;                                 // every fix.ui hook installed (fills need theirs too)
     private bool _fill_hooks;
     private volatile bool _ui_active;                       // the UI fix applies now (hooks read it)
     private volatile bool _fills_active;
     private bool _fills_failed;                             // a fill draw threw: fills stay off until the game restarts (review L3)
+    private double _ui_ky = 1.0;                            // target height / band height
     private double _ui_k = 1.0;                             // target aspect / 16:9 while active
     private int _cull_bias;                                 // PS2 units the damage-number cull is widened by each side
     private int _cull_applied;                              // the bias the immediates hold now (0 = original bytes)
@@ -125,7 +139,7 @@ public sealed unsafe partial class WiderscreenModule {
     private SizeI _ui_target = SizeI.Zero;
     private bool _minimap_widened;                          // the minimap camera holds the target aspect + translation
     private bool _camera_failed;                            // widen_cameras threw once (logged once; step 4 re-review L3)
-    private readonly int[] _num_saved = new int[CHR_COUNT * 3];
+    private readonly int[] _num_saved = new int[CHR_COUNT * 6];
     private volatile bool _esc_strips;                      // the render thread draws the Esc strips
     private RectI _esc_rect = RectI.Empty;
 
@@ -133,9 +147,12 @@ public sealed unsafe partial class WiderscreenModule {
         _ui_hooks = at<SceneIntFn>(OFF_MM_SIZE).hook(this, h_mm_size)
                  && at<SceneIntFn>(OFF_MM_X).hook(this, h_mm_x)
                  && at<SceneIntFn>(OFF_MM_Y).hook(this, h_mm_y)
+                 && at<SceneIntFn>(OFF_MM_TOP).hook(this, h_mm_top)
                  && at<ProjectFn>(OFF_PROJECT_3D).hook(this, h_project)
                  && at<VoidFn>(OFF_MS_NUMBER_DRAW).hook(this, h_number_draw)
-                 && at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).hook(this, h_limit_bar_flag);
+                 && at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).hook(this, h_limit_bar_flag)
+                 && at<VoidFn>(OFF_DRAW_ENEMY_LIMIT).hook(this, h_draw_enemy_limit)
+                 && at<TkScissorFn>(OFF_TK_SCISSOR).hook(this, h_tk_scissor);
         if (!_ui_hooks) { _logger.Error("could not queue the UI hooks; the UI stays stretched in wide scenes"); }
         _fill_hooks = at<VoidFn>(OFF_DRAW_BLACK_BG).hook(this, h_black_bg)
                    && at<AlphaBgFn>(OFF_DRAW_ALPHA_BG).hook(this, h_alpha_bg)
@@ -151,9 +168,12 @@ public sealed unsafe partial class WiderscreenModule {
             (at<SceneIntFn>(OFF_MM_SIZE).chain_from(h_mm_size).fnptr != null ? "" : " getMinimapViewportSize 0x0065e320")
           + (at<SceneIntFn>(OFF_MM_X).chain_from(h_mm_x).fnptr != null ? "" : " getMinimapViewportX 0x0065e3f0")
           + (at<SceneIntFn>(OFF_MM_Y).chain_from(h_mm_y).fnptr != null ? "" : " getMinimapViewportY 0x0065e560")
+          + (at<SceneIntFn>(OFF_MM_TOP).chain_from(h_mm_top).fnptr != null ? "" : " getMinimapViewportTop 0x0065e4a0")
           + (at<ProjectFn>(OFF_PROJECT_3D).chain_from(h_project).fnptr != null ? "" : " Project3DPointOntoScreen 0x006526a0")
           + (at<VoidFn>(OFF_MS_NUMBER_DRAW).chain_from(h_number_draw).fnptr != null ? "" : " MsNumberDrawProcess 0x0079f660")
-          + (at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).chain_from(h_limit_bar_flag).fnptr != null ? "" : " MsGetChrLimitBarFlag 0x00795250");
+          + (at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).chain_from(h_limit_bar_flag).fnptr != null ? "" : " MsGetChrLimitBarFlag 0x00795250")
+          + (at<VoidFn>(OFF_DRAW_ENEMY_LIMIT).chain_from(h_draw_enemy_limit).fnptr != null ? "" : " TOBtlDrawEnemyLimit 0x008933c0")
+          + (at<TkScissorFn>(OFF_TK_SCISSOR).chain_from(h_tk_scissor).fnptr != null ? "" : " TOMakePktScissor 0x008fdee0");
         if (_ui_hooks && missing.Length != 0) {
             _ui_hooks = false;
             _logger.Error($"UI hooks not installed:{missing}; the UI stays stretched in wide scenes (fix.ui has no effect)");
@@ -179,13 +199,14 @@ public sealed unsafe partial class WiderscreenModule {
         bool active = _ui_hooks && scene != null && UiMath.Active(cfg, expands_scene, target);
         double k = UiMath.Widen(active, target);
         _ui_k = k;
+        _ui_ky = active ? Wide3DMath.TallScale(target) : 1.0;
         _ui_target = target;
         _cull_bias = active ? NumberCull.Bias(k) : 0;
         _bar_bias = active ? LimitBarCull.Bias(k) : 0;
         _ui_active = active;
         _fills_active = active && _fill_hooks && cfg.FixFills && !_fills_failed;
         if (scene != null) {
-            set_ui_cameras(scene, UiMath.CameraAspect(active, target));
+            set_ui_cameras(scene, UiMath.CameraAspect(active, target), UiMath.HalfHeight(_ui_ky));
             // review M1: the minimap camera follows the UI fix; on a flip (fix.ui toggled, first wide frame) set the
             // cameras again so it does not wait for the game's next camera set
             if (active != _minimap_widened && *FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) != 0
@@ -195,6 +216,8 @@ public sealed unsafe partial class WiderscreenModule {
         }
         update_anchor(scene, cfg, target, active, layout);  // step 5: group shifts (WiderscreenModule.Anchor.cs)
         apply_cull_patch(_cull_bias);
+        _cull_y_bias = UiMath.VerticalExtentPs2Ceil(_ui_ky);
+        apply_cull_y_patch(_cull_y_bias);
         apply_bar_patch(_bar_bias);
         if (!_fills_active) { set_dream_alphas(false); }   // the game's own draws back whenever the fills stop
         update_esc_strips();
@@ -202,9 +225,13 @@ public sealed unsafe partial class WiderscreenModule {
 
     /// <summary>Writes <paramref name="aspect"/> into both UI cameras when either holds another value (so a stock
     ///     camera at 16/9 is never touched while the fix is off).</summary>
-    private void set_ui_cameras(byte* scene, float aspect) {
+    private void set_ui_cameras(byte* scene, float aspect, float half_height) {
         if (*(float*)(scene + SCENE_UI_CAMERA + CAMERA_ASPECT) == aspect
-            && *(float*)(scene + SCENE_VFX2D_CAMERA + CAMERA_ASPECT) == aspect) { return; }
+            && *(float*)(scene + SCENE_VFX2D_CAMERA + CAMERA_ASPECT) == aspect
+            && *(float*)(scene + SCENE_UI_CAMERA + CAMERA_FOV_OR_HALF_HEIGHT) == half_height
+            && *(float*)(scene + SCENE_VFX2D_CAMERA + CAMERA_FOV_OR_HALF_HEIGHT) == half_height) { return; }
+        *(float*)(scene + SCENE_UI_CAMERA + CAMERA_FOV_OR_HALF_HEIGHT) = half_height;
+        *(float*)(scene + SCENE_VFX2D_CAMERA + CAMERA_FOV_OR_HALF_HEIGHT) = half_height;
         set_camera_aspect(scene + SCENE_UI_CAMERA, aspect);     // PCameraOrthographic_updateProjection 0x00455fe0
         set_camera_aspect(scene + SCENE_VFX2D_CAMERA, aspect);
         if (aspect != _ui_cam_written) {
@@ -229,7 +256,12 @@ public sealed unsafe partial class WiderscreenModule {
         float dx = _minimap_dx;
         *(float*)(cam + CAMERA_PROJ + 8 * 4) = MinimapAnchor.ProjM20(*(int*)(scene + SCENE_MINIMAP_TYPE),
             *(byte*)(scene + SCENE_BLITZ) != 0, UiMath.Widen(true, target), dx);
+        int type = *(int*)(scene + SCENE_MINIMAP_TYPE);
+        bool blitz = *scene != 0;
+        *(float*)(cam + CAMERA_PROJ + 9 * 4) = MinimapAnchor.TallProjM21(target, type, blitz,
+            Wide3DMath.TallScale(target), _minimap_dy);
         _minimap_dx_applied = dx;
+        _minimap_dy_applied = _minimap_dy;
     }
 
     /// <summary>Writes the two cull immediates for <paramref name="bias"/> (0 = the original values). Before every
@@ -254,6 +286,26 @@ public sealed unsafe partial class WiderscreenModule {
         }
         _cull_applied = bias;
         _logger.Info($"damage-number cull: widened by {bias} PS2 units each side (imm counter {NumberCull.CounterImm(bias):X}, popup {NumberCull.PopupImm(bias):X})");
+    }
+
+    private void apply_cull_y_patch(int bias) {
+        if (bias == _cull_y_applied || !_cull_y_ok) { return; }
+        int* counter = FhUtil.ptr_at<int>(OFF_CULL_COUNTER_Y);
+        int* popup = FhUtil.ptr_at<int>(OFF_CULL_POPUP_Y);
+        if (*counter != NumberCull.CounterYImm(_cull_y_applied) || *popup != NumberCull.PopupYImm(_cull_y_applied)
+            || *((byte*)counter - 1) != 0x3D || *((byte*)counter + 4) != 0x77
+            || *((byte*)popup - 2) != 0x81 || *((byte*)popup - 1) != 0xFF || *((byte*)popup + 4) != 0x7F) {
+            _cull_y_ok = false;
+            _logger.Error("damage-number Y cull: unexpected bytes at 0x0079f801/0x0079f955; not patched");
+            return;
+        }
+        if (!write_code_int(counter, NumberCull.CounterYImm(bias))) { _cull_y_ok = false; return; }
+        if (!write_code_int(popup, NumberCull.PopupYImm(bias))) {
+            write_code_int(counter, NumberCull.CounterYImm(_cull_y_applied));
+            _cull_y_ok = false;
+            return;
+        }
+        _cull_y_applied = bias;
     }
 
     /// <summary>Review M2: the limit-bar cull immediate for <paramref name="bias"/> (0 = the original), checked against
@@ -319,12 +371,30 @@ public sealed unsafe partial class WiderscreenModule {
         return MinimapScissor.Y(w, *(byte*)(scene + SCENE_BLITZ) != 0);
     }
 
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private int h_mm_top(nint scene) {
+        int game = at<SceneIntFn>(OFF_MM_TOP).chain_from(h_mm_top).fnptr!(scene);
+        if (!_ui_active || scene == 0) { return game; }
+        int top = _ui_ky <= 1.0 ? game : MinimapScissor.Top(_ui_target, *(int*)(scene + SCENE_MINIMAP_TYPE), *(byte*)scene != 0);
+        return top + MinimapAnchor.ScissorPx(_minimap_dy, _ui_target);
+    }
+
     // ---- 3D-anchored UI ----
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private float h_project(nint scene, int* out_xy, nint p, int mode) {
         float inv_w = at<ProjectFn>(OFF_PROJECT_3D).chain_from(h_project).fnptr!(scene, out_xy, p, mode);
-        if (_ui_active && mode != 2 && out_xy != null) { out_xy[0] = UiMath.ProjectX(out_xy[0], _ui_k) + _project_shift; }
+        if (_ui_active && mode != 2 && out_xy != null) {
+            out_xy[0] = UiMath.ProjectX(out_xy[0], _ui_k) + _project_shift;
+            out_xy[1] = UiMath.ProjectY(out_xy[1], _ui_ky);
+            if (_limit_capture_y) {
+                int y = LimitBarCull.Ps2Y(out_xy[1]);
+                if (LimitBarCull.NeedsTallProxy(y, _cull_y_bias)) {
+                    _limit_unclipped_y = y;
+                    out_xy[1] = 0; // centre passes the stock Y guard; stock X and behind checks still run
+                }
+            }
+        }
         return inv_w;
     }
 
@@ -332,38 +402,55 @@ public sealed unsafe partial class WiderscreenModule {
     private void h_number_draw() {
         VoidFn orig = at<VoidFn>(OFF_MS_NUMBER_DRAW).chain_from(h_number_draw).fnptr!;
         int bias = _ui_active && _cull_applied == _cull_bias ? _cull_bias : 0;
-        byte* top = bias == 0 ? null : chr_top();
+        int y_bias = _ui_active && _cull_y_applied == _cull_y_bias ? _cull_y_bias : 0;
+        byte* top = bias == 0 && y_bias == 0 ? null : chr_top();
         if (top == null) { orig(); return; }
         short* count = FhUtil.ptr_at<short>(OFF_DMG_REC_COUNT);
         int before = Math.Clamp((int)*count, 0, 63);
         for (int i = 0; i < CHR_COUNT; i++) {               // save all first: finally restores only saved values
             byte* c = top + i * CHR_SIZE;
-            _num_saved[i * 3] = *(int*)(c + CHR_TARGET_X);
-            _num_saved[i * 3 + 1] = *(int*)(c + CHR_NUMBER_X);
-            _num_saved[i * 3 + 2] = *(int*)(c + CHR_NUMBER_X_CLAMP);
+            _num_saved[i * 6] = *(int*)(c + CHR_TARGET_X);
+            _num_saved[i * 6 + 1] = *(int*)(c + CHR_NUMBER_X);
+            _num_saved[i * 6 + 2] = *(int*)(c + CHR_NUMBER_X_CLAMP);
+            _num_saved[i * 6 + 3] = *(int*)(c + CHR_TARGET_Y);
+            _num_saved[i * 6 + 4] = *(int*)(c + CHR_NUMBER_Y);
+            _num_saved[i * 6 + 5] = *(int*)(c + CHR_NUMBER_Y_CLAMP);
         }
         try {
             for (int i = 0; i < CHR_COUNT; i++) {
                 byte* c = top + i * CHR_SIZE;
                 if (c[CHR_SHOWN] == 0) { continue; }
-                int tx = _num_saved[i * 3];
+                int tx = _num_saved[i * 6];
                 if (tx != NumberCull.BEHIND) { *(int*)(c + CHR_TARGET_X) = tx + bias; }
-                *(int*)(c + CHR_NUMBER_X) = _num_saved[i * 3 + 1] + bias;
-                *(int*)(c + CHR_NUMBER_X_CLAMP) = NumberCull.ClampX(_num_saved[i * 3 + 1], bias) + bias;
+                *(int*)(c + CHR_NUMBER_X) = _num_saved[i * 6 + 1] + bias;
+                *(int*)(c + CHR_NUMBER_X_CLAMP) = NumberCull.ClampX(_num_saved[i * 6 + 1], bias) + bias;
+                if (y_bias != 0) {
+                    *(int*)(c + CHR_TARGET_Y) = _num_saved[i * 6 + 3] + y_bias;
+                    *(int*)(c + CHR_NUMBER_Y) = _num_saved[i * 6 + 4] + y_bias;
+                    *(int*)(c + CHR_NUMBER_Y_CLAMP) = NumberCull.ClampY(_num_saved[i * 6 + 4], y_bias) + y_bias;
+                }
             }
             orig();
         }
         finally {
             for (int i = 0; i < CHR_COUNT; i++) {
                 byte* c = top + i * CHR_SIZE;
-                *(int*)(c + CHR_TARGET_X) = _num_saved[i * 3];
-                *(int*)(c + CHR_NUMBER_X) = _num_saved[i * 3 + 1];
-                *(int*)(c + CHR_NUMBER_X_CLAMP) = _num_saved[i * 3 + 2];
+                *(int*)(c + CHR_TARGET_X) = _num_saved[i * 6];
+                *(int*)(c + CHR_NUMBER_X) = _num_saved[i * 6 + 1];
+                *(int*)(c + CHR_NUMBER_X_CLAMP) = _num_saved[i * 6 + 2];
+                if (y_bias != 0) {
+                    *(int*)(c + CHR_TARGET_Y) = _num_saved[i * 6 + 3];
+                    *(int*)(c + CHR_NUMBER_Y) = _num_saved[i * 6 + 4];
+                    *(int*)(c + CHR_NUMBER_Y_CLAMP) = _num_saved[i * 6 + 5];
+                }
             }
             // the records this call appended: x back into the 0..512 frame (the UI box), now reaching past it
             int after = Math.Clamp((int)*count, 0, 63);
             short* rec = (short*)FhUtil.ptr_at<byte>(OFF_DMG_REC_LIST);
-            for (int n = before; n < after; n++) { rec[n * 8] = (short)(rec[n * 8] - bias); }
+            for (int n = before; n < after; n++) {
+                rec[n * 8] = (short)(rec[n * 8] - bias);
+                rec[n * 8 + 1] = (short)(rec[n * 8 + 1] - y_bias);
+            }
         }
     }
 
@@ -373,18 +460,44 @@ public sealed unsafe partial class WiderscreenModule {
     private int h_limit_bar_flag(byte actor) {
         LimitBarFlagFn orig = at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).chain_from(h_limit_bar_flag).fnptr!;
         int bias = _ui_active && _bar_applied == _bar_bias ? _bar_bias : 0;
-        if (bias == 0 || actor >= CHR_COUNT) { return orig(actor); }
+        if ((bias == 0 && _cull_y_bias == 0) || actor >= CHR_COUNT) { return orig(actor); }
         byte* top = chr_top();
         if (top == null) { return orig(actor); }
         int* bar_x = (int*)(top + actor * CHR_SIZE + CHR_LIMIT_BAR_X);
         int saved = *bar_x;
         *bar_x = LimitBarCull.SENTINEL;
         _project_shift = LimitBarCull.UiShift(bias);
-        try { return orig(actor); }
+        _limit_capture_y = _cull_y_bias != 0;
+        _limit_unclipped_y = null;
+        try {
+            int shown = orig(actor);
+            if (_limit_unclipped_y is int y && *bar_x != LimitBarCull.SENTINEL) {
+                *(float*)(top + actor * CHR_SIZE + CHR_LIMIT_BAR_Y) = BitConverter.Int32BitsToSingle(y);
+            }
+            return shown;
+        }
         finally {
             _project_shift = 0;
+            _limit_capture_y = false;
+            _limit_unclipped_y = null;
             *bar_x = LimitBarCull.Unbias(*bar_x, saved, bias);
         }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_draw_enemy_limit() {
+        _scissor_enemy_limit = _ui_active;
+        try { at<VoidFn>(OFF_DRAW_ENEMY_LIMIT).chain_from(h_draw_enemy_limit).fnptr!(); }
+        finally { _scissor_enemy_limit = false; }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_tk_scissor(int x0, int y0, int x1, int y1) {
+        if (_scissor_enemy_limit && x0 == 0 && y0 == 0 && x1 == 512 && y1 == 416) {
+            x0 -= _cull_bias; x1 += _cull_bias;
+            y0 -= _cull_y_bias; y1 += _cull_y_bias;
+        }
+        at<TkScissorFn>(OFF_TK_SCISSOR).chain_from(h_tk_scissor).fnptr!(x0, y0, x1, y1);
     }
 
     /// <summary>The battle actor table (0x1f actors of 0xF90): Fahrenheit's Globals.Battle.player_characters, the

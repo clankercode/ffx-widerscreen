@@ -512,7 +512,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             float stock = *(float*)(mm + CAMERA_ASPECT);
             float want = MinimapContent.CameraAspect(ui, stock, aspect);
             if (want != stock) { set_camera_aspect(mm, want); }
-            if (ui) { apply_minimap_offset(scene, target); }
+            if (ui) { update_minimap_fov(scene, target); }
         }
         _minimap_widened = ui;
     }
@@ -532,7 +532,18 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             float want = Wide3DMath.VerticalFov(*fov, Wide3DMath.TallScale(target));
             if (want != *fov) { *fov = want; rebuild_projection(main); }
         }
-        if (_minimap_widened) { apply_minimap_offset((byte*)scene, target); } // stock setter rebuilt its projection
+        if (_minimap_widened) { update_minimap_fov((byte*)scene, target); }
+    }
+
+    private void update_minimap_fov(byte* scene, SizeI target) {
+        byte* mm = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
+        if (mm == null) { return; }
+        // Leave the game's room-specific FOV field alone. Scale the rebuilt matrix, not the stored FOV.
+        float* proj = (float*)(mm + CAMERA_PROJ);
+        double ky = Wide3DMath.TallScale(target);
+        proj[5] = (float)(proj[5] / ky);
+        proj[0] = (float)(proj[0] / ky);
+        apply_minimap_offset(scene, target);
     }
 
     /// <summary>Sets the cameras again through the game's own function (and so through the hook above) with the last
