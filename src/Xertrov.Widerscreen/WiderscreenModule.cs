@@ -258,7 +258,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _cfg = _start_cfg = _settings?.read() ?? WsConfig.Default;
         _logger.Info($"xertrov.widerscreen {mod_context.Manifest.Version} (API {ApiVersion.Text}): mode {WsState.Name(_cfg.Mode)}, " +
                      $"render {(_cfg.RenderWidth == 0 && _cfg.RenderHeight == 0 ? "game" : $"{_cfg.RenderWidth}x{_cfg.RenderHeight}")}, " +
-                     $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, spread {(_cfg.UiSpreadAuto ? $"auto ({_cfg.UiSpread21x9:0.##} at 21:9 .. {_cfg.UiSpread32x9:0.##} at 32:9)" : $"{_cfg.UiSpread:0.###}")}, " +
+                     $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, spread {(_cfg.UiSpreadAuto ? $"auto ({_cfg.UiSpread21x9:0.##} at 64:27-43:18 .. {_cfg.UiSpread32x9:0.##} at 32:9)" : $"{_cfg.UiSpread:0.###}")}, " +
                      $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}, fix.videopage {_cfg.FixVideoPage}, fix.resize {_cfg.FixResize}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
 
         // hook() only queues here (alpha12); a failed install shows up in check_hooks on the first update.
@@ -772,7 +772,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private void log_config_change(WsConfig old, WsConfig cfg) {
         _logger.Info($"settings changed: mode {WsState.Name(cfg.Mode)}, render {cfg.RenderWidth}x{cfg.RenderHeight}, " +
                      $"aspect {WsState.Name(cfg.Aspect)} ({cfg.AspectW}:{cfg.AspectH}), anchor {cfg.AnchorMode}, " +
-                     (cfg.UiSpreadAuto ? $"spread auto ({cfg.UiSpread21x9:0.##} at 21:9 .. {cfg.UiSpread32x9:0.##} at 32:9), "
+                     (cfg.UiSpreadAuto ? $"spread auto ({cfg.UiSpread21x9:0.##} at 64:27-43:18 .. {cfg.UiSpread32x9:0.##} at 32:9), "
                                        : $"spread {cfg.UiSpread:0.###} (auto off), ") +
                      $"fix.resolution {cfg.FixResolution}, fix.wide3d {cfg.FixWide3D}, fix.ui {cfg.FixUi}, fix.fills {cfg.FixFills}, " +
                      $"fix.videopage {cfg.FixVideoPage}, readout.imgui {cfg.ReadoutImgui}");

@@ -434,7 +434,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         _autosave_dy_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dy, target);
         if (period <= 0f && key != _logged_anchor_key) {
             _logged_anchor_key = key;
-            _logger.Info($"ui anchoring: spread {spread:0.###} ({(cfg.UiSpreadAuto ? $"auto {cfg.UiSpread21x9:0.##} at 21:9 .. {cfg.UiSpread32x9:0.##} at 32:9" : $"setting {cfg.UiSpread:0.###}")}, anchor {cfg.AnchorMode}), extent {ex:0.#}×{ey:0.#} UI units; " +
+            _logger.Info($"ui anchoring: spread {spread:0.###} ({(cfg.UiSpreadAuto ? $"auto {cfg.UiSpread21x9:0.##} at 64:27-43:18 .. {cfg.UiSpread32x9:0.##} at 32:9" : $"setting {cfg.UiSpread:0.###}")}, anchor {cfg.AnchorMode}), extent {ex:0.#}×{ey:0.#} UI units; " +
                          $"command {shifts[gid(UiGroups.BattleCommand)].Dx:0.#}, party_hp {shifts[gid(UiGroups.BattlePartyHp)].Dx:0.#}, " +
                          $"minimap (type {mm_type}{(blitz ? ", blitz" : "")}) {_minimap_dx:0.#}" + (callbacks ? $"; {_layout.Count} layout callback(s)" : "") +
                          (movie_text ? $"; FMV subtitle group on (msg.movie_text dy {shifts[gid(UiGroups.MsgMovieText)].Dy:0.#})" : ""));
