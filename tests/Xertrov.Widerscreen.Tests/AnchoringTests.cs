@@ -5,6 +5,10 @@ using Xertrov.Widerscreen.Api;
 namespace Xertrov.Widerscreen.Tests;
 
 public class SpreadMathTests {
+    [Fact]
+    public void centre_anchoring_disables_the_dev_sweep() => Assert.Equal(0f,
+        SpreadMath.Effective(WsConfig.Default with { AnchorMode = UiAnchorMode.Centre16x9, UiSpreadSweepSeconds = 6 }, W21, 3));
+
     [Theory]
     [InlineData(0, 0f)]
     [InlineData(1.5, 0.5f)]
