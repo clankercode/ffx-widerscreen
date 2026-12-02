@@ -766,11 +766,30 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         }
     }
 
+    /// <summary>Subscribers that have thrown: each is logged once (game thread only).</summary>
+    private readonly HashSet<Action<StateChange>> _loud_subscribers = [];
+
+    /// <summary>Raises <paramref name="ev"/> on the game thread. A subscriber that throws is logged once per
+    ///     subscriber and skipped: the others still run, and Widerscreen goes on. While nobody has thrown the
+    ///     subscribers run as one delegate call (nothing is allocated: a state can change every frame while the
+    ///     window is dragged); the first time one throws, the ones before it in the list run a second time with the
+    ///     same change, then it is one call per subscriber from then on.</summary>
     private void raise(Action<StateChange>? ev, StateChange change) {
         if (ev == null) { return; }
+        if (_loud_subscribers.Count == 0) {
+            try { ev(change); return; }
+            catch (Exception) { /* one of them threw: once more, one subscriber at a time */ }
+        }
         foreach (Action<StateChange> h in ev.GetInvocationList().Cast<Action<StateChange>>()) {
             try { h(change); }
-            catch (Exception e) { _logger.Error($"a widerscreen event subscriber threw: {e.Message}"); }
+            catch (Exception e) { log_loud(h, e); }
+        }
+    }
+
+    private void log_loud(Action<StateChange> subscriber, Exception e) {
+        if (_loud_subscribers.Add(subscriber)) {
+            _logger.Error($"a subscriber of a widerscreen event threw (logged once per subscriber; it is skipped " +
+                          $"each time it throws): {e.GetType().Name}: {e.Message}");
         }
     }
 

@@ -92,6 +92,13 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ### Changed
 
+- A subscriber of a Widerscreen event (`StateChanged`, `Resized`, `PolicyChanged`, `SceneChanged`) that throws no
+  longer stops that update: each subscriber is logged once and skipped, and the others still run.
+
+- The patch registry answers a mod listed before Widerscreen from that mod's own init (listing, `Find` and
+  `Register` work in any load order): Widerscreen's seven sites are listed, and refused to another patch, from the
+  first call on.
+
 - `IWiderscreenLayout.GetPlacement(..).IsApplied` is false while Widerscreen's UI writer hooks are not installed (it
   said true, although nothing was drawn). The reported placement is then the identity.
 

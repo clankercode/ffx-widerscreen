@@ -12,7 +12,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenPatches, IPat
     ///     read (0x237d000, read from the installed executable).</summary>
     private const uint FFX_IMAGE_SIZE = 0x237D000;
 
-    private PatchRegistry? _registry;
+    private volatile PatchRegistry? _registry;
+    private readonly object _registry_gate = new();       // held only while the registry is being made
     private bool _patches_logged;
 
     // widerscreen's own sites (WsPatches): each writer checks and writes through its CodePatch
@@ -20,35 +21,48 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenPatches, IPat
                       _cp_bar = null!, _cp_dream = null!, _cp_slot = null!;
 
     /// <summary>Before any hook can run: the registry with widerscreen's own sites reserved (nothing written).</summary>
-    private void init_patches() {
-        if (_registry != null) { return; }
-        var registry = new PatchRegistry(new GamePatchMemory(), this);
-        _cp_counter = registry.Reserve(WsPatches.DamageCounter);
-        _cp_popup = registry.Reserve(WsPatches.DamagePopup);
-        _cp_counter_y = registry.Reserve(WsPatches.DamageCounterY);
-        _cp_popup_y = registry.Reserve(WsPatches.DamagePopupY);
-        _cp_bar = registry.Reserve(WsPatches.LimitBar);
-        _cp_dream = registry.Reserve(WsPatches.DreamAlphas);
-        _cp_slot = registry.Reserve(WsPatches.OutputAspect);
-        _registry = registry;                                // published whole
+    private void init_patches() => patches();
+
+    /// <summary>The registry, made on first use. That is widerscreen's own <see cref="init"/> as a rule, but a
+    ///     consumer listed before widerscreen may come first from its init (Fahrenheit constructs every module before
+    ///     any init runs, so the handle already works there), and it must find the same seven sites whoever asks
+    ///     first: listing, <see cref="Find"/> and <see cref="Register"/> all come here. Nothing here needs
+    ///     widerscreen's init; it only reads the image's header to learn its size. Any thread: the gate is taken once,
+    ///     while the registry is made, and never on the game thread's path afterwards.</summary>
+    private PatchRegistry patches() {
+        PatchRegistry? registry = _registry;
+        if (registry != null) { return registry; }
+        lock (_registry_gate) {
+            if (_registry != null) { return _registry; }
+            registry = new PatchRegistry(new GamePatchMemory(), this);
+            _cp_counter = registry.Reserve(WsPatches.DamageCounter);
+            _cp_popup = registry.Reserve(WsPatches.DamagePopup);
+            _cp_counter_y = registry.Reserve(WsPatches.DamageCounterY);
+            _cp_popup_y = registry.Reserve(WsPatches.DamagePopupY);
+            _cp_bar = registry.Reserve(WsPatches.LimitBar);
+            _cp_dream = registry.Reserve(WsPatches.DreamAlphas);
+            _cp_slot = registry.Reserve(WsPatches.OutputAspect);
+            _registry = registry;                          // published whole
+            return registry;
+        }
     }
 
     // ---- IWiderscreenPatches ----
 
-    public IReadOnlyList<PatchInfo> Patches => _registry?.Patches ?? [];
-    public PatchInfo? Find(uint address, int length = 1) => _registry?.Find(address, length);
+    public IReadOnlyList<PatchInfo> Patches => patches().Patches;
+    public PatchInfo? Find(uint address, int length = 1) => patches().Find(address, length);
 
-    public IWiderscreenPatchHandle Register(PatchRequest request) =>
-        (_registry ?? throw new InvalidOperationException("widerscreen is not initialised yet")).Register(request);
+    public IWiderscreenPatchHandle Register(PatchRequest request) => patches().Register(request);
 
     void IPatchLog.Info(string line) => _logger.Info(line);
     void IPatchLog.Error(string line) => _logger.Error(line);
 
     /// <summary>One log line with every registered patch, on the first game update.</summary>
     private void log_patches_once() {
-        if (_patches_logged || _registry == null) { return; }
+        if (_patches_logged) { return; }
         _patches_logged = true;
-        _logger.Info($"patches ({Patches.Count}): " + string.Join("; ", Patches.Select(p => $"{p.Id} (owner {p.Owner}) at 0x{p.Address:x8} {p.Status}")));
+        IReadOnlyList<PatchInfo> all = patches().Patches;                 // one snapshot, read twice below
+        _logger.Info($"patches ({all.Count}): " + string.Join("; ", all.Select(p => $"{p.Id} (owner {p.Owner}) at 0x{p.Address:x8} {p.Status}")));
     }
 
     // ---- the memory ----

@@ -25,6 +25,10 @@ Other Fahrenheit mods read what Widerscreen does and take part in it through `Xe
 is `Xertrov.Widerscreen.WiderscreenModule`; its version is `ApiVersion` (`ApiMajor`, `ApiMinor`, `Text`). Check
 `ApiMajor == 1 && ApiMinor >= N` for the members you use, and keep working when Widerscreen is not loaded.
 
+The reference is [docs/api.md](docs/api.md): a section for each thing a mod does (referencing Widerscreen, reading
+the screen, placing an overlay, moving a HUD group, forcing pillarbox, hooking next to Widerscreen, patches), with
+every example taken from the sample mod in [samples/](samples/Xertrov.Widerscreen.Sample).
+
 - 1.0: the state (`WiderscreenState`: render size, 16:9 box, UI region, policy and reason, scene kind) with the
   events `StateChanged`, `Resized`, `PolicyChanged`, `SceneChanged`; coordinate helpers between the game's UI spaces
   and screen pixels; the UI group ids.

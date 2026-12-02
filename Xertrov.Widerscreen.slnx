@@ -5,4 +5,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Xertrov.Widerscreen.Tests/Xertrov.Widerscreen.Tests.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Xertrov.Widerscreen.Sample/Xertrov.Widerscreen.Sample.csproj" />
+  </Folder>
 </Solution>
