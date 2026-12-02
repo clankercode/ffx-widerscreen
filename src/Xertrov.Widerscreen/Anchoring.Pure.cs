@@ -149,11 +149,13 @@ internal static class UiGroupSupport {
 
     public static bool IsPlaced(string id) => Of(id) != Caps.None;
 
-    /// <summary>The placement as applied: the identity for a group not placed; a scale or hide the group cannot do is
-    ///     dropped. <see cref="UiPlacement.IsApplied"/> says whether nothing had to be dropped.</summary>
-    public static UiPlacement Applied(string id, UiPlacement wanted) {
+    /// <summary>The placement as applied: the identity for a group not placed, or when no writer hook is installed
+    ///     (nothing can move then: design L2); a scale or hide the group cannot do is dropped.
+    ///     <see cref="UiPlacement.IsApplied"/> says whether nothing had to be dropped and the group is drawn with
+    ///     it.</summary>
+    public static UiPlacement Applied(string id, UiPlacement wanted, bool hooks_installed = true) {
         Caps c = Of(id);
-        if (c == Caps.None) { return UiPlacement.Identity; }
+        if (c == Caps.None || !hooks_installed) { return UiPlacement.Identity; }
         UiPlacement p = wanted;
         bool ok = true;
         if ((c & Caps.Scale) == 0 && p.Scale != 1f) { p = p with { Scale = 1f }; ok = false; }

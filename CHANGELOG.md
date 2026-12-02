@@ -70,6 +70,9 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ### Changed
 
+- `IWiderscreenLayout.GetPlacement(..).IsApplied` is false while Widerscreen's UI writer hooks are not installed (it
+  said true, although nothing was drawn). The reported placement is then the identity.
+
 - With HUD fixes active in Full mode, covered HUD geometry no longer draws outside its shifted stock 16:9 box at any spread, including 0. This covers rectangular tagged Tk draws and fresh axis-aligned Blitzball plate and score sprites. Untagged draws, partially clipped nonrectangular Tk quads, and unsupported sprite transforms, buffers or initialization draws are unchanged.
 
 - Dev: `dev.hook_timing` now logs frame-time windows (count, fps, mean, median, p95, p99, max, slow frames, hook calls

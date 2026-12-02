@@ -40,9 +40,10 @@ public sealed record UiPlacement {
     public bool Hidden { get; init; }
     /// <summary>Set by widerscreen on the placements it reports (<see cref="IWiderscreenLayout.GetPlacement"/>): whether
     ///     this placement is what the group is drawn with. False for a group widerscreen does not place (no hook marks
-    ///     it yet, see <see cref="IWiderscreenLayout.IsPlaced"/>; the identity is reported), and false when a callback
+    ///     it yet, see <see cref="IWiderscreenLayout.IsPlaced"/>; the identity is reported), false when a callback
     ///     asked for something the group cannot do (a scale or hide on the minimap or the autosave icon, which take
-    ///     only offsets): the reported placement is then what is applied. Ignored on input. API 1.2.</summary>
+    ///     only offsets): the reported placement is then what is applied, and false while widerscreen's writer hooks
+    ///     are not installed (the identity is reported; API 1.4, it said true before). Ignored on input. API 1.2.</summary>
     public bool IsApplied { get; init; }
 
     /// <summary>The identity: the group exactly where the game draws it.</summary>
@@ -91,8 +92,9 @@ public interface IWiderscreenLayout {
     ///     widerscreen does not place, or before the first game update). Callbacks run only while widerscreen widens the
     ///     UI (mode full, fix.ui on, a wide 3D scene), and for msg.movie_text while a movie plays with fix.ui on;
     ///     otherwise this is widerscreen's default with spread 0 and nothing moves. What a callback asked for and the
-    ///     group cannot do is left out (see
-    ///     <see cref="UiPlacement.IsApplied"/>). Safe from any thread.</summary>
+    ///     group cannot do is left out (see <see cref="UiPlacement.IsApplied"/>); while widerscreen's writer hooks are
+    ///     not installed the identity is reported with <see cref="UiPlacement.IsApplied"/> false (API 1.4). Safe from
+    ///     any thread.</summary>
     UiPlacement GetPlacement(string group_id);
 
     /// <summary>Whether widerscreen places <paramref name="group_id"/>: some hook marks its draws, so a placement for it

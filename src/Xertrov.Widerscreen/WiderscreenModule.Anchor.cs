@@ -118,6 +118,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     public IDisposable RegisterLayout(UiLayoutCallback callback, int priority = 0) => _layout.Add(callback, priority);
 
     public UiPlacement GetPlacement(string group_id) {
+        // step 7 (L2): the reported placement is what the group is drawn with. update_anchor publishes it with
+        // IsApplied already false when a writer hook is missing (the identity then) or a callback asked for more
+        // than the group can do; before the first game update it is the identity (not applied).
         int i = UiGroups.IndexOf(group_id);
         UiPlacement[] p = _placements;
         return i < 0 || i >= p.Length ? UiPlacement.Identity : p[i];
@@ -425,9 +428,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
                     }
                 });
             }
-            p = UiGroupSupport.Applied(id, p);                // review M2: what this group can be drawn with
+            p = UiGroupSupport.Applied(id, p, _anchor_hooks);      // review M2, step 7 L2: what this group can be drawn with
             placements[i] = p;
-            GroupShift s = on && _anchor_hooks ? GroupShift.Resolve(p, ex, ey, ppu) : GroupShift.Identity;
+            GroupShift s = on ? GroupShift.Resolve(p, ex, ey, ppu) : GroupShift.Identity;
             shifts[i] = s;
             any |= !s.IsIdentity && id != UiGroups.FieldMinimap;
         }

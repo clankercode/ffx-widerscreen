@@ -440,6 +440,41 @@ public class GroupSupportTests {
     [Fact]
     public void subtitles_anchor_centre_bottom() =>
         Assert.Equal((Anchor.Centre, VerticalAnchor.Bottom), UiAnchors.Natural(UiGroups.MsgMovieText));
+
+    // ---- step 7 item 2 (L2): IsApplied is false when the writer hooks are not installed ----
+
+    [Fact]
+    public void without_writer_hooks_nothing_is_applied() {
+        // the API must not report a change that is not drawn: the placement is the identity and says so
+        var want = new UiPlacement { Anchor = Anchor.Right, Spread = 1f, OffsetY = -60f };
+        foreach (string id in new[] { UiGroups.BattlePartyHp, UiGroups.MsgWindow, UiGroups.FieldMinimap, UiGroups.BattleSummon }) {
+            UiPlacement got = UiGroupSupport.Applied(id, want, hooks_installed: false);
+            Assert.Equal(UiPlacement.Identity, got);
+            Assert.False(got.IsApplied);
+        }
+    }
+
+    [Fact]
+    public void with_writer_hooks_the_applied_placement_is_unchanged() {
+        // the default (hooks installed) keeps every 1.2-1.3 answer bit for bit
+        var want = new UiPlacement { Anchor = Anchor.Right, Spread = 0.75f, OffsetY = -60f };
+        UiPlacement p = UiGroupSupport.Applied(UiGroups.BattlePartyHp, want);
+        Assert.Equal(want with { IsApplied = true }, p);
+        Assert.Equal(p, UiGroupSupport.Applied(UiGroups.BattlePartyHp, want, hooks_installed: true));
+        var too_much = want with { Scale = 2f };
+        UiPlacement dropped = UiGroupSupport.Applied(UiGroups.FieldMinimap, too_much, hooks_installed: true);
+        Assert.False(dropped.IsApplied);                              // still: what the group cannot do is left out
+        Assert.Equal(1f, dropped.Scale);
+        Assert.Equal(-60f, dropped.OffsetY);
+    }
+
+    [Fact]
+    public void an_identity_placement_resolves_to_an_identity_shift() {
+        // with no hooks the published placement is the identity, and the writers' shift must be too
+        GroupShift s = GroupShift.Resolve(UiGroupSupport.Applied(UiGroups.BattlePartyHp,
+            new UiPlacement { Anchor = Anchor.Right, Spread = 1f }, hooks_installed: false), 320f, 180f, 1f);
+        Assert.True(s.IsIdentity);
+    }
 }
 
 public class BlitzHudTests {
