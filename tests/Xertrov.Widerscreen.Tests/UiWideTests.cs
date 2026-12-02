@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using Xertrov.Widerscreen.Api;
 using Xunit;
 
@@ -445,19 +446,80 @@ public class GameSideAddressTests {
     [Fact]
     public void every_hook_call_uses_a_cached_link() {
         // step 6c: no FhCallHandle, chain_from, lock or dictionary lookup per hook call. Every call through fnptr
-        // goes through a field resolved once (??=). The "was the hook installed" checks (fnptr != null, never
-        // called, run once from check_hooks) and the menu background's first build are left as they are.
-        int calls = 0;
-        foreach (string file in Directory.GetFiles(SrcDir(), "WiderscreenModule*.cs").Order()) {
-            string[] lines = File.ReadAllLines(file);
-            for (int i = 0; i < lines.Length; i++) {
-                string line = lines[i];
-                if (!line.Contains(".fnptr!")) { continue; }
-                calls++;
-                Assert.True(line.Contains("??="), $"{Path.GetFileName(file)}:{i + 1} resolves per call: {line.Trim()}");
+        // goes through a field (a captured local inside a hook's lambda) resolved once (??=). The "was the hook
+        // installed" checks (fnptr != null, never called, run once from check_hooks) and the menu background's first
+        // build are left as they are.
+        // Fix round 1, L4: the scan reads statements, not lines (a call may wrap), and a "??=" inside a comment does
+        // not count. A chained link (chain_from(h_x)) must belong to its own hook: (1) the location and the hook are
+        // a pair this module registers (.hook(this, h_x) at that location), (2) its field is resolved in one place
+        // only, (3) that place is h_x itself, or the one helper listed for it in HELPER_OF.
+        var re_register = new Regex(@"(at<\w+>\(\w+\)|FhCall\.\w+)\.hook\(this,\s*(\w+)\)");
+        var re_call = new Regex(@"(at<\w+>\(\w+\)|FhCall\.\w+)\.chain_from\(([\w!]+)\)");
+        var re_field = new Regex(@"(\w+)\s*\?\?=");
+        var re_member = new Regex(@"^    (?:public|private|internal|protected)\b[^=;]*?\b(\w+)\s*\(");
+        var helper_of = new Dictionary<string, string> { ["black_bg"] = "h_black_bg", ["alpha_bg"] = "h_alpha_bg", ["draw_dream"] = "h_draw_dream" };
+        string[] files = Directory.GetFiles(SrcDir(), "WiderscreenModule*.cs").Order().ToArray();
+        string[][] src = files.Select(f => File.ReadAllLines(f)).ToArray();
+        var registered = new HashSet<(string, string)>();
+        foreach (string[] lines in src) {
+            foreach (string l in lines) {
+                foreach (Match m in re_register.Matches(Code(l))) { registered.Add((m.Groups[1].Value, m.Groups[2].Value)); }
             }
         }
-        Assert.True(calls >= 30, $"the scan found only {calls} calls through fnptr");
+        int calls = 0, chained = 0, helper_hits = 0;
+        var resolved_in = new Dictionary<string, int>();
+        for (int f = 0; f < files.Length; f++) {
+            string[] lines = src[f];
+            string name = Path.GetFileName(files[f]);
+            for (int i = 0; i < lines.Length; i++) {
+                string code = Code(lines[i]);
+                if (!code.Contains(".fnptr!")) { continue; }
+                calls++;
+                // the statement: this line, plus the open lines before it (not ended by ; { or })
+                string stmt = code;
+                for (int k = i - 1; k >= 0 && k >= i - 5 && !IsClosed(Code(lines[k])); k--) { stmt = Code(lines[k]) + " " + stmt; }
+                Assert.True(stmt.Contains("??="), $"{name}:{i + 1} resolves per call: {lines[i].Trim()}");
+                Match c = re_call.Match(stmt);
+                if (!c.Success || c.Groups[2].Value == "self!") { continue; }    // a direct callee, or a hook lambda's own link
+                chained++;
+                string loc = c.Groups[1].Value, hook = c.Groups[2].Value.TrimEnd('!'), field = re_field.Match(stmt).Groups[1].Value;
+                Assert.True(registered.Contains((loc, hook)), $"{name}:{i + 1}: chain_from({hook}) at {loc}: not a hook this module registers there");
+                Assert.NotEqual("", field);
+                resolved_in[field] = resolved_in.GetValueOrDefault(field) + 1;
+                string member = "";
+                for (int k = i; k >= 0 && member == ""; k--) {
+                    Match m = re_member.Match(Code(lines[k]));
+                    if (m.Success) { member = m.Groups[1].Value; }
+                }
+                string owner = hook.StartsWith("_hd_") ? "h_" + hook[4..] : hook;
+                bool by_helper = helper_of.TryGetValue(member, out string? serves) && serves == owner;
+                Assert.True(member == owner || by_helper, $"{name}:{i + 1}: chain_from({hook}) is resolved in {member}, not in {owner}");
+                if (by_helper) { helper_hits++; }
+            }
+        }
+        Assert.True(calls >= 30 && chained >= 30, $"the scan found {calls} calls through fnptr, {chained} chained");
+        Assert.Equal(helper_of.Count, helper_hits);                // every listed helper holds a link, or the list is stale
+        foreach ((string field, int n) in resolved_in) { Assert.True(n == 1, $"{field} is resolved in {n} places"); }
+
+        // the code part of a source line: a // inside a string is not a comment
+        static string Code(string line) {
+            bool in_string = false;
+            for (int i = 0; i < line.Length; i++) {
+                char ch = line[i];
+                if (in_string) {
+                    if (ch == '\\') { i++; } else if (ch == '"') { in_string = false; }
+                } else if (ch == '"') {
+                    in_string = true;
+                } else if (ch == '/' && i + 1 < line.Length && line[i + 1] == '/') {
+                    return line[..i];
+                }
+            }
+            return line;
+        }
+        static bool IsClosed(string code) {
+            string t = code.TrimEnd();
+            return t.Length == 0 || t[^1] is ';' or '{' or '}';
+        }
     }
 }
 
