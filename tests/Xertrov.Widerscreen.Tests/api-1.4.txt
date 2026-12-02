@@ -36,6 +36,8 @@ M IWiderscreen event System.Action<StateChange> PolicyChanged
 M IWiderscreen event System.Action<StateChange> Resized
 M IWiderscreen event System.Action<StateChange> SceneChanged
 M IWiderscreen event System.Action<StateChange> StateChanged
+T IWiderscreenHooks interface
+M IWiderscreenHooks string CurrentUiGroup { get;  }
 T IWiderscreenLayout interface
 M IWiderscreenLayout float UiSpread { get;  }
 M IWiderscreenLayout UiPlacement GetPlacement(string)

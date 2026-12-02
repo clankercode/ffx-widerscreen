@@ -706,6 +706,37 @@ public class GroupStackTests {
     private const int NONE = GroupStack.NO_GROUP;
 
     [Fact]
+    public void a_stack_entry_is_its_group_id_and_nothing_else() {
+        // step 7 item 8 (design 2.5): IWiderscreenHooks.CurrentUiGroup over the same table the layout uses
+        for (int i = 0; i < UiGroups.All.Count; i++) {
+            Assert.Same(UiGroups.All[i], GroupStack.Id(i));                          // the table's own string, no copy
+            Assert.Equal(i, G(UiGroups.All[i]));
+        }
+        Assert.Null(GroupStack.Id(NONE));
+        Assert.Null(GroupStack.Id(UiGroups.All.Count));
+        Assert.Null(GroupStack.Id(int.MaxValue));
+        Assert.Null(GroupStack.Id(int.MinValue));
+        Assert.Null(GroupStack.Id(-2));
+        // the ids a group is reached by at run time are indexes into the same table
+        foreach (string id in new[] { UiGroups.BattlePartyHp, UiGroups.BattleCommand, UiGroups.FieldMinimap, UiGroups.MsgMovieText, UiGroups.BlitzScore }) {
+            Assert.Equal(id, GroupStack.Id(G(id)));
+        }
+    }
+
+    [Fact]
+    public void the_module_reads_the_top_of_the_group_stack() {
+        string anchor = File.ReadAllText(Path.Combine(Repo(), "src", "Xertrov.Widerscreen", "WiderscreenModule.Anchor.cs"));
+        Assert.Contains("partial class WiderscreenModule : IWiderscreenLayout, IWiderscreenHooks", anchor);
+        Assert.Matches(@"public string\? CurrentUiGroup => GroupStack\.Id\(current_group\(\)\);", anchor);   // one array read, no lock, no allocation
+    }
+
+    private static string Repo() {
+        string dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Xertrov.Widerscreen.slnx"))) { dir = Path.GetDirectoryName(dir)!; }
+        return dir;
+    }
+
+    [Fact]
     public void a_window_inside_the_movie_subtitle_keeps_movie_text() {
         int movie = G(UiGroups.MsgMovieText), window = G(UiGroups.MsgWindow);
         Assert.Equal(movie, GroupStack.Window(movie, window, window, movie, false));

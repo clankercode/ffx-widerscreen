@@ -36,7 +36,7 @@ using Xertrov.Widerscreen.Api;
 
 namespace Xertrov.Widerscreen;
 
-public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
+public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout, IWiderscreenHooks {
     // ---- addresses (offsets = VA - 0x400000) ----
     private const nint OFF_FONT_DRAW        = 0x240660; // 0x00640660 graphicFontDraw, cdecl(rec, name, x, y, slot)
     private const nint OFF_MENU_VERTEX_INFO = 0x27BA50; // 0x0067ba50 MenuManager_GetMenuVertexInfo, thiscall(mgr; name, kind) ret 8
@@ -377,6 +377,10 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         int d = Math.Min(_group_depth, _group_stack.Length);
         return d == 0 ? NO_GROUP : _group_stack[d - 1];
     }
+
+    /// <summary>The group on top of the stack as its id (API 1.4): the group stack is pushed and popped in every
+    ///     mode, so this reads one array slot and allocates nothing.</summary>
+    public string? CurrentUiGroup => GroupStack.Id(current_group());
 
     // ---- game thread: per update ----
 

@@ -23,6 +23,9 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   widerscreen's go through (`PatchKind`, `PatchStatus`; dispose the handle to put the expected bytes back). The six
   imm32 writers and the output aspect slot use one patch helper now and are listed; their sites are reserved, and
   refused to other patches, also while they hold the game's bytes. See docs/api.md.
+- Hooks context (API 1.4): `IWiderscreenHooks.CurrentUiGroup` says which UI group's quads are being drawn, for a mod
+  that hooks a Tk draw function of its own next to Widerscreen (game thread, inside the draw; null outside every
+  marked group).
 - Dev tools: `dev.aspect_sweep` cycles the real window width at fixed height, `dev.spread_curve` selects a comparison curve without changing the shipped default, and `dev.ui_extents` logs pre-clip HUD bounds at spread 0.
 
 - Alt+Enter (`fix.altenter`, default on) toggles windowed and the last non-windowed mode through the game’s own display-mode path. Defaults to borderless.

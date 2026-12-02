@@ -105,6 +105,11 @@ internal static class GroupStack {
     ///     that function only; while it is set Sg_MainLoop skips its TODrawMessageWindow call (jump 0x00820cc2 to
     ///     0x008216bf), so no subtitle is drawn then.</summary>
     public static bool Subtitle(bool fmv_playing, bool tk_menu_open) => fmv_playing && !tk_menu_open;
+
+    /// <summary>The group id for a stack entry (a <see cref="UiGroups.IndexOf"/> result), null for
+    ///     <see cref="NO_GROUP"/> or anything outside the table: what <see cref="Api.IWiderscreenHooks.CurrentUiGroup"/>
+    ///     answers. No allocation: the id string is the table's own.</summary>
+    public static string? Id(int group) => (uint)group < (uint)UiGroups.All.Count ? UiGroups.All[group] : null;
 }
 
 /// <summary>Which groups widerscreen places (the table is public: <see cref="UiGroups.Capabilities"/>), and what each
