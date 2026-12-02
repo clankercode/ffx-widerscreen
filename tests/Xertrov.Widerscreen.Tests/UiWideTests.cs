@@ -508,6 +508,25 @@ public class GameSideAddressTests {
     }
 
     [Fact]
+    public void borderless_uses_the_window_monitor_and_its_captured_fallback() {
+        string module = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.cs"));
+        string modes = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.ScreenMode.cs"));
+        Assert.Matches(@"(?s)private void h_apply_screen_mode\(\).*?WindowResizePolicy\.IsWindowed\([^\n]+\s*\{\s*"
+            + @"capture_windowed_placement\(hwnd\);.*?screen_monitor\(target, hwnd, _windowed_placement\.Monitor, out monitor\)", module);
+        Assert.Matches(@"(?s)private static bool screen_monitor\([^\n]+\s*\{(?:(?!\n    \}).)*?"
+            + @"\? MonitorFromWindow\(hwnd, MonitorDefaultToNearest\) : 0;", modes);
+    }
+
+    [Fact]
+    public void windowed_mode_restores_the_saved_origin_without_resizing_before_remaximizing() {
+        string modes = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.ScreenMode.cs"));
+        Assert.Matches(@"(?s)else if \(target == AltEnterPolicy\.Windowed && _windowed_placement != default\) \{"
+            + @"(?:(?!\n        \}).)*?monitor_info\(restore\.Monitor, out _\).*?"
+            + @"SetWindowPos\(hwnd, 0, restore\.Outer\.Left, restore\.Outer\.Top, 0, 0,\s*SWP_NOSIZE\b.*?"
+            + @"if \(restore\.Maximized\) \{ ShowWindow\(hwnd, 3\); \}", modes);
+    }
+
+    [Fact]
     public void native_screen_mode_switch_leaves_the_game_resolution_when_a_video_pick_is_pending() {
         string module = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.cs"));
         Assert.Matches(@"(?s)private void h_apply_screen_mode\(\).*?bool pendingPick = app != null && app\[AppDisplayModePending\] != 0;\s*"
