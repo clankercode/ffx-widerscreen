@@ -34,7 +34,7 @@
     "fix.ui.name": "Fix: unstretched UI",
     "fix.ui.desc": "In expanded 3D scenes the HUD, menus, text and minimap keep their 16:9 size and shape in a centred box; damage numbers and cursors stay on their targets. Off: the UI is stretched to fill the expanded scene.",
     "fix.fills.name": "Fix: full-screen fills",
-    "fix.fills.desc": "In wide scenes, menu and message dims and the Esc backdrop cover the whole window, and textured menu backgrounds get a blurred side fill. Needs the UI fix. Off: they cover only the centred 16:9 box.",
+    "fix.fills.desc": "In wide and tall scenes, menu and message dims, the flashback filter and the Esc backdrop cover the whole window, and textured menu backgrounds are filled in, blurred, beside or above and below the page. Needs the UI fix. Off: they cover only the centred 16:9 box.",
     "fix.videopage.name": "Fix: Video page crash",
     "fix.videopage.desc": "Guards a crash in the game itself: at a resolution its Video page does not list, the game can exit with 0xC0000409 while the title loads. The page then shows the nearest listed size instead; your resolution is not changed. On in every mode, including dependency-only. Applies at the next start (the page is built when the title loads).",
     "readout.imgui.name": "Show the policy readout",
