@@ -109,8 +109,11 @@ internal static class UiGroupSupport {
     public static Caps Of(string id) => id switch {
         UiGroups.BattleCommand or UiGroups.BattleCommandRight or UiGroups.BattlePartyHp or UiGroups.BattleTurnOrder
             or UiGroups.BattleHelp or UiGroups.BattleInfo or UiGroups.BattleSimpleHelp or UiGroups.BattleLimit
-            or UiGroups.BattleScan or UiGroups.MsgWindow or UiGroups.MsgChoice or UiGroups.MsgMovieText
+            or UiGroups.BattleScan or UiGroups.MsgWindow or UiGroups.MsgChoice
             or UiGroups.MenuMain => Caps.All,
+        // msg.movie_text is marked (TODrawMovieMessage, GroupStack.Window) but not placed: live (fix round 2, 5120x1440,
+        // dev.probe.movie_text_dy 200) the movie subtitle did not move, so its quads do not reach the captured Tk record
+        // path; reported not placed until a hook that moves it is shown live (re-review M2)
         UiGroups.BlitzNarration or UiGroups.BlitzChoices => Caps.All,
         // plates mix Tk names and event sprites (offset only), so the pair takes offsets only and stays together
         UiGroups.FieldMinimap or UiGroups.SystemAutosaveIcon or UiGroups.BlitzPlates or UiGroups.BlitzScore => Caps.Offset,

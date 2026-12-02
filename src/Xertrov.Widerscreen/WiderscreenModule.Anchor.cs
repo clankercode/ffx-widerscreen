@@ -245,8 +245,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private IDisposable? _probe_reg;
     private float _probe_dy;
 
-    /// <summary>Dev: while non-zero, one layout callback (through RegisterLayout, as a consumer would) moves
-    ///     msg.movie_text down by this many UI units; to see a placement reach the movie subtitle live.</summary>
+    /// <summary>Dev: while non-zero, one layout callback (through RegisterLayout, as a consumer would) asks for
+    ///     msg.movie_text down by this many UI units. Live (fix round 2) the subtitle did not move, so the group is
+    ///     reported not placed and the request now resolves to the identity; kept to re-test a future movie hook.</summary>
     private void update_probe(float dy) {
         if (dy == _probe_dy) { return; }
         _probe_dy = dy;

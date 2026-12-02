@@ -43,7 +43,7 @@ public static class UiGroups {
     public const string MsgWindow = "msg.window";
     /// <summary>Choice lists and the hand cursor inside a message window. Follows <see cref="MsgWindow"/>.</summary>
     public const string MsgChoice = "msg.choice";
-    /// <summary>Subtitles over movies (TODrawMovieMessage). Natural anchor: centre.</summary>
+    /// <summary>Subtitles over movies (TODrawMovieMessage). Natural anchor: centre. Reserved: not placed yet (IsPlaced false).</summary>
     public const string MsgMovieText = "msg.movie_text";
 
     // menus

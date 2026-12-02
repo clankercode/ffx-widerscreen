@@ -95,7 +95,7 @@ public interface IWiderscreenLayout {
     /// <summary>Whether widerscreen places <paramref name="group_id"/>: some hook marks its draws, so a placement for it
     ///     takes effect (API 1.2). Placed: battle.command, battle.command_right, battle.party_hp, battle.turn_order,
     ///     battle.help, battle.info, battle.simple_help, battle.limit, battle.scan, msg.window, msg.choice,
-    ///     msg.movie_text, menu.main, blitz.narration, blitz.choices, and with offsets only (no scale or hide)
+    ///     menu.main, blitz.narration, blitz.choices, and with offsets only (no scale or hide)
     ///     field.minimap, system.autosave_icon, blitz.plates and blitz.score. The others are reserved ids: callbacks still see them, nothing moves.</summary>
     bool IsPlaced(string group_id);
 }

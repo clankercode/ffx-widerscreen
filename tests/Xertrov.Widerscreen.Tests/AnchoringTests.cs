@@ -328,12 +328,13 @@ public class GroupSupportTests {
         string[] placed = [
             UiGroups.BattleCommand, UiGroups.BattleCommandRight, UiGroups.BattlePartyHp, UiGroups.BattleTurnOrder,
             UiGroups.BattleHelp, UiGroups.BattleInfo, UiGroups.BattleSimpleHelp, UiGroups.BattleLimit, UiGroups.BattleScan,
-            UiGroups.MsgWindow, UiGroups.MsgChoice, UiGroups.MsgMovieText, UiGroups.MenuMain,
+            UiGroups.MsgWindow, UiGroups.MsgChoice, UiGroups.MenuMain,
             UiGroups.FieldMinimap, UiGroups.SystemAutosaveIcon,
             UiGroups.BlitzPlates, UiGroups.BlitzScore, UiGroups.BlitzNarration, UiGroups.BlitzChoices,
         ];
         foreach (string id in UiGroups.All) { Assert.Equal(placed.Contains(id), UiGroupSupport.IsPlaced(id)); }
         Assert.False(UiGroupSupport.IsPlaced(UiGroups.MenuBackdrop));   // L8: fills are never a group's
+        Assert.False(UiGroupSupport.IsPlaced(UiGroups.MsgMovieText));   // re-review M2: not moved live yet
         Assert.False(UiGroupSupport.IsPlaced("no.such.group"));
     }
 
@@ -348,7 +349,7 @@ public class GroupSupportTests {
     [Fact]
     public void a_tk_group_takes_everything() {
         var want = new UiPlacement { Anchor = Anchor.Left, Spread = 0.5f, OffsetX = 7f, Scale = 0.8f, Hidden = true };
-        UiPlacement got = UiGroupSupport.Applied(UiGroups.MsgMovieText, want);
+        UiPlacement got = UiGroupSupport.Applied(UiGroups.MsgWindow, want);
         Assert.True(got.IsApplied);
         Assert.Equal(want with { IsApplied = true }, got);
     }
