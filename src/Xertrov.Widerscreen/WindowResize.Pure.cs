@@ -102,3 +102,12 @@ internal static class AltEnterPolicy {
         _ => null,
     };
 }
+
+internal struct AltEnterReturnMask {
+    private bool _latched;
+
+    public bool Update(bool returnDown, bool altDown, bool enabled) {
+        _latched = returnDown && (_latched || (enabled && altDown));
+        return _latched;
+    }
+}

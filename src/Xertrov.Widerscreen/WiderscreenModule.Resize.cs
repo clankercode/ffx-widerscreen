@@ -73,6 +73,7 @@ public sealed unsafe partial class WiderscreenModule {
         _window_hooks = FhCall.Phyre_PFramework_PApplication_frame.hook(this, h_window_frame)
                      && at<WndProcFn>(OFF_WND_PROC).hook(this, h_resize_wnd_proc);
         if (!_window_hooks) { _logger.Error("could not queue the window resize hooks; resize is off"); }
+        else { init_alt_enter_input(); }
     }
 
     private bool resize_windowed(nint hwnd, uint style) => _window_hooks && hwnd != 0 && hwnd == _resize_window

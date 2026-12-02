@@ -10,7 +10,7 @@ public sealed unsafe partial class WiderscreenModule {
     private ApplyScreenModeFn? _screen_mode_entry;
     [DllImport("user32.dll", ExactSpelling = true)] private static extern nint GetForegroundWindow();
 
-    private bool alt_enter_enabled => _start_cfg.Mode == WiderscreenMode.Full && (_settings?.fix_altenter.get() ?? true);
+    private bool alt_enter_enabled => _alt_enter_input_hooks && _start_cfg.Mode == WiderscreenMode.Full && (_settings?.fix_altenter.get() ?? true);
 
     // Skip the entire native Esc settings menu: the Video page and its asynchronous confirmation callbacks live
     // there. Also check the renderer's pending Video-pick flag before applying a deferred shortcut.
@@ -20,7 +20,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     private bool try_queue_alt_enter(nint hwnd, uint flags) {
         if (!alt_enter_enabled || !_frame_ready || hwnd != GetForegroundWindow()) { return false; }
-        // Consume repeat events too: they should neither toggle nor confirm an in-game prompt.
+        // Consume repeated window messages without queuing another switch. DirectInput is filtered separately.
         if (AltEnterPolicy.IsFirstPress(flags) && !_in_frame && !alt_enter_busy(app_ptr())) { _alt_enter_queued = true; }
         return true;
     }
@@ -58,5 +58,43 @@ public sealed unsafe partial class WiderscreenModule {
         catch { mode = previous; throw; }
         finally { _alt_enter_size = SizeI.Zero; }
         return true;
+    }
+
+    // Keyboard_Update fills the raw Phyre key array, then calls updateMappings to generate edge events.
+    // Only filter that keyboard-owned call, before any consumer sees a Confirm mapping.
+    private const nint OFF_KEYBOARD_UPDATE = 0x22D5C0, OFF_UPDATE_MAPPINGS = 0x22D550;
+    private const int KeyState = 0x218, ReturnKey = 49, KeypadReturn = 87, LeftAlt = 91, RightAlt = 94;
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void InputDeviceFn(nint device);
+    private InputDeviceFn? _keyboard_next, _mapping_next;
+    private nint _polling_keyboard;
+    private AltEnterReturnMask _return_mask, _keypad_return_mask;
+    private bool _alt_enter_input_hooks;
+
+    private void init_alt_enter_input() {
+        _alt_enter_input_hooks = at<InputDeviceFn>(OFF_KEYBOARD_UPDATE).hook(this, h_keyboard_update)
+                             && at<InputDeviceFn>(OFF_UPDATE_MAPPINGS).hook(this, h_input_mappings);
+        if (!_alt_enter_input_hooks) { _logger.Error("could not queue Alt+Enter keyboard hooks; shortcut is off"); }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private void h_keyboard_update(nint device) {
+        InputDeviceFn next = _keyboard_next ??= at<InputDeviceFn>(OFF_KEYBOARD_UPDATE).chain_from(h_keyboard_update).fnptr!;
+        nint previous = _polling_keyboard;
+        _polling_keyboard = device;
+        try { next(device); }
+        finally { _polling_keyboard = previous; }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private void h_input_mappings(nint device) {
+        InputDeviceFn next = _mapping_next ??= at<InputDeviceFn>(OFF_UPDATE_MAPPINGS).chain_from(h_input_mappings).fnptr!;
+        if (device != 0 && device == _polling_keyboard && _window_thread == GetCurrentThreadId()) {
+            byte* keys = (byte*)device + KeyState;
+            bool alt = keys[LeftAlt] != 0 || keys[RightAlt] != 0;
+            bool mask = alt_enter_enabled && _frame_ready;
+            if (_return_mask.Update(keys[ReturnKey] != 0, alt, mask)) { keys[ReturnKey] = 0; }
+            if (_keypad_return_mask.Update(keys[KeypadReturn] != 0, alt, mask)) { keys[KeypadReturn] = 0; }
+        }
+        next(device);
     }
 }

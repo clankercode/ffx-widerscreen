@@ -168,3 +168,22 @@ public sealed class AltEnterTests {
         Assert.Equal(queues, AltEnterPolicy.IsChord(message, key, flags) && AltEnterPolicy.IsFirstPress(flags));
     }
 }
+
+public sealed class AltEnterReturnMaskTests {
+    [Fact]
+    public void a_chord_masks_return_until_return_not_alt_is_released() {
+        AltEnterReturnMask mask = default;
+        Assert.False(mask.Update(true, false, true));
+        Assert.True(mask.Update(true, true, true));
+        Assert.True(mask.Update(true, false, true));
+        Assert.False(mask.Update(false, false, true));
+        Assert.False(mask.Update(true, false, true));
+    }
+
+    [Fact]
+    public void a_disabled_shortcut_does_not_mask_plain_game_input() {
+        AltEnterReturnMask mask = default;
+        Assert.False(mask.Update(true, true, false));
+        Assert.False(mask.Update(true, false, true));
+    }
+}
