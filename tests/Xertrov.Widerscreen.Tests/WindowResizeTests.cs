@@ -114,6 +114,14 @@ public sealed class WindowResizeTests {
 
 public sealed class RememberedWindowTests {
     [Fact]
+    public void a_resolution_pick_or_changed_render_settings_clear_saved_size() {
+        var saved = new RememberedWindow(new(2000, 1000), true);
+        Assert.Equal(saved, saved.ForRenderSettings(new(0, 1080), new(0, 1080)));
+        Assert.Equal(default, saved.ForRenderSettings(new(0, 1080), new(2560, 1080)));
+        Assert.Equal(default, saved.AfterResolutionPick());
+    }
+
+    [Fact]
     public void only_a_real_windowed_resize_changes_the_saved_size() {
         var saved = new RememberedWindow(new(2000, 1000), false);
         Assert.Equal(saved, saved.Observe(new(1920, 1080), maximized: false, gameAsked: true));

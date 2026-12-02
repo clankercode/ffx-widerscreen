@@ -19,7 +19,8 @@ public sealed unsafe partial class WiderscreenModule {
     private FileStream? _window_state_file;
     private RememberedWindow _remembered_window;
     private int _last_nonwindowed = AltEnterPolicy.Borderless;
-    private sealed record WindowStateData(int Width, int Height, bool Maximized, int LastNonwindowed = 0);
+    private sealed record WindowStateData(int Width, int Height, bool Maximized, int LastNonwindowed = 0, int? RenderWidth = null, int? RenderHeight = null);
+    private SizeI start_render_settings => new(_start_cfg.RenderWidth, _start_cfg.RenderHeight);
 
     private void load_window_state(FileStream file) {
         if (_start_cfg.Mode != WiderscreenMode.Full) { return; }
@@ -32,6 +33,12 @@ public sealed unsafe partial class WiderscreenModule {
             }
             if (data != null && RememberedWindow.Valid(new(data.Width, data.Height))) {
                 _remembered_window = new(new(data.Width, data.Height), data.Maximized);
+                SizeI original = new(data.RenderWidth ?? 0, data.RenderHeight ?? 0);
+                RememberedWindow kept = _remembered_window.ForRenderSettings(original, start_render_settings);
+                if (kept != _remembered_window) {
+                    _logger.Info("resize: render size settings changed; clearing the remembered window size");
+                    save_window_state(kept);
+                }
             }
         }
         catch (Exception e) when (e is IOException or JsonException) {
@@ -51,7 +58,7 @@ public sealed unsafe partial class WiderscreenModule {
         _remembered_window = next;
         try {
             file.Position = 0;
-            JsonSerializer.Serialize(file, new WindowStateData(next.Normal.W, next.Normal.H, next.Maximized, _last_nonwindowed));
+            JsonSerializer.Serialize(file, new WindowStateData(next.Normal.W, next.Normal.H, next.Maximized, _last_nonwindowed, start_render_settings.W, start_render_settings.H));
             file.SetLength(file.Position);
             file.Flush();
         }

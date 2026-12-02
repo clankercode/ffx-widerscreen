@@ -76,6 +76,9 @@ internal readonly record struct RememberedWindow(SizeI Normal, bool Maximized) {
     public static bool Valid(SizeI size) => WindowResizePolicy.Valid(size)
         && size.W >= WindowResizePolicy.MinClient.W && size.H >= WindowResizePolicy.MinClient.H;
 
+    public RememberedWindow ForRenderSettings(SizeI saved, SizeI current) => saved == current ? this : default;
+    public RememberedWindow AfterResolutionPick() => default;
+
     public RememberedWindow Observe(SizeI client, bool maximized, bool gameAsked, SizeI previousNormal = default) {
         if (gameAsked || !Valid(client)) { return this; }
         if (!maximized) { return new(client, false); }
