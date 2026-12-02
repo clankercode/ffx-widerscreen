@@ -46,7 +46,7 @@ internal static class UiMath {
     public static double Widen(bool active, SizeI target) =>
         active ? Math.Max(1.0, (double)Wide3DMath.Ratio(target) / Coordinates.GameSixteenByNine) : 1.0;
 
-    /// <summary>The extra width at each side of the centred box, in PS2 units: 256 (k - 1). 80 at 21:9 (2560x1080),
+    /// <summary>The extra width at each side of the centred box, in PS2 units: 256 (k - 1). 85⅓ at 2560×1080,
     ///     256 at 32:9.</summary>
     public static float SideExtentPs2(double k) => k <= 1.0 ? 0f : (float)(256.0 * (k - 1.0));
 
@@ -150,6 +150,11 @@ internal static class NumberCull {
     public static int ClampY(int raw_y, int bias) => Math.Clamp(raw_y, 0x22 - bias, 0x187 + bias);
 
     public static int PopupImm(int bias) => POPUP_IMM + 2 * bias;
+
+    /// <summary>Expand only the stock full-band Tk clip, using the same extents as the digit cull.</summary>
+    public static Ps2Rect? DamageClip(Ps2Rect inherited, int x, int y) =>
+        (x != 0 || y != 0) && inherited == new Ps2Rect(0, 0, 512, 416)
+            ? new Ps2Rect(-x, -y, 512 + x, 416 + y) : null;
 
     /// <summary>The clamped popup base x for a wider screen: the game's clamp moved out by the bias each side.</summary>
     public static int ClampX(int raw_x, int bias) => Math.Clamp(raw_x, CLAMP_LO - bias, CLAMP_HI + bias);

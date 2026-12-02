@@ -8,9 +8,9 @@
 //   graphicDrawUIElement 0x0063eee0 writes PS2 y * 2.5961537 - 540). So a group moves by ADDING (dx, dy).
 // - The UI camera spans 1080 x aspect UI units across the target (half-height 540), so one UI unit is H / 1080 pixels
 //   and the target reaches (1080 x aspect - 1920) / 2 units past the box on each side.
-// - The field minimap's guide offset (rcbgGuideGetScreen 0x0091da30) runs 4/3 PS2 units per box unit: a box-unit shift
-//   of d UI units is d x 512 / 1920 x 4 / 3 guide units (aspect note 8.7, a live sweep: only 4/3 lines the panel up
-//   with the map).
+// - The field minimap is no longer moved through its guide offset (rcbgGuideGetScreen 0x0091da30): since step 6i the
+//   game classifies the corner from the unshifted panel (rcPrimDraw2D 0x00925f80) and the drawn Tk quads, the fog VFX
+//   record and the scissor are moved by (dx, dy) afterwards, in UI units.
 
 using Xertrov.Widerscreen.Api;
 
@@ -23,10 +23,9 @@ internal static class UiAnchors {
     ///     blitzball (scene +0x0 set) always right, with the TIME/score box (blitz.score): the blitz minimap only has a
     ///     right-hand place (getMinimapViewportX 0x0065e3f0 has a blitz x base for types 3/4 only), and its type is not a
     ///     safe guide there. rcPrimDraw2D 0x00925f80 sets the type from where the panel quad is drawn (a quad >= 100
-    ///     wide starting left of x 256: 1/2, else 3/4), so the type can still say 1 from the field when the match
-    ///     starts. Anchoring by it then shifts the panel left, the shifted draw keeps the type at 1, and the panel stays
-    ///     on the wrong side with its content scissored away (live, fix round 1: TIME 00:01 at 21:9 and 32:9).
-    ///     Anchored right, the panel is drawn right of the centre and the game sets type 3 on the next frame.</summary>
+    ///     wide starting left of x 256: 1/2, else 3/4), and at match start the type can still be the field's 1 for a
+    ///     while; anchoring by it would move the blitz panel left for those frames. Since step 6i the type is chosen
+    ///     from the unshifted panel, so the shift no longer feeds back into it.</summary>
     public static Anchor Minimap(int type, bool blitz = false) => blitz ? Anchor.Right : type switch {
         1 or 2 => Anchor.Left,
         3 or 4 => Anchor.Right,
@@ -328,12 +327,20 @@ internal sealed class LayoutPipeline {
     }
 }
 
-/// <summary>The field minimap anchored: everything moves by the group's x shift (UI units).</summary>
-internal static class MinimapAnchor {
-    /// <summary>rcbgGuideGetScreen's x offset change (panel, grid, markers, fog): 4/3 PS2 units per box unit.</summary>
-    public static float GuideDx(float dx_ui) => dx_ui == 0f ? 0f : dx_ui * 512f / 1920f * 4f / 3f;
+/// <summary>The exact minimap inputs cached alongside the camera projection, including the native corner.</summary>
+internal readonly record struct MinimapOffset(int Type, bool Blitz, float Dx, float Dy);
 
-    public static float GuideDy(float dy_ui) => dy_ui * 416f / 1080f;
+/// <summary>The field minimap anchored: everything moves by the group's shift (UI units).</summary>
+internal static class MinimapAnchor {
+    /// <summary>Clip the native Tk quad in stock space, then translate its final vertices. Moving the guide's source
+    /// coordinates instead would change rcPrimDraw2D's stock corner selection and the native minimap type.</summary>
+    public static void PlaceGuideQuad(Span<float> positions, Span<float> uv, Span<float> colors, float dx, float dy) {
+        StockQuadClip.Apply(positions, uv, colors, 1, 1, 0, 0);
+        for (int i = 0; i < 12; i += 3) {
+            positions[i] += dx;
+            positions[i + 1] += dy;
+        }
+    }
 
     /// <summary>The scissor's (and a box viewport's) x change in pixels for a target <paramref name="target"/>.</summary>
     public static int ScissorPx(float dx_ui, SizeI target) => UiPx(dx_ui, target);

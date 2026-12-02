@@ -30,11 +30,11 @@
 //     again over the side strips (-e..0 and 512..512+e PS2 units, e = 256 (k - 1)) with the same colour, alpha and
 //     kind, so the dim covers the window with the game's own blend. The shared f32 512.0 at 0x00b41d9c is not touched.
 //   Textured menu backgrounds: TODrawMenuBG 0x008f5c10 / TODrawMenuBGC2 0x008f5c60 chain (the art stays centred and
-//     unstretched), then each side strip gets the art's outer UI-free band stretched over it, blurred (9 taps, a
-//     running mean: tap i at alpha 0x80/i) and darkened (tap rgb 0x5A: x 0.70 measured, the "Blurred" mockup's
-//     factor); while the art fades, the tap weights make the strip f x mean + (1 - f) x what is under it (review
-//     L2). Drawn through the game's own TOMkpShapeXYWHUVC2 0x00903ee0 with the art's sheet (-2), with the Tk menu
-//     scissor (g_TkMenuScissorOn 0x018716d0, box 0..512) off around those draws.
+//     unstretched), then the art is drawn again behind the page, scaled uniformly to fill the width (the height in a
+//     taller window), centred, blurred (9 taps, a running mean: tap i at alpha 0x80/i) and darkened (tap rgb 0x5A),
+//     clipped to the side strips (MenuBg.Pure.cs); while the art fades, the tap weights make the strip
+//     f x mean + (1 - f) x what is under it. Drawn as kind-4 quads straight through graphicDrawUIElement 0x0063eee0
+//     with the art's sheet; the Tk menu scissor flag is not touched.
 //   Esc (Iggy) backdrop: drawn by Iggy inside its 16:9 rect; the strips beside it get black at alpha 0.75 (the measured
 //     backdrop at the box edge) through the ImGui background draw list while graphicIsEscMenuActive 0x0063da80 holds.
 //   Flashback / dream filter (review L4; Max: a translucent filter covers 100 % of the target): graphicDrawDream
@@ -73,6 +73,7 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_IS_ESC_MENU     = 0x23DA80; // 0x0063da80 graphicIsEscMenuActive, cdecl() -> int
     private const nint OFF_CULL_COUNTER_Y = 0x39F802;  // 0079f801 cmp eax, 0x1b1 / ja
     private const nint OFF_CULL_POPUP_Y   = 0x39F957;  // 0079f955 cmp edi, 0x1a0 / jg
+    private const nint OFF_DRAW_DAMAGE     = 0x493290; // 0x00893290 TOBtlDrawDamageValue2, cdecl()
     private const nint OFF_DRAW_ENEMY_LIMIT = 0x4933C0; // 008933c0 TOBtlDrawEnemyLimit, cdecl()
     private const nint OFF_TK_SCISSOR_BOX = 0x14716F8; // 0x018716f8 four f32 scissor edges
     private const nint OFF_TK_SCISSOR = 0x4FDEE0;     // 008fdee0 TOMakePktScissor, cdecl(x0,y0,x1,y1)
@@ -162,6 +163,7 @@ public sealed unsafe partial class WiderscreenModule {
                  && at<SceneIntFn>(OFF_MM_TOP).hook(this, h_mm_top)
                  && at<ProjectFn>(OFF_PROJECT_3D).hook(this, h_project)
                  && at<VoidFn>(OFF_MS_NUMBER_DRAW).hook(this, h_number_draw)
+                 && at<VoidFn>(OFF_DRAW_DAMAGE).hook(this, h_draw_damage)
                  && at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).hook(this, h_limit_bar_flag)
                  && at<VoidFn>(OFF_DRAW_ENEMY_LIMIT).hook(this, h_draw_enemy_limit)
                  && at<TkScissorFn>(OFF_TK_SCISSOR).hook(this, h_tk_scissor);
@@ -183,6 +185,7 @@ public sealed unsafe partial class WiderscreenModule {
           + (at<SceneIntFn>(OFF_MM_TOP).chain_from(h_mm_top).fnptr != null ? "" : " getMinimapViewportTop 0x0065e4a0")
           + (at<ProjectFn>(OFF_PROJECT_3D).chain_from(h_project).fnptr != null ? "" : " Project3DPointOntoScreen 0x006526a0")
           + (at<VoidFn>(OFF_MS_NUMBER_DRAW).chain_from(h_number_draw).fnptr != null ? "" : " MsNumberDrawProcess 0x0079f660")
+          + (at<VoidFn>(OFF_DRAW_DAMAGE).chain_from(h_draw_damage).fnptr != null ? "" : " TOBtlDrawDamageValue2 0x00893290")
           + (at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).chain_from(h_limit_bar_flag).fnptr != null ? "" : " MsGetChrLimitBarFlag 0x00795250")
           + (at<VoidFn>(OFF_DRAW_ENEMY_LIMIT).chain_from(h_draw_enemy_limit).fnptr != null ? "" : " TOBtlDrawEnemyLimit 0x008933c0")
           + (at<TkScissorFn>(OFF_TK_SCISSOR).chain_from(h_tk_scissor).fnptr != null ? "" : " TOMakePktScissor 0x008fdee0");
@@ -265,16 +268,15 @@ public sealed unsafe partial class WiderscreenModule {
     private void apply_minimap_offset(byte* scene, SizeI target) {
         byte* cam = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
         if (cam == null) { return; }
-        float dx = _minimap_dx;
-        *(float*)(cam + CAMERA_PROJ + 8 * 4) = MinimapAnchor.ProjM20(*(int*)(scene + SCENE_MINIMAP_TYPE),
-            *(byte*)(scene + SCENE_BLITZ) != 0, UiMath.Widen(true, target), dx);
-        int type = *(int*)(scene + SCENE_MINIMAP_TYPE);
-        bool blitz = *scene != 0;
-        *(float*)(cam + CAMERA_PROJ + 9 * 4) = MinimapAnchor.TallProjM21(target, type, blitz,
-            Wide3DMath.TallScale(target), _minimap_dy);
-        _minimap_dx_applied = dx;
-        _minimap_dy_applied = _minimap_dy;
+        MinimapOffset offset = minimap_offset(scene);
+        *(float*)(cam + CAMERA_PROJ + 8 * 4) = MinimapAnchor.ProjM20(offset.Type, offset.Blitz, UiMath.Widen(true, target), offset.Dx);
+        *(float*)(cam + CAMERA_PROJ + 9 * 4) = MinimapAnchor.TallProjM21(target, offset.Type, offset.Blitz,
+            Wide3DMath.TallScale(target), offset.Dy);
+        _minimap_offset_applied = offset;
     }
+
+    private MinimapOffset minimap_offset(byte* scene) =>
+        new(*(int*)(scene + SCENE_MINIMAP_TYPE), scene[SCENE_BLITZ] != 0, _minimap_dx, _minimap_dy);
 
     /// <summary>Writes the two cull immediates for <paramref name="bias"/> (0 = the original values) through their
     ///     patch sites (step 7: CodePatch, listed in the patch registry). Before every write the immediates and their
@@ -470,6 +472,28 @@ public sealed unsafe partial class WiderscreenModule {
             _limit_unclipped_y = null;
             *bar_x = LimitBarCull.Unbias(*bar_x, saved, bias);
         }
+    }
+
+    private VoidFn? _draw_damage_next;
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_draw_damage() {
+        VoidFn orig = _draw_damage_next ??= at<VoidFn>(OFF_DRAW_DAMAGE).chain_from(h_draw_damage).fnptr!;
+        if (!_ui_active || (_cull_bias == 0 && _cull_y_bias == 0) || *FhUtil.ptr_at<short>(OFF_DMG_REC_COUNT) <= 0) {
+            orig();
+            return;
+        }
+        // TODrawBtlWindow sets the stock box before the damage pass. The digit packet builder clips against it
+        // before emitting geometry. Leave any other clip alone; keep the expansion out of later battle UI draws.
+        float* box = FhUtil.ptr_at<float>(OFF_TK_SCISSOR_BOX);
+        Ps2Rect inherited = new(box[0], box[1], box[2], box[3]);
+        if (NumberCull.DamageClip(inherited, _cull_bias, _cull_y_bias) is not Ps2Rect widened) {
+            orig();
+            return;
+        }
+        box[0] = widened.X0; box[1] = widened.Y0; box[2] = widened.X1; box[3] = widened.Y1;
+        try { orig(); }
+        finally { box[0] = inherited.X0; box[1] = inherited.Y0; box[2] = inherited.X1; box[3] = inherited.Y1; }
     }
 
     private VoidFn? _draw_enemy_limit_next;

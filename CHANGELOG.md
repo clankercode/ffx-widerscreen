@@ -35,7 +35,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   Widerscreen to compile, ships no copy of it, and starts without it (one log line).
 - Dev tools: `dev.aspect_sweep` cycles the real window width at fixed height, `dev.spread_curve` selects a comparison curve without changing the shipped default, and `dev.ui_extents` logs pre-clip HUD bounds at spread 0.
 
-- Alt+Enter (`fix.altenter`, default on) toggles windowed and the last non-windowed mode through the game’s own display-mode path. Defaults to borderless.
+- Alt+Enter (`fix.altenter`, default on) toggles windowed and the last non-windowed mode through the game’s own display-mode path. Defaults to borderless. It sizes borderless and fullscreen to the primary monitor unless a render override is set, without changing the game’s saved Resolution.
+- Battle damage digits draw outside the stock 16:9 band in the extra space shown by wide and tall views.
 - Taller windows show more above and below in real-time 3D scenes without losing horizontal framing. The unstretched HUD can move toward the top and bottom, while pre-rendered rooms, movies, and the Sphere Grid keep their original framing.
 - Public API v1.3, additive: `PolicyKind.Tall`, `PolicyReason.Tall3D`, live layout `ExtentY`, and `Box16x9`
   reports the band within the output for tall targets, including custom ones. `ResolutionSource.Window` (added with
@@ -119,6 +120,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   per frame, allocations) instead of a chain-lookup microbenchmark; 2 adds one line per frame.
 
 ### Fixed
+
+- The field minimap stays in its intended corner on super-ultrawide displays, including when entering Luca Main Gate from a room with a left-hand minimap.
 
 - Flashback / dream filter: the layers now reach at least as far as the full-screen fills (no unfiltered sliver at a
   fractional side extent), and with the fills switched off while the game is paused the filter is the game's own again.

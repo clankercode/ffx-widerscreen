@@ -174,7 +174,6 @@ public class BlitzTallMinimapTests {
         Assert.Equal(VerticalAnchor.Bottom, UiAnchors.MinimapVertical(type, true));
         Assert.Equal(0f, MinimapAnchor.TallProjM21(new SizeI(1920, 1080), type, true, 1, 0));
         Assert.Equal(0.04197531f, MinimapAnchor.TallProjM21(new SizeI(1440, 1080), type, true, 4.0 / 3, 72), 6);
-        Assert.Equal(27.733333f, MinimapAnchor.GuideDy(72), 5);
     }
 }
 
@@ -413,6 +412,52 @@ public class GameSideAddressTests {
     }
 
     [Fact]
+    public void battle_digits_install_the_consumer_hook_and_scope_the_widened_box_to_its_draw() {
+        string src = Ui();
+        Assert.Contains("at<VoidFn>(OFF_DRAW_DAMAGE).hook(this, h_draw_damage)", src);
+        Assert.Matches(@"(?s)private void h_draw_damage\(\) \{.*?if \(!_ui_active.*?OFF_DMG_REC_COUNT\) <= 0\).*?"
+            + @"NumberCull\.DamageClip\(inherited, .*?\) is not Ps2Rect widened.*?"
+            + @"box\[0\] = widened\.X0; box\[1\] = widened\.Y0; box\[2\] = widened\.X1; box\[3\] = widened\.Y1;\s*"
+            + @"try \{ orig\(\); \}\s*finally \{\s*box\[0\] = inherited\.X0; box\[1\] = inherited\.Y0; "
+            + @"box\[2\] = inherited\.X1; box\[3\] = inherited\.Y1;", src);
+    }
+
+    [Theory]
+    [InlineData(256, 0, -256, 0, 768, 416)]
+    [InlineData(0, 450, 0, -450, 512, 866)]
+    [InlineData(86, 70, -86, -70, 598, 486)]
+    public void battle_digits_expand_only_shifted_axes(int x, int y, int x0, int y0, int x1, int y1) =>
+        Assert.Equal(new Ps2Rect(x0, y0, x1, y1), NumberCull.DamageClip(new(0, 0, 512, 416), x, y));
+
+    [Theory]
+    [InlineData(0, 0, 512, 416, 0, 0)]
+    [InlineData(1, 0, 512, 416, 200, 0)]
+    [InlineData(0, 1, 512, 416, 200, 0)]
+    [InlineData(0, 0, 511, 416, 0, 200)]
+    [InlineData(0, 0, 512, 415, 0, 200)]
+    [InlineData(-1, 0, 512, 416, 200, 0)]
+    [InlineData(0, -1, 512, 416, 200, 0)]
+    [InlineData(0, 0, 513, 416, 0, 200)]
+    [InlineData(0, 0, 512, 417, 0, 200)]
+    [InlineData(0, 0, 256, 416, 200, 0)]
+    [InlineData(-8, 0, 520, 416, 200, 0)]
+    [InlineData(float.NaN, 0, 512, 416, 200, 0)]
+    public void battle_digits_leave_stock_shape_or_nonstock_clip_alone(float x0, float y0, float x1, float y1, int x, int y) =>
+        Assert.Null(NumberCull.DamageClip(new(x0, y0, x1, y1), x, y));
+
+    [Theory]
+    [InlineData(2560, 1080, -86, 0, 598, 416)]
+    [InlineData(3840, 1080, -256, 0, 768, 416)]
+    [InlineData(1440, 1080, 0, -70, 512, 486)]
+    [InlineData(1080, 1920, 0, -450, 512, 866)]
+    public void battle_digit_clip_matches_the_visible_band(int w, int h, int x0, int y0, int x1, int y1) {
+        SizeI target = new(w, h);
+        int x = NumberCull.Bias(UiMath.Widen(true, target));
+        int y = UiMath.VerticalExtentPs2Ceil(Math.Max(1.0, Coordinates.GameSixteenByNine / (double)Wide3DMath.Ratio(target)));
+        Assert.Equal(new Ps2Rect(x0, y0, x1, y1), NumberCull.DamageClip(new(0, 0, 512, 416), x, y));
+    }
+
+    [Fact]
     public void cull_immediates_point_at_the_cmp_operands() {
         string s = Ui();
         Assert.Contains("OFF_CULL_COUNTER    = 0x39F7F8", s);   // 0x0079f7f7 3d 09 02 00 00
@@ -449,6 +494,13 @@ public class GameSideAddressTests {
         string s = Ui();
         Assert.Contains("OFF_DREAM_ALPHAS    = 0x23DF89", s);
         Assert.Contains("OFF_DRAW_DREAM      = 0x23DF70", s);
+    }
+
+    [Fact]
+    public void alt_enter_queries_the_monitor_at_the_games_destination() {
+        string src = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.AltEnter.cs"));
+        Assert.Matches(@"GetMonitorInfoExA\(\s*MonitorFromPoint\(default, MonitorDefaultToPrimary\), &monitor\)", src);
+        Assert.Contains("MonitorDefaultToPrimary = 1;", src);
     }
 
     private static string SrcDir() {

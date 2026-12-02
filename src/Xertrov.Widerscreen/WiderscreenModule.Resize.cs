@@ -261,7 +261,8 @@ public sealed unsafe partial class WiderscreenModule {
         // size. The flag lasts until here, whatever this commit then does.
         bool game_asked = _game_sized;
         _game_sized = false;
-        if (!mode_switch && !resize_windowed(_resize_window, unchecked((uint)GetWindowLongA(_resize_window, GWL_STYLE)))) {
+        uint style = unchecked((uint)GetWindowLongA(_resize_window, GWL_STYLE));
+        if (!mode_switch && !resize_windowed(_resize_window, style)) {
             _pending_size = default;
             _failed_resize = SizeI.Zero;
             return 0;
@@ -269,8 +270,12 @@ public sealed unsafe partial class WiderscreenModule {
         // Re-poll the client boundary as a fallback (e.g. Wine can deliver a ConfigureNotify before
         // WM_SIZE); never touch targets for zero or minimized sizes, or for same-size notifications.
         if (IsIconic(_resize_window) || !GetClientRect(_resize_window, out WinRect rect)
-            || !WindowResizePolicy.Valid(rect.Size)) { return 0; }
-        if (_pending_size.IsEmpty || rect.Size != app_client(app)) { _pending_size.Offer(rect.Size); }
+            || !WindowResizePolicy.Valid(rect.Size)) {
+            if (mode_switch) { _pending_size = default; }
+            return 0;
+        }
+        // SW_RESTORE can stage the old normal rect before applyScreenMode changes the window style and size.
+        _pending_size.Reconcile(mode_switch, rect.Size, app_client(app));
         SizeI old = back_buffer();
         bool zoomed = IsZoomed(_resize_window), zoom_changed = _last_zoomed != zoomed;
         _last_zoomed = zoomed;
@@ -278,7 +283,7 @@ public sealed unsafe partial class WiderscreenModule {
             _failed_resize = SizeI.Zero;
             // A zoom change without a resize commit can still save the current size during a sweep.
             if (zoom_changed) { remember_window_size(rect.Size, zoomed, game_asked); }
-            if (!zoomed) { _normal_client = rect.Size; }
+            _normal_client = WindowResizePolicy.NormalAfterCommit(_normal_client, rect.Size, style, zoomed);
             return 0;
         }
         if (size == _failed_resize) { return 0; }  // don't hammer D3D with the same failed size
@@ -315,7 +320,7 @@ public sealed unsafe partial class WiderscreenModule {
             remember_window_size(size, zoomed, game_asked);
         }
         // Track the normal size for restore even during a sweep, when the resize commit skips saving.
-        if (!zoomed) { _normal_client = size; }
+        _normal_client = WindowResizePolicy.NormalAfterCommit(_normal_client, size, style, zoomed);
         SizeI target = new(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
         _refit_want = expands_scene ? Wide3DMath.WideTarget(_cfg, size) : SizeI.Zero;
         reapply_camera(scene);
