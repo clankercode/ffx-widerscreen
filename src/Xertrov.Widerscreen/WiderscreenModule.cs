@@ -116,6 +116,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
         public readonly FhSettingToggle fix_altenter = new("fix.altenter", true);
         public readonly FhSettingNumber<float> dev_aspect_sweep = new("dev.aspect_sweep", 0f, 0f, 60f, 1f);
+        public readonly FhSettingToggle dev_ui_extents = new("dev.ui_extents", false);
         public readonly FhSettingNumber<int> dev_spread_curve = new("dev.spread_curve", 0, 0, 2, 1);
 
         public MenuBgLook menubg() => new(float.IsFinite(menubg_blur.get()) ? Math.Clamp(menubg_blur.get(), 0f, MenuBg.MAX_BLUR) : MenuBg.DEFAULT_BLUR,
@@ -127,7 +128,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         protected override IEnumerable<FhSetting> get() =>
             [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread_auto, spread_21x9, spread_32x9, spread, dev_hook_timing, dev_probe_movie_dy, fix_resolution,
              fix_wide3d, fix_ui, fix_fills, fix_videopage, fix_resize, readout_imgui, menubg_blur, menubg_scale_x, menubg_scale_y,
-             menubg_rotate, menubg_offset_x, menubg_offset_y, dev_spread_sweep, fix_resize_remember, fix_altenter, dev_aspect_sweep, dev_spread_curve];
+             menubg_rotate, menubg_offset_x, menubg_offset_y, dev_spread_sweep, fix_resize_remember, fix_altenter, dev_aspect_sweep, dev_spread_curve, dev_ui_extents];
 
         public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
                                                 aspect_w.get(), aspect_h.get(), anchor.get(),
