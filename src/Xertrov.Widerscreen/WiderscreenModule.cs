@@ -30,6 +30,7 @@
 //       0x005bc3f0 then graphicResize 0x00642cd0 (PhyreScene_resize: target, post-process targets, effects), the
 //       order PApplication_frame uses for its own resize; then the camera is set again with the last frustum aspect.
 // - Unstretched UI (fix group "ui", step 4): WiderscreenModule.Ui.cs.
+// - UI anchoring, ui.spread and the layout layer (step 5, part of fix group "ui"): WiderscreenModule.Anchor.cs.
 // - State readout: every game update reads the window, back buffer and scene-target sizes and the policy inputs,
 //   publishes an immutable WiderscreenState when anything changed, logs one line, and raises the API events.
 // - Hook check (review M1): Fahrenheit alpha12 only queues hooks at init and installs them after every module's init
@@ -79,21 +80,40 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         public readonly FhSettingNumber<int> aspect_w      = new("render.aspect_w", 21, WsConfig.ASPECT_PART_MIN, WsConfig.ASPECT_PART_MAX, 1);
         public readonly FhSettingNumber<int> aspect_h      = new("render.aspect_h", 9, WsConfig.ASPECT_PART_MIN, WsConfig.ASPECT_PART_MAX, 1);
         public readonly FhSettingNumber<int> anchor        = new("ui.anchor", 0, 0, 1, 1);
+        public readonly FhSettingToggle      spread_auto   = new("ui.spread.auto", true);
+        public readonly FhSettingNumber<float> spread_21x9 = new("ui.spread.21x9", 0.75f, 0f, 1f, 0.05f);
+        public readonly FhSettingNumber<float> spread_32x9 = new("ui.spread.32x9", 0.5f, 0f, 1f, 0.05f);
+        public readonly FhSettingNumber<float> spread      = new("ui.spread", 1f, 0f, 1f, 0.05f);
         public readonly FhSettingToggle      fix_resolution = new("fix.resolution", true);
         public readonly FhSettingToggle      fix_wide3d     = new("fix.wide3d", true);
         public readonly FhSettingToggle      fix_ui         = new("fix.ui", true);
         public readonly FhSettingToggle      fix_fills      = new("fix.fills", true);
         public readonly FhSettingToggle      fix_videopage  = new("fix.videopage", true);
         public readonly FhSettingToggle      readout_imgui  = new("readout.imgui", false);
+        public readonly FhSettingNumber<int> dev_hook_timing = new("dev.hook_timing", 0, 0, 2, 1);
+        public readonly FhSettingNumber<float> dev_probe_movie_dy = new("dev.probe.movie_text_dy", 0f, -540f, 540f, 10f);
+        // the menu background's look (dev, applies live): blur step in texels, and a transform over the fill scaling
+        public readonly FhSettingNumber<float> menubg_blur    = new("fills.menubg.blur", MenuBg.DEFAULT_BLUR, 0f, MenuBg.MAX_BLUR, 1f);
+        public readonly FhSettingNumber<float> menubg_scale_x = new("fills.menubg.scale_x", 1f, 0.25f, 4f, 0.05f);
+        public readonly FhSettingNumber<float> menubg_scale_y = new("fills.menubg.scale_y", 1f, 0.25f, 4f, 0.05f);
+        public readonly FhSettingNumber<float> menubg_rotate  = new("fills.menubg.rotate", 0f, -180f, 180f, 1f);
+        public readonly FhSettingNumber<float> menubg_offset_x = new("fills.menubg.offset_x", 0f, -1920f, 1920f, 10f);
+        public readonly FhSettingNumber<float> menubg_offset_y = new("fills.menubg.offset_y", 0f, -1080f, 1080f, 10f);
+
+        public MenuBgLook menubg() => new(float.IsFinite(menubg_blur.get()) ? Math.Clamp(menubg_blur.get(), 0f, MenuBg.MAX_BLUR) : MenuBg.DEFAULT_BLUR,
+            new MenuBgTransform(menubg_scale_x.get(), menubg_scale_y.get(), menubg_rotate.get(), menubg_offset_x.get(),
+                                menubg_offset_y.get()).Sane());
 
         protected override IEnumerable<FhSetting> get() =>
-            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, fix_resolution, fix_wide3d, fix_ui,
-             fix_fills, fix_videopage, readout_imgui];
+            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread_auto, spread_21x9, spread_32x9, spread, dev_hook_timing, dev_probe_movie_dy, fix_resolution,
+             fix_wide3d, fix_ui, fix_fills, fix_videopage, readout_imgui, menubg_blur, menubg_scale_x, menubg_scale_y,
+             menubg_rotate, menubg_offset_x, menubg_offset_y];
 
         public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
                                                 aspect_w.get(), aspect_h.get(), anchor.get(),
                                                 fix_resolution.get(), readout_imgui.get(), fix_wide3d.get(),
-                                                fix_ui.get(), fix_fills.get(), fix_videopage.get());
+                                                fix_ui.get(), fix_fills.get(), fix_videopage.get(), spread.get(),
+                                                spread_auto.get(), spread_21x9.get(), spread_32x9.get());
     }
 
     // ---- game addresses (offsets = VA - 0x400000) ----
@@ -194,7 +214,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _cfg = _start_cfg = _settings?.read() ?? WsConfig.Default;
         _logger.Info($"xertrov.widerscreen {mod_context.Manifest.Version} (API {ApiVersion.Text}): mode {WsState.Name(_cfg.Mode)}, " +
                      $"render {(_cfg.RenderWidth == 0 && _cfg.RenderHeight == 0 ? "game" : $"{_cfg.RenderWidth}x{_cfg.RenderHeight}")}, " +
-                     $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, " +
+                     $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, spread {(_cfg.UiSpreadAuto ? $"auto ({_cfg.UiSpread21x9:0.##} at 21:9 .. {_cfg.UiSpread32x9:0.##} at 32:9)" : $"{_cfg.UiSpread:0.###}")}, " +
                      $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}, fix.videopage {_cfg.FixVideoPage}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
 
         // hook() only queues here (alpha12); a failed install shows up in check_hooks on the first update.
@@ -424,7 +444,12 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _minimap_widened = false;                           // the original just stored the stock aspect
         if (!_wide || scene == 0) { return; }
         try { widen_cameras((byte*)scene, a); }
-        catch (Exception e) { _logger.Error($"set_camera_aspect: {e.Message}"); }
+        catch (Exception e) {
+            // step 4 re-review L3: latch, or update_ui would reapply (and log) every update
+            if (!_camera_failed) { _logger.Error($"set_camera_aspect: {e.Message} (the minimap camera stays stock until the next camera set)"); }
+            _camera_failed = true;
+            _minimap_widened = ui_active_now((byte*)scene, new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H)));
+        }
     }
 
     private void widen_cameras(byte* scene, float a) {
@@ -438,11 +463,13 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         // (decided here from the same inputs as update_ui, so it never lags an update); otherwise the stock value
         // the chained original stored (step 3 review M4).
         bool ui = ui_active_now(scene, target);
-        if (ui) {
-            byte* mm = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
-            float stock = mm == null ? aspect : *(float*)(mm + CAMERA_ASPECT);
-            set_camera_aspect(mm, MinimapContent.CameraAspect(ui, stock, aspect));
-            apply_minimap_offset(scene, target);
+        // step 4 re-review L1: the pure function decides (stock = what the chained original just stored)
+        byte* mm = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
+        if (mm != null) {
+            float stock = *(float*)(mm + CAMERA_ASPECT);
+            float want = MinimapContent.CameraAspect(ui, stock, aspect);
+            if (want != stock) { set_camera_aspect(mm, want); }
+            if (ui) { apply_minimap_offset(scene, target); }
         }
         _minimap_widened = ui;
     }
@@ -557,9 +584,20 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                 // the hook above): the cameras still have the old aspect until the game next sets them
                 reapply_camera(scene);
             }
-            update_ui(scene, cfg, target);                  // step 4: UI cameras, cull, fills (WiderscreenModule.Ui.cs)
             WiderscreenState old = _state;
             WiderscreenState next = WsState.Build(old.Sequence, cfg, window, render, target, inp, _debounce.Applied, source);
+            // review L2: the layout callbacks see this update's layout, not the last published one
+            var layout = new ScreenLayout {
+                Render = next.Render, Box16x9 = next.Box16x9, UiRegion = next.UiRegion, AnchorMode = cfg.AnchorMode,
+            };
+            update_ui(scene, cfg, target, layout);          // step 4: UI cameras, cull, fills (WiderscreenModule.Ui.cs)
+            update_hook_timing(_settings?.dev_hook_timing.get() ?? 0);   // dev: the per-quad hooks' cost (review M1)
+            update_probe(_settings?.dev_probe_movie_dy.get() ?? 0f);   // dev: a layout callback on msg.movie_text (re-review M2)
+            MenuBgLook look = _settings?.menubg() ?? MenuBgLook.Default;
+            if (look != _menubg) {
+                _menubg = look;
+                _logger.Info($"menu background: blur {look.Blur:0.#} texels, transform {look.Transform}");
+            }
             if (WsState.SameContent(old, next)) { return; }
             next = next with { Sequence = ++_seq };
             _state = next;
@@ -589,6 +627,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private void log_config_change(WsConfig old, WsConfig cfg) {
         _logger.Info($"settings changed: mode {WsState.Name(cfg.Mode)}, render {cfg.RenderWidth}x{cfg.RenderHeight}, " +
                      $"aspect {WsState.Name(cfg.Aspect)} ({cfg.AspectW}:{cfg.AspectH}), anchor {cfg.AnchorMode}, " +
+                     (cfg.UiSpreadAuto ? $"spread auto ({cfg.UiSpread21x9:0.##} at 21:9 .. {cfg.UiSpread32x9:0.##} at 32:9), "
+                                       : $"spread {cfg.UiSpread:0.###} (auto off), ") +
                      $"fix.resolution {cfg.FixResolution}, fix.wide3d {cfg.FixWide3D}, fix.ui {cfg.FixUi}, fix.fills {cfg.FixFills}, " +
                      $"fix.videopage {cfg.FixVideoPage}, readout.imgui {cfg.ReadoutImgui}");
         if (old.Mode != cfg.Mode || old.RenderWidth != cfg.RenderWidth || old.RenderHeight != cfg.RenderHeight

@@ -1,0 +1,592 @@
+// xertrov.widerscreen step 5: UI groups anchored to the screen edges by ui.spread, and the layout layer.
+// Pure maths: Anchoring.Pure.cs, Api/Layout.Pure.cs. Every address: ff33 research/ffx/2026-12-02-widerscreen-step5.md
+// (FFX.exe build 25501027, verified in Ghidra).
+//
+// Groups (the Tk path has no tags, so the caller marks them):
+//   Each group's placing function is hooked: push the group id, chain, pop in a finally. Nested groups take the
+//   innermost id; draws outside every hooked function have no group and are never moved. Battle HUD
+//   (TODrawBtlWindow 0x0089b360's calls): TOBtlDrawStatusWin 0x00896450 (battle.party_hp), TOBtlDrawCtbWindow
+//   0x008a0590 (battle.turn_order), TOBtlDrawHelpWin 0x008936d0 (battle.help), TOBtlDrawInfoWin 0x00893a30 and
+//   TOBtlDrawInfoWinMes 0x00895140 (battle.info), TOBtlDrawSimpleHelpMes 0x0089d9b0 (battle.simple_help),
+//   TODrawLimitBG 0x008a1ce0 and the Tidus/Lulu/Auron limit windows (battle.limit), TOBtlDrawLibraWindow 0x00895390
+//   (battle.scan), the nine battle-window draw callbacks TOBtlSetCallback 0x008a0de0 installs at w+0x90 (the indirect
+//   call 0x0089b48c: TODrawWaitBtlWinMain/Left/Right/Sub/Prepare/Summon/Weapon/Change/InputGil; battle.command), and
+//   TOSeqDraw 0x008ae2f0 inside TODrawBtlWindow (the command menu's TOSeq layers: battle.command; while a limit
+//   window is up, the four state words the dispatcher tests at 0x0089b38d, battle.limit). Messages: TODrawWindow
+//   0x00906bf0 and TODrawMessage 0x008b5dc0 (msg.window), TODrawSelectCursor 0x008b5fb0 (msg.choice). Menus:
+//   TkMenuDrawAll 0x008aa290 (menu.main). Fills: step 4's dim and menu-background hooks (menu.backdrop).
+// Shift: graphicDrawUIElement 0x0063eee0 and graphicFontDraw 0x00640660 are hooked; while their group has a
+//   non-identity placement, MenuManager_GetMenuVertexInfo 0x0067ba50 (thiscall; the record the quad goes into) notes
+//   the record header (+0x94) and its vertex count (+4) at the call, and after the writer returns the 4 vertices it
+//   appended (positions at header +0xc, 12 bytes each, UI units centred on the box, y down) get the group's
+//   transform. Identity placements (t = 0, ui.anchor centre16x9, fix.ui off, dependency-only, any 16:9 picture):
+//   the writers only chain, nothing is written.
+// Deferred draws: TOBtlSetCurPos 0x008999f0 queues hand cursors (4 slots at 0x0133f7b4, count i16 0x0133d6f0);
+//   each queued slot is tagged with the group current at queue time, and TOMakePktShapeCursor 0x008feb00, while
+//   TOBtlDrawCursors 0x008930f0 runs it for slot n, draws under slot n's tag.
+// Minimap (field.minimap; anchor from scene +0x74: 1/2 left, 3/4 right): rcbgGuideGetScreen 0x0091da30's x offset
+//   (panel, grid, markers, fog) moves by dx x 512/1920 x 4/3 guide units; the scissor x (step 4's getter hook) and
+//   the 3D content's clip translation move by the same dx.
+
+using Xertrov.Widerscreen.Api;
+
+namespace Xertrov.Widerscreen;
+
+public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
+    // ---- addresses (offsets = VA - 0x400000) ----
+    private const nint OFF_FONT_DRAW        = 0x240660; // 0x00640660 graphicFontDraw, cdecl(rec, name, x, y, slot)
+    private const nint OFF_MENU_VERTEX_INFO = 0x27BA50; // 0x0067ba50 MenuManager_GetMenuVertexInfo, thiscall(mgr; name, kind) ret 8
+    private const nint OFF_BTL_WINDOW       = 0x49B360; // 0x0089b360 TODrawBtlWindow, cdecl()
+    private const nint OFF_SEQ_DRAW         = 0x4AE2F0; // 0x008ae2f0 TOSeqDraw, cdecl(i, a, b)
+    private const nint OFF_SET_CUR_POS      = 0x4999F0; // 0x008999f0 TOBtlSetCurPos, cdecl(kind, x, y) (i16 each)
+    private const nint OFF_DRAW_CURSORS     = 0x4930F0; // 0x008930f0 TOBtlDrawCursors, cdecl()
+    private const nint OFF_SHAPE_CURSOR     = 0x4FEB00; // 0x008feb00 TOMakePktShapeCursor, cdecl(kind, x, y)
+    private const nint OFF_GUIDE_SCREEN     = 0x51DA30; // 0x0091da30 rcbgGuideGetScreen, cdecl(guide, &scale, &offset)
+    private const nint OFF_CUR_POS_COUNT    = 0xF3D6F0; // 0x0133d6f0 i16 queued cursor count
+    private const nint OFF_IGGY_MENU_VIEWPORT = 0x628F40; // 0x00a28f40 IggyMenu_setViewport, thiscall(menu; x, y, w, h) ret 0x10
+    private const int SCENE_AUTOSAVE_MENU = 0x10DDC;          // PhyreScene_showAutoSavingPrompt 0x0066f480's chocobo.swf IggyMenu*
+    // TODrawBtlWindow's limit-window test (0x0089b38d / 0x0089b4e2): Auron, Lulu, Tidus i16 state words, Wakka's byte
+    private const nint OFF_LIMIT_AURON = 0xF3D6F4, OFF_LIMIT_LULU = 0xF3D708, OFF_LIMIT_TIDUS = 0xF3D734, OFF_LIMIT_WAKKA = 0xF3C93F;
+
+    private const int NO_GROUP = -1;
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int Int0Fn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int Int1Fn(int a);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int Int2Fn(int a, int b);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int Int3Fn(int a, int b, int c);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void FontDrawFn(nint rec, nint name, float x, float y, int slot);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate nint VertexInfoFn(nint mgr, nint name, int kind);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void GuideScreenFn(nint guide, float* scale, float* offset);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate int IggyMenuViewportFn(nint menu, int x, int y, int w, int h);
+
+    /// <summary>One hooked placing function: which group it marks and its hook. Kept alive here (the delegates are
+    ///     what Fahrenheit's chain keys on).</summary>
+    private sealed record GroupHook(nint Off, string Va, string Name, string Group, Delegate Hook);
+
+    // ---- state (game thread unless noted) ----
+    private readonly int[] _group_stack = new int[32];
+    private int _group_depth;
+    private int _btl_window_depth;
+    private readonly CursorSlots _cursors = new();          // hand-cursor slot tags (Capture.Pure.cs)
+    private WriterCapture _cap = WriterCapture.None;        // the writer capture (Capture.Pure.cs)
+    private volatile GroupShift[] _shifts = new GroupShift[UiGroups.All.Count];
+    private volatile UiPlacement[] _placements = Enumerable.Repeat(UiPlacement.Identity, UiGroups.All.Count).ToArray();
+    private volatile bool _any_shift;
+    private bool _anchor_hooks;
+    private readonly List<GroupHook> _group_hooks = [];
+    private readonly LayoutPipeline _layout = new();
+    private string _shift_key = "";
+    private volatile float _spread_in_force;
+    private float _minimap_dx;                              // UI units, field.minimap's x shift now
+    private float _minimap_dx_applied;                      // what the minimap camera's projection carries
+    private volatile int _autosave_dx_px;                   // system.autosave_icon's shift in window pixels (Iggy)
+    private int _autosave_dx_applied;                       // the shift the chocobo's viewport was last set with
+    private nint _autosave_menu;
+    // review M1: the hot hooks' delegates (the instances Fahrenheit's chain is keyed on) and their next links, resolved
+    // once on first use (hooks cannot be added to a hooked function after init, so the chain never changes)
+    private DrawUiElementFn? _hd_ui_element, _nx_ui_element;
+    private FontDrawFn? _hd_font_draw, _nx_font_draw;
+    private VertexInfoFn? _hd_vertex_info, _nx_vertex_info;
+    // dev.hook_timing: 1 = per-second counters in the log, 2 = the same with step 5's per-call chain resolve (A/B)
+    private int _hook_timing;
+    private long _n_ui_element, _n_font_draw, _n_vertex_info;
+
+    // ---- IWiderscreenLayout ----
+    public float UiSpread => _spread_in_force;
+
+    public IDisposable RegisterLayout(UiLayoutCallback callback, int priority = 0) => _layout.Add(callback, priority);
+
+    public UiPlacement GetPlacement(string group_id) {
+        int i = UiGroups.IndexOf(group_id);
+        UiPlacement[] p = _placements;
+        return i < 0 || i >= p.Length ? UiPlacement.Identity : p[i];
+    }
+
+    public bool IsPlaced(string group_id) => UiGroupSupport.IsPlaced(group_id);
+
+    private static int gid(string id) => UiGroups.IndexOf(id);
+
+    private void init_anchor() {
+        for (int i = 0; i < _shifts.Length; i++) { _shifts[i] = GroupShift.Identity; }
+        _hd_ui_element = h_ui_element;
+        _hd_font_draw = h_font_draw;
+        _hd_vertex_info = h_vertex_info;
+        bool ok = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).hook(this, _hd_ui_element)
+               && at<FontDrawFn>(OFF_FONT_DRAW).hook(this, _hd_font_draw)
+               && at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).hook(this, _hd_vertex_info)
+               && at<Int0Fn>(OFF_BTL_WINDOW).hook(this, h_btl_window)
+               && at<Int3Fn>(OFF_SEQ_DRAW).hook(this, h_seq_draw)
+               && at<Int3Fn>(OFF_SET_CUR_POS).hook(this, h_set_cur_pos)
+               && at<Int0Fn>(OFF_DRAW_CURSORS).hook(this, h_draw_cursors)
+               && at<Int3Fn>(OFF_SHAPE_CURSOR).hook(this, h_shape_cursor)
+               && at<GuideScreenFn>(OFF_GUIDE_SCREEN).hook(this, h_guide_screen)
+               && at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).hook(this, h_iggy_menu_viewport)
+               && at<AtelShpFn>(OFF_VFX_ATEL_SHP).hook(this, h_atel_shp);
+        // the placing functions: every one cdecl; the delegates return eax as the original left it
+        add0(0x496450, "0x00896450", "TOBtlDrawStatusWin", UiGroups.BattlePartyHp);
+        add2(0x4A0590, "0x008a0590", "TOBtlDrawCtbWindow", UiGroups.BattleTurnOrder);
+        add0(0x4936D0, "0x008936d0", "TOBtlDrawHelpWin", UiGroups.BattleHelp);
+        add3(0x493A30, "0x00893a30", "TOBtlDrawInfoWin", UiGroups.BattleInfo);
+        add0(0x495140, "0x00895140", "TOBtlDrawInfoWinMes", UiGroups.BattleInfo);
+        add1(0x49D9B0, "0x0089d9b0", "TOBtlDrawSimpleHelpMes", UiGroups.BattleSimpleHelp);
+        add0(0x4A1CE0, "0x008a1ce0", "TODrawLimitBG", UiGroups.BattleLimit);
+        add0(0x497240, "0x00897240", "TOBtlDrawTidusLimitWindow", UiGroups.BattleLimit);
+        add0(0x495660, "0x00895660", "TOBtlDrawLuluLimitWindow", UiGroups.BattleLimit);
+        add0(0x492740, "0x00892740", "TOBtlDrawAuronLimitWindow", UiGroups.BattleLimit);
+        add0(0x4974A0, "0x008974a0", "TOBtlDrawWakkaLimitWindow", UiGroups.BattleLimit);   // via a function table (0x00c65710)
+        add0(0x495390, "0x00895390", "TOBtlDrawLibraWindow", UiGroups.BattleScan);
+        add1(0x4A49B0, "0x008a49b0", "TODrawWaitBtlWinMain", UiGroups.BattleCommand);
+        add1(0x4A3680, "0x008a3680", "TODrawWaitBtlWinLeft", UiGroups.BattleCommand);
+        add1(0x4A6A60, "0x008a6a60", "TODrawWaitBtlWinRight", UiGroups.BattleCommandRight);
+        add1(0x4A7520, "0x008a7520", "TODrawWaitBtlWinSub", UiGroups.BattleCommand);
+        add1(0x4A6870, "0x008a6870", "TODrawWaitBtlWinPrepare", UiGroups.BattleCommand);
+        add1(0x4A75F0, "0x008a75f0", "TODrawWaitBtlWinSummon", UiGroups.BattleCommand);
+        add1(0x4A7DC0, "0x008a7dc0", "TODrawWaitBtlWinWeapon", UiGroups.BattleCommand);
+        add1(0x4A2DA0, "0x008a2da0", "TODrawWaitBtlWinChange", UiGroups.BattleCommand);
+        add1(0x4A32B0, "0x008a32b0", "TODrawWaitBtlWinInputGil", UiGroups.BattleCommand);
+        add_window(0x506BF0, "0x00906bf0", "TODrawWindow", UiGroups.MsgWindow);
+        add_window(0x4B5DC0, "0x008b5dc0", "TODrawMessage", UiGroups.MsgWindow);
+        add_window(0x4B5FB0, "0x008b5fb0", "TODrawSelectCursor", UiGroups.MsgChoice);
+        add0(0x4ABF30, "0x008abf30", "TODrawMovieMessage", UiGroups.MsgMovieText);   // movie_csc's subtitles (window 0)
+        add0(0x4AA290, "0x008aa290", "TkMenuDrawAll", UiGroups.MenuMain);
+        foreach (GroupHook g in _group_hooks) {
+            ok &= g.Hook switch {
+                Int0Fn f => at<Int0Fn>(g.Off).hook(this, f),
+                Int1Fn f => at<Int1Fn>(g.Off).hook(this, f),
+                Int2Fn f => at<Int2Fn>(g.Off).hook(this, f),
+                Int3Fn f => at<Int3Fn>(g.Off).hook(this, f),
+                _ => false,
+            };
+        }
+        _anchor_hooks = ok;
+        if (!ok) { _logger.Error("could not queue the anchoring hooks; UI groups stay in the centred 16:9 box"); }
+    }
+
+    private void add0(nint off, string va, string name, string group) {
+        int g = gid(group); Int0Fn? self = null, next = null;
+        self = () => { push(g); try { return (next ??= at<Int0Fn>(off).chain_from(self!).fnptr!)(); } finally { pop(); } };
+        _group_hooks.Add(new GroupHook(off, va, name, group, self));
+    }
+
+    private void add1(nint off, string va, string name, string group) {
+        int g = gid(group); Int1Fn? self = null, next = null;
+        self = a => { push(g); try { return (next ??= at<Int1Fn>(off).chain_from(self!).fnptr!)(a); } finally { pop(); } };
+        _group_hooks.Add(new GroupHook(off, va, name, group, self));
+    }
+
+    /// <summary>A TO window draw (cdecl(window index)): its own group, or in blitzball the window's blitz group
+    ///     (BlitzHud.WindowGroup: plate names, narration, top-left lists); inside the movie subtitle draw it keeps
+    ///     msg.movie_text (GroupStack.Window).</summary>
+    private void add_window(nint off, string va, string name, string group) {
+        int g = gid(group), movie = gid(UiGroups.MsgMovieText); Int1Fn? self = null, next = null;
+        self = a => {
+            push(GroupStack.Window(current_group(), blitz_window_group(a, g), movie));
+            try { return (next ??= at<Int1Fn>(off).chain_from(self!).fnptr!)(a); } finally { pop(); }
+        };
+        _group_hooks.Add(new GroupHook(off, va, name, group, self));
+    }
+
+    private const nint OFF_BLTZ_FLAG = 0xF27100;            // 0x01327100 g_AtelEventBltzFlag (dword; AtelEventSetUp 0x008730b0)
+    private const nint OFF_WINDOWS = 0x1476DA8;             // 0x01876da8 g_Windows[i]: +0x28 x0 (f32, PS2 units; TOSetWindowRect 0x00906dd0)
+
+    private static bool in_blitz() => *FhUtil.ptr_at<int>(OFF_BLTZ_FLAG) != 0;
+
+    private int blitz_window_group(int window, int dflt) {
+        if (!_any_shift || window < 0 || window > 15 || !in_blitz()) { return dflt; }
+        byte* w = ((byte**)FhUtil.ptr_at<nint>(OFF_WINDOWS))[window];
+        string? id = BlitzHud.WindowGroup(window, w == null ? 0f : *(float*)(w + 0x28));
+        return id == null ? dflt : gid(id);
+    }
+
+    private void add2(nint off, string va, string name, string group) {
+        int g = gid(group); Int2Fn? self = null, next = null;
+        self = (a, b) => { push(g); try { return (next ??= at<Int2Fn>(off).chain_from(self!).fnptr!)(a, b); } finally { pop(); } };
+        _group_hooks.Add(new GroupHook(off, va, name, group, self));
+    }
+
+    private void add3(nint off, string va, string name, string group) {
+        int g = gid(group); Int3Fn? self = null, next = null;
+        self = (a, b, c) => { push(g); try { return (next ??= at<Int3Fn>(off).chain_from(self!).fnptr!)(a, b, c); } finally { pop(); } };
+        _group_hooks.Add(new GroupHook(off, va, name, group, self));
+    }
+
+    private void check_anchor_hooks() {
+        if (!_anchor_hooks) { return; }
+        var missing = new StringBuilder();
+        void need(bool installed, string what) { if (!installed) { missing.Append(' ').Append(what); } }
+        need(at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(_hd_ui_element!).fnptr != null, "graphicDrawUIElement 0x0063eee0");
+        need(at<FontDrawFn>(OFF_FONT_DRAW).chain_from(_hd_font_draw!).fnptr != null, "graphicFontDraw 0x00640660");
+        need(at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(_hd_vertex_info!).fnptr != null, "MenuManager_GetMenuVertexInfo 0x0067ba50");
+        need(at<Int0Fn>(OFF_BTL_WINDOW).chain_from(h_btl_window).fnptr != null, "TODrawBtlWindow 0x0089b360");
+        need(at<Int3Fn>(OFF_SEQ_DRAW).chain_from(h_seq_draw).fnptr != null, "TOSeqDraw 0x008ae2f0");
+        need(at<Int3Fn>(OFF_SET_CUR_POS).chain_from(h_set_cur_pos).fnptr != null, "TOBtlSetCurPos 0x008999f0");
+        need(at<Int0Fn>(OFF_DRAW_CURSORS).chain_from(h_draw_cursors).fnptr != null, "TOBtlDrawCursors 0x008930f0");
+        need(at<Int3Fn>(OFF_SHAPE_CURSOR).chain_from(h_shape_cursor).fnptr != null, "TOMakePktShapeCursor 0x008feb00");
+        need(at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr != null, "rcbgGuideGetScreen 0x0091da30");
+        need(at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).chain_from(h_iggy_menu_viewport).fnptr != null, "IggyMenu_setViewport 0x00a28f40");
+        need(at<AtelShpFn>(OFF_VFX_ATEL_SHP).chain_from(h_atel_shp).fnptr != null, "updateVFXRenderDataAtelShp 0x007196f0");
+        foreach (GroupHook g in _group_hooks) {
+            bool installed = g.Hook switch {
+                Int0Fn f => at<Int0Fn>(g.Off).chain_from(f).fnptr != null,
+                Int1Fn f => at<Int1Fn>(g.Off).chain_from(f).fnptr != null,
+                Int2Fn f => at<Int2Fn>(g.Off).chain_from(f).fnptr != null,
+                Int3Fn f => at<Int3Fn>(g.Off).chain_from(f).fnptr != null,
+                _ => false,
+            };
+            need(installed, $"{g.Name} {g.Va}");
+        }
+        if (missing.Length == 0) { return; }
+        _anchor_hooks = false;
+        _logger.Error($"anchoring hooks not installed:{missing}; UI groups stay in the centred 16:9 box (ui.spread has no effect)");
+    }
+
+    // ---- dev.probe.movie_text_dy ----
+
+    private IDisposable? _probe_reg;
+    private float _probe_dy;
+
+    /// <summary>Dev: while non-zero, one layout callback (through RegisterLayout, as a consumer would) asks for
+    ///     msg.movie_text down by this many UI units. Live (fix round 2) the subtitle did not move, so the group is
+    ///     reported not placed and the request now resolves to the identity; kept to re-test a future movie hook.</summary>
+    private void update_probe(float dy) {
+        if (dy == _probe_dy) { return; }
+        _probe_dy = dy;
+        _probe_reg?.Dispose();
+        _probe_reg = null;
+        if (dy != 0f) {
+            _probe_reg = RegisterLayout((ctx, cur) => ctx.GroupId == UiGroups.MsgMovieText ? cur with { OffsetY = cur.OffsetY + _probe_dy } : cur);
+        }
+        _logger.Info($"dev probe: msg.movie_text offset y {dy:0.#} UI units ({(dy == 0f ? "off" : "callback registered")})");
+    }
+
+    // ---- dev.hook_timing ----
+
+    private long _ht_last_ts, _ht_last_alloc;
+    private int _ht_last_gc0, _ht_frames;
+
+    /// <summary>Once a second while dev.hook_timing is on: the per-quad hooks' call counts, the game thread's managed
+    ///     allocations and gen-0 collections, and a 2000-iteration microbenchmark of the chain lookup the hooks do per
+    ///     call (cached field vs step 5's per-call FhCallHandle + chain_from).</summary>
+    private void update_hook_timing(int mode) {
+        _hook_timing = mode;
+        if (mode == 0) { _ht_last_ts = 0; return; }
+        _ht_frames++;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long alloc = GC.GetAllocatedBytesForCurrentThread();
+        int gc0 = GC.CollectionCount(0);
+        if (_ht_last_ts == 0) {
+            _ht_last_ts = now; _ht_last_alloc = alloc; _ht_last_gc0 = gc0; _ht_frames = 0;
+            _n_ui_element = _n_font_draw = _n_vertex_info = 0;
+            return;
+        }
+        double sec = (now - _ht_last_ts) / (double)System.Diagnostics.Stopwatch.Frequency;
+        if (sec < 1.0) { return; }
+        const int N = 2000;
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        DrawUiElementFn? sink = null;
+        for (int i = 0; i < N; i++) { sink = _nx_ui_element ?? sink; }
+        long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+        for (int i = 0; i < N; i++) { sink = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(h_ui_element).fnptr; }
+        long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
+        GC.KeepAlive(sink);
+        double ns_cached = (t1 - t0) * 1e9 / System.Diagnostics.Stopwatch.Frequency / N, ns_legacy = (t2 - t1) * 1e9 / System.Diagnostics.Stopwatch.Frequency / N;
+        long calls = _n_ui_element + _n_font_draw + _n_vertex_info;
+        double per_frame = _ht_frames == 0 ? 0 : calls / (double)_ht_frames;
+        _logger.Info($"hook timing ({(mode == 2 ? "per-call resolve, step 5" : "cached")}): {_ht_frames / sec:0.#} updates/s; " +
+                     $"per update {per_frame:0} calls (ui_element {_n_ui_element / Math.Max(_ht_frames, 1)}, font_draw {_n_font_draw / Math.Max(_ht_frames, 1)}, " +
+                     $"vertex_info {_n_vertex_info / Math.Max(_ht_frames, 1)}); game thread alloc {(alloc - _ht_last_alloc) / sec / 1024:0.#} KB/s, " +
+                     $"gen0 GCs {(gc0 - _ht_last_gc0) / sec:0.##}/s; chain lookup {ns_cached:0.#} ns cached vs {ns_legacy:0.#} ns per call " +
+                     $"(-> {per_frame * ns_cached / 1000:0.#} vs {per_frame * ns_legacy / 1000:0.#} us per update)");
+        _ht_last_ts = System.Diagnostics.Stopwatch.GetTimestamp(); _ht_last_alloc = GC.GetAllocatedBytesForCurrentThread(); _ht_last_gc0 = GC.CollectionCount(0);
+        _ht_frames = 0; _n_ui_element = _n_font_draw = _n_vertex_info = 0;
+    }
+
+    // ---- group stack ----
+
+    private void push(int g) {
+        if (_group_depth < _group_stack.Length) { _group_stack[_group_depth] = g; }
+        _group_depth++;
+    }
+
+    private void pop() { if (_group_depth > 0) { _group_depth--; } }
+
+    private int current_group() {
+        int d = Math.Min(_group_depth, _group_stack.Length);
+        return d == 0 ? NO_GROUP : _group_stack[d - 1];
+    }
+
+    // ---- game thread: per update ----
+
+    /// <summary>Computes every group's placement and shift for this update (called from update_ui). Outside the
+    ///     active UI fix every shift is the identity and the writers only chain.</summary>
+    private void update_anchor(byte* scene, WsConfig cfg, SizeI target, bool active, ScreenLayout layout) {
+        float spread = active ? SpreadMath.Effective(cfg, target) : 0f;
+        _spread_in_force = spread;
+        (float ex, _) = active ? SpreadMath.Extent(target) : (0f, 0f);
+        float ey = 0f;                                      // vertical anchoring: step 5b
+        float ppu = SpreadMath.PixelsPerUnit(target);
+        int mm_type = scene == null ? 0 : *(int*)(scene + SCENE_MINIMAP_TYPE);
+        bool blitz = scene != null && *(byte*)(scene + SCENE_BLITZ) != 0;
+        bool callbacks = _layout.Count > 0;
+        string key = $"{active}|{spread}|{ex}|{ppu}|{mm_type}|{blitz}|{cfg.AnchorMode}|{_anchor_hooks}";
+        if (!callbacks && key == _shift_key) { update_minimap_offset(scene, target); return; }
+        _shift_key = callbacks ? "" : key;
+
+        int n = UiGroups.All.Count;
+        var shifts = new GroupShift[n];
+        var placements = new UiPlacement[n];
+        bool any = false;
+        for (int i = 0; i < n; i++) {
+            string id = UiGroups.All[i];
+            (Anchor ax, VerticalAnchor ay) = id == UiGroups.FieldMinimap
+                ? (UiAnchors.Minimap(mm_type, blitz), VerticalAnchor.Centre)
+                : UiAnchors.Natural(id);
+            UiPlacement p = new() { Anchor = ax, VerticalAnchor = ay, Spread = spread };
+            if (callbacks && active) {
+                var ctx = new UiLayoutContext { GroupId = id, Layout = layout, ExtentX = ex, ExtentY = ey, Spread = spread };
+                p = _layout.Run(ctx, p, (seq, e) => {
+                    if (_layout.FirstError(seq)) {
+                        _logger.Error($"layout callback #{seq} threw for {id} (logged once per callback; it is skipped " +
+                                      $"each time it throws): {e.GetType().Name}: {e.Message}");
+                    }
+                });
+            }
+            p = UiGroupSupport.Applied(id, p);              // review M2: what this group can be drawn with
+            placements[i] = p;
+            GroupShift s = active && _anchor_hooks ? GroupShift.Resolve(p, ex, ey, ppu) : GroupShift.Identity;
+            shifts[i] = s;
+            any |= !s.IsIdentity && id != UiGroups.FieldMinimap;
+        }
+        _placements = placements;
+        _shifts = shifts;
+        _any_shift = any;
+        GroupShift mm = shifts[gid(UiGroups.FieldMinimap)];
+        _minimap_dx = mm.Hidden ? 0f : mm.Dx;
+        GroupShift au = shifts[gid(UiGroups.SystemAutosaveIcon)];
+        _autosave_dx_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dx, target);
+        if (key != _logged_anchor_key) {
+            _logged_anchor_key = key;
+            _logger.Info($"ui anchoring: spread {spread:0.###} ({(cfg.UiSpreadAuto ? $"auto {cfg.UiSpread21x9:0.##} at 21:9 .. {cfg.UiSpread32x9:0.##} at 32:9" : $"setting {cfg.UiSpread:0.###}")}, anchor {cfg.AnchorMode}), extent {ex:0.#} UI units; " +
+                         $"command {shifts[gid(UiGroups.BattleCommand)].Dx:0.#}, party_hp {shifts[gid(UiGroups.BattlePartyHp)].Dx:0.#}, " +
+                         $"minimap (type {mm_type}{(blitz ? ", blitz" : "")}) {_minimap_dx:0.#}" + (callbacks ? $"; {_layout.Count} layout callback(s)" : ""));
+        }
+        update_minimap_offset(scene, target);
+    }
+
+    private string _logged_anchor_key = "";
+
+    /// <summary>Keeps the minimap content's clip translation in step with the minimap's x shift: rewritten at once when
+    ///     the shift changed, but only while the minimap camera holds step 4's widened projection (review M3; the
+    ///     camera hook writes it on every camera set while the UI fix applies, via apply_minimap_offset).</summary>
+    private void update_minimap_offset(byte* scene, SizeI target) {
+        update_autosave_icon(scene);
+        if (scene == null || !_minimap_widened || _minimap_dx == _minimap_dx_applied) { return; }
+        apply_minimap_offset(scene, target);
+    }
+
+    /// <summary>The autosave chocobo is an Iggy movie whose viewport is set only when it opens or the manager's rect
+    ///     changes: when its shift changes while it is up, its stored rect (menu +0x84 x, +0x88 y, +0x8c w, +0x90 h,
+    ///     IggyMenu_setViewport's result, already carrying the old shift) moves by the delta and goes to the player the
+    ///     way the setter hands it over (SetFields 0x00a3dd00).</summary>
+    private void update_autosave_icon(byte* scene) {
+        nint menu = scene == null ? 0 : *(nint*)(scene + SCENE_AUTOSAVE_MENU);
+        if (menu != _autosave_menu) { _autosave_menu = menu; _autosave_dx_applied = 0; }
+        int want = _autosave_dx_px;
+        if (menu == 0 || want == _autosave_dx_applied) { return; }
+        // the menu's own last viewport (ints at +0x84 x, +0x88 y, +0x8c w, +0x90 h) carries the old shift; Iggy itself
+        // takes those through SetFields 0x00a3dd00, so move them by the delta and hand them to Iggy the same way
+        int* r = (int*)(menu + 0x84);
+        r[0] += want - _autosave_dx_applied;
+        _autosave_dx_applied = want;
+        iggy_set_fields(menu, r[0], r[1], r[2], r[3]);
+    }
+
+    // ---- the Tk writers ----
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_ui_element(float* quad, nint name, int ps2, int kind, int vkind) {
+        if (_hook_timing != 0) { _n_ui_element++; }
+        DrawUiElementFn orig = _hook_timing == 2
+            ? at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(h_ui_element).fnptr!
+            : _nx_ui_element ??= at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(_hd_ui_element!).fnptr!;
+        if (!_any_shift) { orig(quad, name, ps2, kind, vkind); return; }
+        int g = current_group();
+        if (g == NO_GROUP || _shifts[g].IsIdentity) { orig(quad, name, ps2, kind, vkind); return; }
+        WriterCapture outer = _cap;
+        _cap = WriterCapture.ArmedEmpty;
+        try { orig(quad, name, ps2, kind, vkind); }
+        finally { end_capture(g, outer); }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_font_draw(nint rec, nint name, float x, float y, int slot) {
+        if (_hook_timing != 0) { _n_font_draw++; }
+        FontDrawFn orig = _hook_timing == 2
+            ? at<FontDrawFn>(OFF_FONT_DRAW).chain_from(h_font_draw).fnptr!
+            : _nx_font_draw ??= at<FontDrawFn>(OFF_FONT_DRAW).chain_from(_hd_font_draw!).fnptr!;
+        if (!_any_shift) { orig(rec, name, x, y, slot); return; }
+        int g = current_group();
+        if (g == NO_GROUP || _shifts[g].IsIdentity) { orig(rec, name, x, y, slot); return; }
+        WriterCapture outer = _cap;
+        _cap = WriterCapture.ArmedEmpty;
+        try { orig(rec, name, x, y, slot); }
+        finally { end_capture(g, outer); }
+    }
+
+    /// <summary>After the writer (the outer writer's capture restored): moves the quad it appended, if exactly one
+    ///     (WriterCaptureRules.Range).</summary>
+    private void end_capture(int g, WriterCapture outer) {
+        WriterCapture c = _cap;
+        _cap = outer;
+        int* h = (int*)c.Header;
+        if (h == null) { return; }
+        (int Start, int Count)? r = WriterCaptureRules.Range(c, h[1]);
+        if (r == null) { return; }
+        float* v = (float*)h[3];
+        if (v == null) { return; }
+        int n = r.Value.Start + r.Value.Count;
+        WriterCaptureRules.Apply(new Span<float>(v, n * 3), r.Value.Start, r.Value.Count, _shifts[g]);
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private nint h_vertex_info(nint mgr, nint name, int kind) {
+        if (_hook_timing != 0) { _n_vertex_info++; }
+        VertexInfoFn orig = _hook_timing == 2
+            ? at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(h_vertex_info).fnptr!
+            : _nx_vertex_info ??= at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(_hd_vertex_info!).fnptr!;
+        nint rec = orig(mgr, name, kind);
+        if (_cap.Armed && (nuint)rec > 0x10000) {
+            int* hdr = *(int**)((byte*)rec + 0x94);
+            if (hdr != null) { _cap = _cap.Took((nint)hdr, hdr[1]); }
+        }
+        return rec;
+    }
+
+    // ---- battle: the dispatcher, TOSeq layers, deferred cursors ----
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_btl_window() {
+        _btl_window_depth++;
+        try { return at<Int0Fn>(OFF_BTL_WINDOW).chain_from(h_btl_window).fnptr!(); }
+        finally { _btl_window_depth--; }
+    }
+
+    private static bool limit_window_up() =>
+        *FhUtil.ptr_at<short>(OFF_LIMIT_AURON) != 0 || *FhUtil.ptr_at<short>(OFF_LIMIT_LULU) != 0
+        || *FhUtil.ptr_at<short>(OFF_LIMIT_TIDUS) != 0 || *FhUtil.ptr_at<byte>(OFF_LIMIT_WAKKA) != 0;
+
+    /// <summary>TOSeqDraw called by the battle dispatcher itself (no group pushed yet): the command menu's TOSeq layers
+    ///     (battle.command), or with a limit window up the Overdrive layers (battle.limit, centred). Elsewhere (the Wakka
+    ///     limit window's own call, menus) it keeps the caller's group.</summary>
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_seq_draw(int i, int a, int b) {
+        Int3Fn orig = at<Int3Fn>(OFF_SEQ_DRAW).chain_from(h_seq_draw).fnptr!;
+        if (_btl_window_depth == 0 || _group_depth != 0) { return orig(i, a, b); }
+        push(gid(limit_window_up() ? UiGroups.BattleLimit : UiGroups.BattleCommand));
+        try { return orig(i, a, b); }
+        finally { pop(); }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_set_cur_pos(int kind, int x, int y) {
+        short* count = FhUtil.ptr_at<short>(OFF_CUR_POS_COUNT);
+        int before = *count;
+        int r = at<Int3Fn>(OFF_SET_CUR_POS).chain_from(h_set_cur_pos).fnptr!(kind, x, y);
+        _cursors.Queued(before, *count, current_group());
+        return r;
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_draw_cursors() {
+        int was = _cursors.BeginDraw();
+        try { return at<Int0Fn>(OFF_DRAW_CURSORS).chain_from(h_draw_cursors).fnptr!(); }
+        finally { _cursors.EndDraw(was); }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_shape_cursor(int kind, int x, int y) {
+        Int3Fn orig = at<Int3Fn>(OFF_SHAPE_CURSOR).chain_from(h_shape_cursor).fnptr!;
+        int g = _cursors.NextShape();
+        if (g == CursorSlots.NONE) { return orig(kind, x, y); }
+        push(g);
+        try { return orig(kind, x, y); }
+        finally { pop(); }
+    }
+
+    // ---- Iggy: the autosave chocobo ----
+
+    private const nint OFF_IGGY_SET_FIELDS = 0x63DD00;          // 0x00a3dd00 thiscall(player = menu +0x6c; x, y, w, h) ret 0x10: stores the
+                                                                // player's rect (+0x14 x, +0x18 y, +0xc w, +0x10 h), as IggyMenu_setViewport's tail does (0x00a28fde)
+
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void IggySetFieldsFn(nint player, int x, int y, int w, int h);
+
+    private static void iggy_set_fields(nint menu, int x, int y, int w, int h) {
+        nint player = *(nint*)(menu + 0x6C);
+        if (player == 0) { return; }
+        at<IggySetFieldsFn>(OFF_IGGY_SET_FIELDS).fnptr!(player, x, y, w, h);
+    }
+
+    /// <summary>IggyMenu_setViewport: every Iggy movie's rect from the manager's rect and its own fractions. For the
+    ///     autosave chocobo (scene +0x10ddc) the result is moved by system.autosave_icon's shift.</summary>
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private int h_iggy_menu_viewport(nint menu, int x, int y, int w, int h) {
+        IggyMenuViewportFn orig = at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).chain_from(h_iggy_menu_viewport).fnptr!;
+        int rv = orig(menu, x, y, w, h);
+        try {
+            byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
+            if (scene == null || menu == 0 || menu != *(nint*)(scene + SCENE_AUTOSAVE_MENU)) { return rv; }
+            int dx = _autosave_dx_px;
+            _autosave_menu = menu;
+            _autosave_dx_applied = dx;
+            if (dx == 0) { return rv; }
+            int* r = (int*)(menu + 0x84);
+            r[0] += dx;
+            iggy_set_fields(menu, r[0], r[1], r[2], r[3]);
+        }
+        catch (Exception e) { _logger.Error($"iggy viewport: {e.Message}"); }
+        return rv;
+    }
+
+    // ---- blitzball: event sprites (plates, TIME/score) ----
+
+    private const nint OFF_VFX_ATEL_SHP = 0x3196F0;         // 0x007196f0 updateVFXRenderDataAtelShp, cdecl(slot, sprite*, shapes, obj, shape) -> int
+    private const nint OFF_VFX_RENDER_DATA = 0x2453D0;      // 0x006453d0 graphicVFXGetRenderDataByInstance, cdecl(lo, hi) -> render data
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AtelShpFn(int lo, int hi, nint shapes, nint obj, int shape);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nint RenderDataFn(int lo, int hi);
+    private AtelShpFn? _nx_atel_shp;
+    private RenderDataFn? _render_data;                     // not hooked: resolved once (re-review L1)
+    private int _gid_blitz_plates = -1, _gid_blitz_score = -1;
+
+    /// <summary>AtelExecDrawShape 0x00874420 calls this once per shown event sprite (lo = the sprite slot, hi = its
+    ///     record at g_EventSprites 0x01327148 + 0x1c slot + 0xa, the six render instances lo + 10000 k). It writes the
+    ///     translation (render data +0x30, +0x34: 1920 x 1080 UI units about the centre, from graphicFontGetScreenWH's
+    ///     constants, at any window size) from the object's matrix when obj is set; in blitzball the plate and
+    ///     TIME/score sprites then move by their group's shift in UI units (BlitzHud.SpriteDx).</summary>
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_atel_shp(int lo, int hi, nint shapes, nint obj, int shape) {
+        int rv = (_nx_atel_shp ??= at<AtelShpFn>(OFF_VFX_ATEL_SHP).chain_from(h_atel_shp).fnptr!)(lo, hi, shapes, obj, shape);
+        if (!_any_shift || obj == 0 || !in_blitz()) { return rv; }
+        string? id = BlitzHud.SpriteGroup(lo);
+        if (id == null) { return rv; }
+        int g = ReferenceEquals(id, UiGroups.BlitzScore)
+            ? (_gid_blitz_score < 0 ? _gid_blitz_score = gid(id) : _gid_blitz_score)
+            : (_gid_blitz_plates < 0 ? _gid_blitz_plates = gid(id) : _gid_blitz_plates);
+        float dx = BlitzHud.SpriteDx(_shifts[g]);
+        if (dx == 0f) { return rv; }
+        RenderDataFn rd = _render_data ??= at<RenderDataFn>(OFF_VFX_RENDER_DATA).fnptr!;
+        for (int k = 0; k < 60000; k += 10000) {
+            float* m = (float*)rd(lo + k, hi);
+            if (m != null) { m[0xc] += dx; }
+        }
+        return rv;
+    }
+
+    // ---- field minimap ----
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_guide_screen(nint guide, float* scale, float* offset) {
+        at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr!(guide, scale, offset);
+        float dx = _minimap_dx;
+        if (dx != 0f && offset != null) { offset[0] += MinimapAnchor.GuideDx(dx); }
+    }
+}

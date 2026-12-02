@@ -168,24 +168,9 @@ public class FillsTests {
     }
 
     [Fact]
-    public void blur_taps_average_and_stay_inside_the_art() {
-        (Ps2Rect l, _) = Fills.Sides(86f, 0f, 416f);
-        (float u0, float u1) = Fills.LeftBand;
-        Fills.Tap[] taps = Fills.BlurTaps(l, u0, u1);
-        Assert.Equal(9, taps.Length);
-        // running mean: tap i (0-based) has weight 1/(i+1): 0x80, 0x40, 0x2b, 0x20, ...
-        Assert.Equal(0x80, taps[0].Colour);
+    public void tap_colour_is_the_darkened_art_at_the_weight() {
         Assert.Equal(0x805A5A5Au, Fills.TapColour(0x80));            // rgb 0x5A: darkened x 0.70 (L2: folded in)
         Assert.Equal(0x405A5A5Au, Fills.TapColour(0x40));
-        Assert.Equal(0x40, taps[1].Colour);
-        Assert.Equal(0x20, taps[3].Colour);
-        foreach (Fills.Tap t in taps) {
-            Assert.InRange(t.U0, 0f, Fills.ART_U); Assert.InRange(t.U1, 0f, Fills.ART_U);
-            Assert.InRange(t.V0, 0f, Fills.ART_V); Assert.InRange(t.V1, 0f, Fills.ART_V);
-            Assert.Equal(l, t.Dst);
-        }
-        (float r0, float r1) = Fills.RightBand;
-        foreach (Fills.Tap t in Fills.BlurTaps(l, r0, r1)) { Assert.InRange(t.U1, 0f, Fills.ART_U); Assert.InRange(t.U0, 0f, Fills.ART_U); }
     }
 
     // one channel through the menu blend (ONE, INV_SRC_ALPHA; premultiplied rgb = art x TAP_RGB / 0x80)

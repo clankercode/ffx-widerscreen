@@ -1,0 +1,31 @@
+{
+    "version": 1,
+    "default": "standard",
+    "tiers": {
+        "Xertrov.Widerscreen.WiderscreenModule.mode": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.render.width": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.render.height": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.render.aspect": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.ui.anchor": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.ui.spread.auto": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.fix.resolution": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.fix.wide3d": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.fix.ui": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.fix.fills": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.fix.videopage": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.ui.spread": "advanced",
+        "Xertrov.Widerscreen.WiderscreenModule.ui.spread.21x9": "advanced",
+        "Xertrov.Widerscreen.WiderscreenModule.ui.spread.32x9": "advanced",
+        "Xertrov.Widerscreen.WiderscreenModule.render.aspect_w": "advanced",
+        "Xertrov.Widerscreen.WiderscreenModule.render.aspect_h": "advanced",
+        "Xertrov.Widerscreen.WiderscreenModule.readout.imgui": "advanced",
+        "Xertrov.Widerscreen.WiderscreenModule.dev.hook_timing": "dev",
+        "Xertrov.Widerscreen.WiderscreenModule.dev.probe.movie_text_dy": "dev",
+        "Xertrov.Widerscreen.WiderscreenModule.fills.menubg.blur": "dev",
+        "Xertrov.Widerscreen.WiderscreenModule.fills.menubg.scale_x": "dev",
+        "Xertrov.Widerscreen.WiderscreenModule.fills.menubg.scale_y": "dev",
+        "Xertrov.Widerscreen.WiderscreenModule.fills.menubg.rotate": "dev",
+        "Xertrov.Widerscreen.WiderscreenModule.fills.menubg.offset_x": "dev",
+        "Xertrov.Widerscreen.WiderscreenModule.fills.menubg.offset_y": "dev"
+    }
+}

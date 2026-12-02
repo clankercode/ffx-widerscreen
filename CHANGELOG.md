@@ -29,12 +29,29 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 - Public API v1.1: policy reason `Wide3DFixOff`.
 - Unstretched UI (`fix.ui`, default on): in a wide 3D scene the 2D UI keeps its 16:9 size and shape, centred. The
   field minimap's panel, map and markers stay together in the centred box. Target cursors and other UI pinned to 3D
-  points (damage numbers, enemy limit bars) follow their actors across the whole wide view, and damage numbers and
-  limit bars past the old 16:9 edges are drawn instead of hidden. With `fix.ui` off the UI is stretched as before
+  points (damage numbers, enemy limit bars) follow their actors across the whole wide view, and damage numbers past
+  the old 16:9 edges are drawn instead of hidden (enemy limit bars there should be too; not yet seen in a side strip). With `fix.ui` off the UI is stretched as before
   and the minimap camera keeps the game's 16:9.
 - Full-screen fills (`fix.fills`, default on; needs `fix.ui`): the main-menu and message-window dims and the
   flashback/dream filter (sepia, grain, vignette) cover the whole wide window; the menu background art stays
   centred with blurred, darkened sides that fade with it; the Esc menu's backdrop is extended over the side strips.
+- HUD anchored to the screen edges: in a wide 3D scene the battle command window and help band move toward the left
+  edge, the party list and turn order toward the right, the field minimap to its own corner, the blitzball player
+  plates, TIME/score box and minimap right (from the first frame of a match) and the narration and command lists left, and the autosave icon to the bottom
+  right. Each group keeps its pixels (whole-pixel shifts). Everything else (message and choice windows, menus,
+  subtitles, Overdrive timers, the Jecht Shot prompt) stays centred. How far they move: `ui.spread.auto` (default
+  on) uses 0.75 at 21:9 easing to 0.5 at 32:9 (`ui.spread.21x9`, `ui.spread.32x9`); with it off, `ui.spread` (0 =
+  everything in the centred 16:9 box, 1 = at the edges). `ui.anchor = centre16x9` keeps everything centred. Applies
+  at once.
+- The menu background beside the centred menu page is now the art itself, scaled up uniformly to fill the width,
+  blurred and darkened (it replaces the stretched edge bands). Developer settings `fills.menubg.*` (blur, extra scale,
+  rotation, offset) apply at once.
+- Public API v1.2, additive: the layout layer `IWiderscreenLayout` (register a `UiLayoutCallback` to move, rescale,
+  re-anchor or hide a UI group; `GetPlacement` reports what is applied, `IsPlaced` which groups are placed),
+  `UiPlacement` (with `IsApplied`), `UiLayoutContext`, `VerticalAnchor`, and seven group ids (`battle.info`,
+  `battle.simple_help`, `system.autosave_icon`, `blitz.plates`, `blitz.score`, `blitz.narration`, `blitz.choices`).
+  `battle.help`'s natural anchor is now left (with the command window; it was centre).
+- `settings.tiers.json` next to the manifest: each setting tagged standard, advanced or dev for settings UIs.
 
 ### Fixed
 

@@ -11,8 +11,8 @@ namespace Xertrov.Widerscreen.Api;
 ///     at runtime (the constants here are baked into the consumer at compile time).</summary>
 public static class ApiVersion {
     public const int Major = 1;
-    public const int Minor = 1;
-    public const string Text = "1.1";
+    public const int Minor = 2;
+    public const string Text = "1.2";
 }
 
 /// <summary>A size in pixels (or units of a UI space).</summary>
