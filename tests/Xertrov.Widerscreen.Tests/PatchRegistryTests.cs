@@ -390,6 +390,28 @@ public class PatchRegistryTests {
         Assert.Contains("if (kind == PatchKind.Code) { FlushInstructionCache", writer);
     }
 
+    [Fact]
+    public void a_null_consumer_owner_is_an_argument_error() {
+        var (reg, _, _) = Widerscreen();
+        Assert.ThrowsAny<ArgumentException>(() => reg.Register(Req("mymod.patch", 0x00500000, [0xCC], [0x90], null!)));
+    }
+
+    [Fact]
+    public void a_null_consumer_purpose_is_an_argument_error_before_writing() {
+        var (reg, ram, _) = Widerscreen();
+        PatchRequest request = Req("mymod.patch", 0x00500000, [0xCC], [0x90]) with { Purpose = null! };
+        Assert.ThrowsAny<ArgumentException>(() => reg.Register(request));
+        Assert.Empty(ram.Writes);
+    }
+
+    [Fact]
+    public void find_can_cross_the_top_of_the_uint_range_without_wrapping() {
+        var mem = new Ram { ImageSize = uint.MaxValue - BASE };
+        var registry = new PatchRegistry(mem, new Log());
+        using var h = registry.Register(Req("mymod.high", 0xfffffff0, [0xCC], [0x90]));
+        Assert.Equal(h.Info.Id, registry.Find(0xffffffef, 32)?.Id);
+    }
+
     // ---- bad requests ----
 
     [Fact]
