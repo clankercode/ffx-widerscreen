@@ -14,15 +14,18 @@ T Coordinates static class
 M Coordinates const double GameSixteenByNine
 M Coordinates static float AnchorOffset(ScreenLayout, Anchor, UiSpace)
 M Coordinates static int AnchorOffsetPx(ScreenLayout, Anchor)
+M Coordinates static PointF AnchorShiftPx(ScreenLayout, Anchor, VerticalAnchor, float)
 M Coordinates static RectI Box16x9(SizeI)
 M Coordinates static PointF Convert(PointF, UiSpace, UiSpace)
 M Coordinates static SizeI Fit16x9(SizeI)
 M Coordinates static RectI FitAspect(SizeI, double)
+M Coordinates static PointF FromScreen(ScreenLayout, UiSpace, PointF, Anchor, VerticalAnchor, float)
 M Coordinates static PointF FromScreen(ScreenLayout, UiSpace, PointF, optional Anchor)
 M Coordinates static RectI OutputViewport(SizeI)
 M Coordinates static RectI OutputViewport(SizeI, float)
 M Coordinates static PointF Scale(ScreenLayout, UiSpace)
 M Coordinates static SizeI SpaceSize(UiSpace)
+M Coordinates static PointF ToScreen(ScreenLayout, UiSpace, PointF, Anchor, VerticalAnchor, float)
 M Coordinates static PointF ToScreen(ScreenLayout, UiSpace, PointF, optional Anchor)
 M Coordinates static bool WiderThan16x9(SizeI)
 T IWiderscreen interface

@@ -141,7 +141,8 @@ public static class Coordinates {
         return new PointF(box.X + p.X * box.W / s.W + dx, box.Y + p.Y * box.H / s.H);
     }
 
-    /// <summary>The inverse of <see cref="ToScreen"/> (same layout, space and anchor).</summary>
+    /// <summary>The inverse of <see cref="ToScreen(ScreenLayout, UiSpace, PointF, Anchor)"/> (same layout, space and
+    ///     anchor).</summary>
     public static PointF FromScreen(ScreenLayout layout, UiSpace space, PointF screen, Anchor anchor = Anchor.Centre) {
         float dx = AnchorOffsetPx(layout, anchor);
         if (space == UiSpace.Screen) { return new PointF(screen.X - dx, screen.Y); }
@@ -157,5 +158,73 @@ public static class Coordinates {
         if (space == UiSpace.Screen) { return new PointF(1, 1); }
         SizeI s = SpaceSize(space);
         return new PointF((float)layout.Box16x9.W / s.W, (float)layout.Box16x9.H / s.H);
+    }
+
+    // ---- API 1.4: anchors on both axes at any spread (design 2.2) ----
+    // The members above keep "spread 1, horizontal only". An overlay placed with the three below, at
+    // IWiderscreenLayout.UiSpread, lands where widerscreen places its own groups, tall pictures included.
+
+    /// <summary>Widerscreen's pixel rounding: to the nearest whole pixel, half away from zero. The rule a group's own
+    ///     shift is snapped with (<c>GroupShift.Snap</c>, which calls this).</summary>
+    internal static double RoundPx(double px) => Math.Round(px, MidpointRounding.AwayFromZero);
+
+    private static float SnapPx(double px) {
+        double r = RoundPx(px);
+        return r == 0.0 ? 0f : (float)r;                  // also turns -0 into 0
+    }
+
+    /// <summary>The shift widerscreen gives a UI group with anchors <paramref name="x"/> and <paramref name="y"/> at
+    ///     <paramref name="spread"/>, in screen pixels (API 1.4): the group's own arithmetic. Per axis it is the spread
+    ///     times how far the UI reaches past the 16:9 box on the anchored side, in UI units, rounded to a whole pixel
+    ///     half away from zero (the group's shift maths, <c>GroupShift.Resolve</c>; so an overlay moved by it sits on the same pixel as
+    ///     a group with these anchors). Zero for a centre anchor, for spread 0, with
+    ///     <see cref="UiAnchorMode.Centre16x9"/>, and wherever the UI region is the 16:9 box (a picture without the UI
+    ///     fix, dependency-only mode). With a custom aspect the region is the output copy's own fit, which can be a
+    ///     pixel off the scene target the groups are shifted by. Pass <see cref="IWiderscreenLayout.UiSpread"/> for the
+    ///     spread in force (widerscreen's own is 0..1; this does not clamp). A spread that is not a number, or
+    ///     infinite, counts as 0. Pure, any thread. It lives in the loaded dll, so check
+    ///     <see cref="IWiderscreen.ApiMinor"/> &gt;= 4 before calling it.</summary>
+    public static PointF AnchorShiftPx(ScreenLayout layout, Anchor x, VerticalAnchor y, float spread) {
+        // The UI region is the 16:9 box: nothing is widened (a pillarboxed picture, dependency-only mode), and the
+        // module shifts no group then
+        if (layout.AnchorMode == UiAnchorMode.Centre16x9 || layout.UiRegion.W <= 0 || layout.UiRegion.H <= 0
+            || layout.UiRegion == layout.Box16x9 || float.IsInfinity(spread) || float.IsNaN(spread)) {
+            return new PointF(0f, 0f);
+        }
+        // The group's arithmetic (GroupShift.Resolve) over the UI region's size: while the UI is widened the region is
+        // where the output copy puts the scene target, which is the render size itself for render.aspect = window
+        SizeI target = layout.UiRegion.Size;
+        (float ex, float ey) = SpreadMath.Extent(target);
+        float ppu = SpreadMath.PixelsPerUnit(target);
+        float raw_x = spread * UiAnchors.Sign(x) * ex;     // floats, as the group's raw shift in UI units
+        float raw_y = spread * UiAnchors.Sign(y) * ey;
+        return new PointF(SnapPx(raw_x * (double)ppu), SnapPx(raw_y * (double)ppu));
+    }
+
+    /// <summary>A point in <paramref name="space"/> to screen pixels, moved as a group with anchors <paramref name="x"/>
+    ///     and <paramref name="y"/> at <paramref name="spread"/> is (API 1.4): the UI space covers the 16:9 box, then
+    ///     <see cref="AnchorShiftPx"/> is added. <see cref="UiSpace.Screen"/> in gives the point plus that shift. With
+    ///     <see cref="VerticalAnchor.Centre"/> and spread 1 it is the 1.0 overload with <paramref name="x"/> as its
+    ///     anchor, to the pixel (at a size where the 16:9 box leaves an odd pixel at one side the two can differ by
+    ///     that pixel: the 1.0 shift counts the box's whole-pixel edges, this one follows the UI camera, as the groups
+    ///     do). Pure, any thread (API 1.4: check <see cref="IWiderscreen.ApiMinor"/> first).</summary>
+    public static PointF ToScreen(ScreenLayout layout, UiSpace space, PointF p, Anchor x, VerticalAnchor y, float spread) {
+        PointF d = AnchorShiftPx(layout, x, y, spread);
+        if (space == UiSpace.Screen) { return new PointF(p.X + d.X, p.Y + d.Y); }
+        RectI box = layout.Box16x9;
+        SizeI s = SpaceSize(space);
+        return new PointF(box.X + p.X * box.W / s.W + d.X, box.Y + p.Y * box.H / s.H + d.Y);
+    }
+
+    /// <summary>The inverse of the 1.4 <see cref="ToScreen(ScreenLayout, UiSpace, PointF, Anchor, VerticalAnchor, float)"/>
+    ///     (same layout, space, anchors and spread): screen pixels back to <paramref name="space"/>. Pure, any thread
+    ///     (API 1.4: check <see cref="IWiderscreen.ApiMinor"/> first).</summary>
+    public static PointF FromScreen(ScreenLayout layout, UiSpace space, PointF screen, Anchor x, VerticalAnchor y, float spread) {
+        PointF d = AnchorShiftPx(layout, x, y, spread);
+        if (space == UiSpace.Screen) { return new PointF(screen.X - d.X, screen.Y - d.Y); }
+        RectI box = layout.Box16x9;
+        if (box.W <= 0 || box.H <= 0) { return new PointF(0, 0); }
+        SizeI s = SpaceSize(space);
+        return new PointF((screen.X - d.X - box.X) * s.W / box.W, (screen.Y - d.Y - box.Y) * s.H / box.H);
     }
 }

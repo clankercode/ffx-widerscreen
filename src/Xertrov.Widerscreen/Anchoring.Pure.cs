@@ -265,10 +265,11 @@ internal readonly record struct GroupShift(float Dx, float Dy, float Scale, floa
                               UiAnchors.Sign(p.VerticalAnchor) * SpreadMath.UI_H / 2f, false);
     }
 
-    /// <summary>A shift in UI units rounded to whole screen pixels (0 stays exactly 0).</summary>
+    /// <summary>A shift in UI units rounded to whole screen pixels (0 stays exactly 0), with widerscreen's rounding rule
+    ///     (<see cref="Coordinates.RoundPx"/>), which the public <see cref="Coordinates.AnchorShiftPx"/> uses too.</summary>
     public static float Snap(float units, float px_per_unit) {
         if (units == 0f || !(px_per_unit > 0f)) { return units == 0f ? 0f : units; }
-        double px = Math.Round(units * (double)px_per_unit, MidpointRounding.AwayFromZero);
+        double px = Coordinates.RoundPx(units * (double)px_per_unit);
         return px == 0.0 ? 0f : (float)(px / px_per_unit);
     }
 }
