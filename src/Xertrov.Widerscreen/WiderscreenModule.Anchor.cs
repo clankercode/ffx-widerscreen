@@ -28,9 +28,8 @@
 // Deferred draws: TOBtlSetCurPos 0x008999f0 queues hand cursors (4 slots at 0x0133f7b4, count i16 0x0133d6f0);
 //   each queued slot is tagged with the group current at queue time, and TOMakePktShapeCursor 0x008feb00, while
 //   TOBtlDrawCursors 0x008930f0 runs it for slot n, draws under slot n's tag.
-// Minimap (field.minimap; anchor from scene +0x74: 1/2 left, 3/4 right): rcbgGuideGetScreen 0x0091da30's x offset
-//   (panel, grid, markers, fog) moves by dx x 512/1920 x 4/3 guide units; the scissor x (step 4's getter hook) and
-//   the 3D content's clip translation move by the same dx.
+// Minimap (field.minimap): native guide positions and type selection stay stock. Tk geometry and the separately
+//   generated fog move after conversion to UI units; the scissor and 3D projection carry the same shift.
 
 using Xertrov.Widerscreen.Api;
 
@@ -46,7 +45,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private const nint OFF_DRAW_CURSORS     = 0x4930F0; // 0x008930f0 TOBtlDrawCursors, cdecl()
     private const nint OFF_SHAPE_CURSOR     = 0x4FEB00; // 0x008feb00 TOMakePktShapeCursor, cdecl(kind, x, y)
     private const nint OFF_GUIDE_UPDATE     = 0x51DA80; // 0x0091da80 rcbgGuideUpdateEx, cdecl(guide, show)
-    private const nint OFF_GUIDE_SCREEN     = 0x51DA30; // 0x0091da30 rcbgGuideGetScreen, cdecl(guide, &scale, &offset)
+    private const nint OFF_VFX_RECTS         = 0x31A330; // 0x0071a330 updateVFXRenderDataRects, cdecl(lo, hi, rects) -> int
+    private const nint OFF_PPP_PROGRAM       = 0x1F0FD20; // 0x0230fd20 g_pppCurrentProgram (i32)
     private const nint OFF_CUR_POS_COUNT    = 0xF3D6F0; // 0x0133d6f0 i16 queued cursor count
     private const nint OFF_IGGY_MENU_VIEWPORT = 0x628F40; // 0x00a28f40 IggyMenu_setViewport, thiscall(menu; x, y, w, h) ret 0x10
     private const int SCENE_AUTOSAVE_MENU = 0x10DDC;          // PhyreScene_showAutoSavingPrompt 0x0066f480's chocobo.swf IggyMenu*
@@ -61,7 +61,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int Int3Fn(int a, int b, int c);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void FontDrawFn(nint rec, nint name, float x, float y, int slot);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate nint VertexInfoFn(nint mgr, nint name, int kind);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate void GuideScreenFn(nint guide, float* scale, float* offset);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]    private delegate int VfxRectsFn(int lo, int hi, nint rects);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate int IggyMenuViewportFn(nint menu, int x, int y, int w, int h);
 
     /// <summary>One hooked placing function: which group it marks and its hook. Kept alive here (the delegates are
@@ -86,9 +86,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
                                              UiAnchorMode AnchorMode, bool Hooks, bool MovieText);
     private AnchorKey? _shift_key;
     private volatile float _spread_in_force;
-    private float _minimap_dy, _minimap_dy_applied;
+    private float _minimap_dy;
     private float _minimap_dx;                              // UI units, field.minimap's x shift now
-    private float _minimap_dx_applied;                      // what the minimap camera's projection carries
+    private MinimapOffset? _minimap_offset_applied;        // what the minimap camera's projection carries
     private volatile int _autosave_dy_px;
     private int _autosave_dy_applied;
     private volatile int _autosave_dx_px;                   // system.autosave_icon's shift in window pixels (Iggy)
@@ -103,7 +103,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private Int0Fn? _btl_window_next, _draw_cursors_next;
     private Int3Fn? _seq_draw_next, _set_cur_pos_next, _shape_cursor_next;
     private IggyMenuViewportFn? _iggy_menu_viewport_next;
-    private GuideScreenFn? _guide_screen_next;
+    private VfxRectsFn? _vfx_rects_next;
+    private nint _active_guide;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void GuideUpdateFn(nint guide, int show);
     private GuideUpdateFn? _guide_update_next;
     private int _gid_minimap;
@@ -143,7 +144,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
                && at<Int3Fn>(OFF_SET_CUR_POS).hook(this, h_set_cur_pos)
                && at<Int0Fn>(OFF_DRAW_CURSORS).hook(this, h_draw_cursors)
                && at<Int3Fn>(OFF_SHAPE_CURSOR).hook(this, h_shape_cursor)
-               && at<GuideScreenFn>(OFF_GUIDE_SCREEN).hook(this, h_guide_screen)
+               && at<VfxRectsFn>(OFF_VFX_RECTS).hook(this, h_vfx_rects)
                && at<GuideUpdateFn>(OFF_GUIDE_UPDATE).hook(this, h_guide_update)
                && at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).hook(this, h_iggy_menu_viewport)
                && at<AtelShpFn>(OFF_VFX_ATEL_SHP).hook(this, h_atel_shp);
@@ -252,7 +253,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         need(at<Int0Fn>(OFF_DRAW_CURSORS).chain_from(h_draw_cursors).fnptr != null, "TOBtlDrawCursors 0x008930f0");
         need(at<Int3Fn>(OFF_SHAPE_CURSOR).chain_from(h_shape_cursor).fnptr != null, "TOMakePktShapeCursor 0x008feb00");
         need(at<GuideUpdateFn>(OFF_GUIDE_UPDATE).chain_from(h_guide_update).fnptr != null, "rcbgGuideUpdateEx 0x0091da80");
-        need(at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr != null, "rcbgGuideGetScreen 0x0091da30");
+        need(at<VfxRectsFn>(OFF_VFX_RECTS).chain_from(h_vfx_rects).fnptr != null, "updateVFXRenderDataRects 0x0071a330");
         need(at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).chain_from(h_iggy_menu_viewport).fnptr != null, "IggyMenu_setViewport 0x00a28f40");
         need(at<AtelShpFn>(OFF_VFX_ATEL_SHP).chain_from(h_atel_shp).fnptr != null, "updateVFXRenderDataAtelShp 0x007196f0");
         foreach (GroupHook g in _group_hooks) {
@@ -457,7 +458,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     ///     camera hook writes it on every camera set while the UI fix applies, via apply_minimap_offset).</summary>
     private void update_minimap_offset(byte* scene, SizeI target) {
         update_autosave_icon(scene);
-        if (scene == null || !_minimap_widened || (_minimap_dx == _minimap_dx_applied && _minimap_dy == _minimap_dy_applied)) { return; }
+        if (scene == null || !_minimap_widened || minimap_offset(scene) == _minimap_offset_applied) { return; }
         apply_minimap_offset(scene, target);
     }
 
@@ -524,9 +525,12 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         int first = r.Value.Start;
         if (_measure_ui) { measure_tk(g, v + first * 3); }
         GroupShift shift = _shifts[g];
-        // The minimap guide already moves when rcbgGuideGetScreen is called, unlike regular Tk groups.
         if (g == _gid_minimap) {
-            if (_ui_active) { clip_stock_quad(h, first, 1, 1, -_minimap_dx, -_minimap_dy); }
+            if (_ui_active) {
+                var uv = h[6] == 0 ? Span<float>.Empty : new Span<float>((float*)h[6] + first * 2, 8);
+                var rgba = h[5] == 0 ? Span<float>.Empty : new Span<float>((float*)h[5] + first * 4, 16);
+                MinimapAnchor.PlaceGuideQuad(new Span<float>(v + first * 3, 12), uv, rgba, _minimap_dx, _minimap_dy);
+            }
             return;
         }
         if (_ui_active) { clip_stock_quad(h, first, 1, 1, 0, 0); }
@@ -661,7 +665,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         // Only edit geometry rebuilt by this call. Bit 3 reuses a dynamic buffer without rewriting its vertices.
         byte* shape_record = shapes == 0 ? null : (byte*)shapes + *(short*)(shapes + 0x10 + (ushort)shape * 8);
         bool fresh = shape_record != null && (*shape_record & 8) == 0;
-        RenderDataFn rd = _render_data ??= at<RenderDataFn>(OFF_VFX_RENDER_DATA).fnptr!;
+        RenderDataFn rd = vfx_render_data();
         for (int k = 0; k < 60000; k += 10000) {
             float* m = (float*)rd(lo + k, hi);
             if (m != null) {
@@ -673,23 +677,29 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         return rv;
     }
 
+    private RenderDataFn vfx_render_data() => _render_data ??= at<RenderDataFn>(OFF_VFX_RENDER_DATA).fnptr!;
+
     // ---- field minimap ----
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_guide_update(nint guide, int show) {
         var next = _guide_update_next ??= at<GuideUpdateFn>(OFF_GUIDE_UPDATE).chain_from(h_guide_update).fnptr!;
         if (!_ui_active && !_measure_ui) { next(guide, show); return; }
+        nint outer = _active_guide;
+        _active_guide = guide;
         push(_gid_minimap);
-        try { next(guide, show); } finally { pop(); }
+        try { next(guide, show); } finally { pop(); _active_guide = outer; }
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    private void h_guide_screen(nint guide, float* scale, float* offset) {
-        (_guide_screen_next ??= at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr!)(guide, scale, offset);
-        float dx = _minimap_dx;
-        if (offset != null) {
-            if (dx != 0f) { offset[0] += MinimapAnchor.GuideDx(dx); }
-            if (_minimap_dy != 0f) { offset[1] += MinimapAnchor.GuideDy(_minimap_dy); }
-        }
+    private int h_vfx_rects(int lo, int hi, nint rects) {
+        int result = (_vfx_rects_next ??= at<VfxRectsFn>(OFF_VFX_RECTS).chain_from(h_vfx_rects).fnptr!)(lo, hi, rects);
+        if (result == 0 || !_ui_active || _active_guide == 0 || (_minimap_dx == 0 && _minimap_dy == 0)) { return result; }
+        // rcbgGuideUpdateWalk (0x0091ecb0) identifies the fog by (program, guide + sign(program)). The successful
+        // rect update has just copied its stock matrix to the render record. Move it before graphicVFX2DUpdate.
+        if (hi != _active_guide + (lo >> 31) || lo != *FhUtil.ptr_at<int>(OFF_PPP_PROGRAM)) { return result; }
+        float* data = (float*)vfx_render_data()(lo, hi);
+        if (data != null) { data[12] += _minimap_dx; data[13] += _minimap_dy; }
+        return result;
     }
 }

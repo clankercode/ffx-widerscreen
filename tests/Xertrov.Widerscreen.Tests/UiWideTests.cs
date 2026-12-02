@@ -174,7 +174,6 @@ public class BlitzTallMinimapTests {
         Assert.Equal(VerticalAnchor.Bottom, UiAnchors.MinimapVertical(type, true));
         Assert.Equal(0f, MinimapAnchor.TallProjM21(new SizeI(1920, 1080), type, true, 1, 0));
         Assert.Equal(0.04197531f, MinimapAnchor.TallProjM21(new SizeI(1440, 1080), type, true, 4.0 / 3, 72), 6);
-        Assert.Equal(27.733333f, MinimapAnchor.GuideDy(72), 5);
     }
 }
 
