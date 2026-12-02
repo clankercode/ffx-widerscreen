@@ -413,6 +413,15 @@ public class GameSideAddressTests {
     }
 
     [Fact]
+    public void battle_digits_expand_only_the_inherited_full_band_clip() {
+        // TODrawBtlWindow sets (0,0,512,416) before TOBtlDrawDamageValue2 (0x00893290).
+        string source = Ui();
+        Assert.Contains("OFF_DRAW_DAMAGE     = 0x493290", source);
+        Assert.Contains("at<VoidFn>(OFF_DRAW_DAMAGE).hook(this, h_draw_damage)", source);
+        Assert.Matches(@"(?s)private void h_draw_damage\(\).*?if \(!_ui_active.*?\).*?return;.*?if \(box\[0\] != 0.*?box\[3\] != 416\).*?return;.*?try \{ orig\(\); \}.*?finally \{.*?box\[0\] = 0; box\[1\] = 0; box\[2\] = 512; box\[3\] = 416;", source);
+    }
+
+    [Fact]
     public void cull_immediates_point_at_the_cmp_operands() {
         string s = Ui();
         Assert.Contains("OFF_CULL_COUNTER    = 0x39F7F8", s);   // 0x0079f7f7 3d 09 02 00 00

@@ -73,6 +73,7 @@ public sealed unsafe partial class WiderscreenModule {
     private const nint OFF_IS_ESC_MENU     = 0x23DA80; // 0x0063da80 graphicIsEscMenuActive, cdecl() -> int
     private const nint OFF_CULL_COUNTER_Y = 0x39F802;  // 0079f801 cmp eax, 0x1b1 / ja
     private const nint OFF_CULL_POPUP_Y   = 0x39F957;  // 0079f955 cmp edi, 0x1a0 / jg
+    private const nint OFF_DRAW_DAMAGE     = 0x493290; // 0x00893290 TOBtlDrawDamageValue2, cdecl()
     private const nint OFF_DRAW_ENEMY_LIMIT = 0x4933C0; // 008933c0 TOBtlDrawEnemyLimit, cdecl()
     private const nint OFF_TK_SCISSOR_BOX = 0x14716F8; // 0x018716f8 four f32 scissor edges
     private const nint OFF_TK_SCISSOR = 0x4FDEE0;     // 008fdee0 TOMakePktScissor, cdecl(x0,y0,x1,y1)
@@ -165,6 +166,7 @@ public sealed unsafe partial class WiderscreenModule {
                  && at<SceneIntFn>(OFF_MM_TOP).hook(this, h_mm_top)
                  && at<ProjectFn>(OFF_PROJECT_3D).hook(this, h_project)
                  && at<VoidFn>(OFF_MS_NUMBER_DRAW).hook(this, h_number_draw)
+                 && at<VoidFn>(OFF_DRAW_DAMAGE).hook(this, h_draw_damage)
                  && at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).hook(this, h_limit_bar_flag)
                  && at<VoidFn>(OFF_DRAW_ENEMY_LIMIT).hook(this, h_draw_enemy_limit)
                  && at<TkScissorFn>(OFF_TK_SCISSOR).hook(this, h_tk_scissor);
@@ -186,6 +188,7 @@ public sealed unsafe partial class WiderscreenModule {
           + (at<SceneIntFn>(OFF_MM_TOP).chain_from(h_mm_top).fnptr != null ? "" : " getMinimapViewportTop 0x0065e4a0")
           + (at<ProjectFn>(OFF_PROJECT_3D).chain_from(h_project).fnptr != null ? "" : " Project3DPointOntoScreen 0x006526a0")
           + (at<VoidFn>(OFF_MS_NUMBER_DRAW).chain_from(h_number_draw).fnptr != null ? "" : " MsNumberDrawProcess 0x0079f660")
+          + (at<VoidFn>(OFF_DRAW_DAMAGE).chain_from(h_draw_damage).fnptr != null ? "" : " TOBtlDrawDamageValue2 0x00893290")
           + (at<LimitBarFlagFn>(OFF_LIMIT_BAR_FLAG).chain_from(h_limit_bar_flag).fnptr != null ? "" : " MsGetChrLimitBarFlag 0x00795250")
           + (at<VoidFn>(OFF_DRAW_ENEMY_LIMIT).chain_from(h_draw_enemy_limit).fnptr != null ? "" : " TOBtlDrawEnemyLimit 0x008933c0")
           + (at<TkScissorFn>(OFF_TK_SCISSOR).chain_from(h_tk_scissor).fnptr != null ? "" : " TOMakePktScissor 0x008fdee0");
@@ -500,6 +503,28 @@ public sealed unsafe partial class WiderscreenModule {
             _limit_unclipped_y = null;
             *bar_x = LimitBarCull.Unbias(*bar_x, saved, bias);
         }
+    }
+
+    private VoidFn? _draw_damage_next;
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_draw_damage() {
+        VoidFn orig = _draw_damage_next ??= at<VoidFn>(OFF_DRAW_DAMAGE).chain_from(h_draw_damage).fnptr!;
+        if (!_ui_active || (_cull_bias == 0 && _cull_y_bias == 0) || *FhUtil.ptr_at<short>(OFF_DMG_REC_COUNT) <= 0) {
+            orig();
+            return;
+        }
+        // TODrawBtlWindow sets the stock box before the damage pass. The digit packet builder clips against it
+        // before emitting geometry. Leave any other clip alone; keep the expansion out of later battle UI draws.
+        float* box = FhUtil.ptr_at<float>(OFF_TK_SCISSOR_BOX);
+        if (box[0] != 0 || box[1] != 0 || box[2] != 512 || box[3] != 416) {
+            orig();
+            return;
+        }
+        box[0] = -_cull_bias; box[1] = -_cull_y_bias;
+        box[2] = 512 + _cull_bias; box[3] = 416 + _cull_y_bias;
+        try { orig(); }
+        finally { box[0] = 0; box[1] = 0; box[2] = 512; box[3] = 416; }
     }
 
     private VoidFn? _draw_enemy_limit_next;
