@@ -6,7 +6,8 @@ data types and small interfaces that the live module implements; this page is it
 
 Every code example here is a line of the sample mod in [`samples/`](../samples/Xertrov.Widerscreen.Sample), so the
 repository's build compiles all of them, and a test fails when this page and the sample drift apart. The sample is
-one file, `SampleModule.cs`, and is small enough to read whole: start there, and come back for the rules.
+one file, `SampleModule.cs`, and is small enough to read whole: start there, and come back for the rules. Its
+[README](../samples/README.md) says how to build and install it, and what its settings do.
 
 1. [Overview](#1-overview): versions and threads
 2. [Referencing Widerscreen](#2-referencing-widerscreen): the compile-only reference, and what to do without it
@@ -545,6 +546,9 @@ private void register_a_patch(IWiderscreen ws) {
     _logger.Info($"patch {info.Id} (owner {info.Owner}): {info.Status}");
 }
 ```
+
+The registration in that example is behind the sample's `sample.patch_demo` switch (off by default): the `Find`
+half runs always, and writes nothing.
 
 ### Looking before you patch
 
