@@ -32,14 +32,11 @@ internal static class UiMath {
     public const float PS2_W = 512f, PS2_H = 416f;
 
     /// <summary>Whether the UI fix applies: mode full, fix.ui on, the applied policy wide and the scene target wider
-    ///     than 16:9. Otherwise every UI change is undone (stock).</summary>
+    ///     or taller than 16:9. Otherwise every UI change is undone (stock). (Step 6c also had a "fix.ui on, whatever
+    ///     the picture" switch for the FMV subtitle; step 7 removed it: the layout callbacks run in every picture and
+    ///     mode while the writer hooks are installed, design 2.7.)</summary>
     public static bool Active(WsConfig cfg, bool wide, SizeI target) =>
         cfg.Mode == WiderscreenMode.Full && cfg.FixUi && wide && !target.IsEmpty && Wide3DMath.Ratio(target) != Wide3DMath.SIXTEEN_BY_NINE_F32;
-
-    /// <summary>Whether the UI fix is switched on in full mode, whatever the picture (step 6c). The FMV subtitle's
-    ///     group is placed by it while a movie plays, when <see cref="Active"/> is false because movies are
-    ///     pillarboxed; only what a consumer asks for applies then (the extents are 0).</summary>
-    public static bool UiFixOn(WsConfig cfg) => cfg.Mode == WiderscreenMode.Full && cfg.FixUi;
 
     /// <summary>The UI cameras' aspect: the target's (f32 W / H) while active, else the game's own f32 16/9.</summary>
     public static float CameraAspect(bool active, SizeI target) =>

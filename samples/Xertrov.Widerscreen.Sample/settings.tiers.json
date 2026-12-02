@@ -1,0 +1,11 @@
+{
+    "version": 1,
+    "default": "standard",
+    "tiers": {
+        "Xertrov.Widerscreen.Sample.SampleModule.sample.move_hud": "standard",
+        "Xertrov.Widerscreen.Sample.SampleModule.sample.pillarbox_room": "standard",
+        "Xertrov.Widerscreen.Sample.SampleModule.sample.overlay": "standard",
+        "Xertrov.Widerscreen.Sample.SampleModule.sample.quad_counter": "dev",
+        "Xertrov.Widerscreen.Sample.SampleModule.sample.patch_demo": "dev"
+    }
+}

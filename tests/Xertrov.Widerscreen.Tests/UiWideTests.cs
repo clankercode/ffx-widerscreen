@@ -808,15 +808,21 @@ public class DreamTests {
 }
 
 public class UiFixSwitchTests {
+    // Step 7 (L1): the UI fix itself is on only in full mode, with fix.ui on, and for a wide or tall target. The
+    // layout callbacks no longer depend on it (design 2.7): they run in every picture and mode while the writer hooks
+    // are installed (see LayoutScopeTests).
     [Theory]
-    [InlineData(WiderscreenMode.Full, true, true)]
-    [InlineData(WiderscreenMode.Full, false, false)]
-    [InlineData(WiderscreenMode.DependencyOnly, true, false)]
-    [InlineData(WiderscreenMode.DependencyOnly, false, false)]
-    public void ui_fix_is_on_in_full_mode_with_fix_ui(WiderscreenMode mode, bool fix_ui, bool want) {
-        // step 6c: the FMV subtitle's group needs "fix.ui on" whatever the picture (movies are pillarboxed)
+    [InlineData(WiderscreenMode.Full, true, true, true)]
+    [InlineData(WiderscreenMode.Full, true, false, false)]
+    [InlineData(WiderscreenMode.Full, false, true, false)]
+    [InlineData(WiderscreenMode.DependencyOnly, true, true, false)]
+    [InlineData(WiderscreenMode.DependencyOnly, false, false, false)]
+    public void ui_fix_is_on_in_full_mode_with_fix_ui_and_a_wide_or_tall_target(WiderscreenMode mode, bool fix_ui, bool wide, bool want) {
         WsConfig cfg = WsConfig.Default with { Mode = mode, FixUi = fix_ui };
-        Assert.Equal(want, UiMath.UiFixOn(cfg));
-        Assert.False(UiMath.Active(cfg, true, new SizeI(2560, 1080)) && !want);   // active implies on
+        Assert.Equal(want, UiMath.Active(cfg, wide, new SizeI(2560, 1080)));    // 21:9
+        Assert.Equal(want, UiMath.Active(cfg, wide, new SizeI(1440, 1080)));    // 4:3 (step 5b)
+        Assert.Equal(want, UiMath.Active(cfg, wide, new SizeI(5120, 1440)));    // 32:9
+        Assert.False(UiMath.Active(cfg, wide, new SizeI(1920, 1080)));          // 16:9: nothing to fix
+        Assert.False(UiMath.Active(cfg, wide, new SizeI(0, 0)));                // no target yet
     }
 }

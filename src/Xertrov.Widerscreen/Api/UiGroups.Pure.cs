@@ -44,8 +44,9 @@ public static class UiGroups {
     /// <summary>Choice lists and the hand cursor inside a message window. Follows <see cref="MsgWindow"/>.</summary>
     public const string MsgChoice = "msg.choice";
     /// <summary>Subtitles over movies: the message window the event script opens during an FMV. Natural anchor: centre
-    ///     (bottom, step 5b). Placed (<see cref="IWiderscreenLayout.IsPlaced"/>): callbacks run for it while a movie plays
-    ///     and fix.ui is on. The movie picture is the 16:9 box, so only an offset, a scale or a hide applies there.</summary>
+    ///     (bottom, step 5b). Placed (<see cref="IWiderscreenLayout.IsPlaced"/>): callbacks run for it while a movie
+    ///     plays (API 1.4; to 1.3 only with fix.ui on). The movie picture is the 16:9 box, so only an offset, a scale or
+    ///     a hide applies there.</summary>
     public const string MsgMovieText = "msg.movie_text";
 
     // menus
@@ -121,4 +122,68 @@ public static class UiGroups {
 
     /// <summary>Whether <paramref name="id"/> is one of <see cref="All"/>.</summary>
     public static bool IsKnown(string id) => All.Contains(id, StringComparer.Ordinal);
+
+    // ---- API 1.4: the group facts as data (design 2.3). The layout code reads these too: no second table. ----
+
+    private const UiGroupCaps Whole = UiGroupCaps.Offset | UiGroupCaps.Scale | UiGroupCaps.Hide;
+
+    /// <summary>What a placement for <paramref name="id"/> can do in this widerscreen build (API 1.4): a flags value
+    ///     from <see cref="UiGroupCaps"/>. <see cref="UiGroupCaps.None"/> for a reserved id or an unknown one (nothing
+    ///     moves), <see cref="UiGroupCaps.Offset"/> for the groups that take an offset only, all three flags
+    ///     for every other placed group (the same groups <see cref="IWiderscreenLayout.IsPlaced"/> names). Build-wide:
+    ///     it does not change with the picture. One picture rule sits on top: an offset for <see cref="FieldMinimap"/>
+    ///     is drawn only while the UI is widened, elsewhere it is reported not applied (see
+    ///     <see cref="IWiderscreenLayout.GetPlacement"/>). Pure, any thread. It lives in the loaded dll, so a consumer
+    ///     checks <see cref="IWiderscreen.ApiMinor"/> &gt;= 4 before calling it.</summary>
+    public static UiGroupCaps Capabilities(string id) => id switch {
+        // Tk groups a hook marks: every quad of the group can be moved, rescaled or hidden
+        BattleCommand or BattleCommandRight or BattlePartyHp or BattleTurnOrder or BattleHelp or BattleInfo
+            or BattleSimpleHelp or BattleLimit or BattleScan or MsgWindow or MsgChoice or MenuMain => Whole,
+        // the FMV subtitle: its window draw (TODrawWindow / TODrawMessage at top level while a movie plays) reaches the
+        // Tk record path (step 6c); the group is on while a movie plays
+        MsgMovieText => Whole,
+        BlitzNarration or BlitzChoices => Whole,
+        // the minimap and the autosave icon move through the guide offset, the scissor and the Iggy rect: an offset
+        // only, nothing to rescale or collapse; the blitz plates mix Tk names with event sprites (offset only), so
+        // plates and score take offsets only and stay together
+        FieldMinimap or SystemAutosaveIcon or BlitzPlates or BlitzScore => UiGroupCaps.Offset,
+        // reserved ids. menu.backdrop is one: the full-screen fills always draw across the whole picture, outside every
+        // group
+        _ => UiGroupCaps.None,
+    };
+
+    /// <summary>The anchors widerscreen's own placement gives <paramref name="id"/> (API 1.4): the edge the ui.spread
+    ///     setting moves it toward, horizontally and on a screen taller than 16:9. Centre means it stays in the 16:9
+    ///     box. <see cref="FieldMinimap"/>'s anchor depends on the map (the game's own minimap corner: left or right)
+    ///     and an unknown or reserved id's is centre/centre. A layout callback can re-anchor a group (see
+    ///     <see cref="UiPlacement.Anchor"/>). Pure, any thread; check <see cref="IWiderscreen.ApiMinor"/> &gt;= 4
+    ///     first.</summary>
+    public static (Anchor X, VerticalAnchor Y) NaturalAnchor(string id) => id switch {
+        BattleCommand or BattleCommandRight => (Anchor.Left, VerticalAnchor.Bottom),
+        MsgMovieText => (Anchor.Centre, VerticalAnchor.Bottom),
+        BattlePartyHp => (Anchor.Right, VerticalAnchor.Bottom),
+        BattleTurnOrder => (Anchor.Right, VerticalAnchor.Top),
+        BattleHelp => (Anchor.Left, VerticalAnchor.Top),
+        BattleSimpleHelp => (Anchor.Centre, VerticalAnchor.Top),
+        BattleInfo => (Anchor.Centre, VerticalAnchor.Top),
+        SystemAutosaveIcon => (Anchor.Right, VerticalAnchor.Bottom),
+        BlitzPlates => (Anchor.Right, VerticalAnchor.Top),
+        BlitzScore => (Anchor.Right, VerticalAnchor.Bottom),
+        BlitzNarration => (Anchor.Left, VerticalAnchor.Bottom),
+        BlitzChoices => (Anchor.Left, VerticalAnchor.Top),
+        _ => (Anchor.Centre, VerticalAnchor.Centre),
+    };
+}
+
+/// <summary>What a placement for a UI group can do (<see cref="UiGroups.Capabilities"/>, API 1.4).</summary>
+[Flags]
+public enum UiGroupCaps {
+    /// <summary>Nothing: a reserved id. Callbacks still see the group, but nothing moves for it.</summary>
+    None = 0,
+    /// <summary><see cref="UiPlacement.OffsetX"/> and <see cref="UiPlacement.OffsetY"/> are drawn.</summary>
+    Offset = 1,
+    /// <summary><see cref="UiPlacement.Scale"/> is drawn.</summary>
+    Scale = 2,
+    /// <summary><see cref="UiPlacement.Hidden"/> is drawn.</summary>
+    Hide = 4,
 }

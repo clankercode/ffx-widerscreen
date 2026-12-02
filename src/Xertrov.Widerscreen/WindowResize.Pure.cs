@@ -52,7 +52,7 @@ internal struct PendingWindowSize {
 /// <summary>What the Renderer_SetDisplayMode 0x0058df00 hook does with the size the game asks for: the Video page's
 ///     Resolution pick. The page sets application +0x17 and the next frame's post-animate block calls the function
 ///     with g_Settings' Resolution (0x00627c32, its only caller).</summary>
-public enum DisplayModeAction {
+internal enum DisplayModeAction {
     /// <summary>The game gets the pick: with no render override its own path runs, as without the resize fix.</summary>
     Apply,
     /// <summary>A render override is in force and differs from the pick: the game gets the override (step 2's rule).</summary>
@@ -62,9 +62,9 @@ public enum DisplayModeAction {
 /// <summary>The pick's outcome. <paramref name="Size"/> is what the game gets; <paramref name="DropsSession"/> means a
 ///     manual window size was in force and ends here, because the pick is the player's newer choice (review M1: the
 ///     pick used to be dropped without a log line).</summary>
-public readonly record struct DisplayModePlan(DisplayModeAction Action, SizeI Size, bool DropsSession);
+internal readonly record struct DisplayModePlan(DisplayModeAction Action, SizeI Size, bool DropsSession);
 
-public static class DisplayModePolicy {
+internal static class DisplayModePolicy {
     /// <param name="pick">The width and height the game asked for.</param>
     /// <param name="render_override">The size createWindow applied (zero: none).</param>
     /// <param name="session">The manual window size of this session (zero: none).</param>

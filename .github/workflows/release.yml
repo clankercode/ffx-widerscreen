@@ -43,7 +43,11 @@ jobs:
       - name: Package
         env:
           VERSION: ${{ steps.ver.outputs.version }}
-        run: scripts/package.sh "$VERSION"
+        # the sample mod gets its own zip (xertrov.widerscreen-sample-<version>.zip); the publish step below uploads
+        # every zip in artifacts/package/
+        run: |
+          scripts/package.sh "$VERSION"
+          scripts/package-sample.sh "$VERSION"
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

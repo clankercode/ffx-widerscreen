@@ -11,8 +11,8 @@ namespace Xertrov.Widerscreen.Api;
 ///     at runtime (the constants here are baked into the consumer at compile time).</summary>
 public static class ApiVersion {
     public const int Major = 1;
-    public const int Minor = 3;
-    public const string Text = "1.3";
+    public const int Minor = 4;
+    public const string Text = "1.4";
 }
 
 /// <summary>A size in pixels (or units of a UI space).</summary>
@@ -139,6 +139,8 @@ public enum ResolutionSource {
     OverrideNotApplied = 2,
     /// <summary>A player-sized window determines the current render size for this session.</summary>
     Window = 3,
+    /// <summary>A monitor size chosen for the current borderless or fullscreen mode.</summary>
+    Monitor = 4,
 }
 
 /// <summary>A snapshot of widerscreen's view of the screen. Immutable; a new one is published on every change.</summary>
@@ -176,6 +178,12 @@ public sealed record WiderscreenState {
     public PolicyKind Policy { get; init; }
     /// <summary>Why.</summary>
     public PolicyReason Reason { get; init; }
+    /// <summary>Whether the 3D view is shown wide now: <see cref="Policy"/> is <see cref="PolicyKind.Wide"/> (API 1.4).
+    ///     False for a tall view, for a pillarboxed picture and in dependency-only mode; <see cref="Reason"/> says why
+    ///     (for example <see cref="PolicyReason.ForcedByConsumer"/> when a mod holds the scene at 16:9). A computed
+    ///     convenience: <see cref="IWiderscreen.PolicyChanged"/> and <see cref="IWiderscreen.StateChanged"/> tell when
+    ///     it changes.</summary>
+    public bool IsWide => Policy == PolicyKind.Wide;
     /// <summary>The scene kind.</summary>
     public SceneKind Scene { get; init; }
     /// <summary>Whether the render size is the game's or widerscreen's.</summary>

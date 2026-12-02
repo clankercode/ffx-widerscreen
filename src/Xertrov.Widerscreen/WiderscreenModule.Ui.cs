@@ -122,7 +122,6 @@ public sealed unsafe partial class WiderscreenModule {
     private bool _limit_capture_y;
     private int? _limit_unclipped_y;
     private int _cull_y_bias, _cull_y_applied;
-    private bool _cull_y_ok = true;
     private bool _ui_hooks;                                 // every fix.ui hook installed (fills need theirs too)
     private bool _fill_hooks;
     private volatile bool _ui_active;                       // the UI fix applies now (hooks read it)
@@ -132,10 +131,8 @@ public sealed unsafe partial class WiderscreenModule {
     private double _ui_k = 1.0;                             // target aspect / 16:9 while active
     private int _cull_bias;                                 // PS2 units the damage-number cull is widened by each side
     private int _cull_applied;                              // the bias the immediates hold now (0 = original bytes)
-    private bool _cull_patch_ok = true;                     // the original bytes matched at the first patch
     private int _bar_bias;                                  // review M2: PS2 units the limit-bar cull is widened by
     private int _bar_applied;                               // the bias its immediate holds now
-    private bool _bar_patch_ok = true;
     private int _project_shift;                             // UI units h_project adds to x (inside MsGetChrLimitBarFlag)
     private float _ui_cam_written = Wide3DMath.SIXTEEN_BY_NINE_F32;  // the aspect last written to the UI cameras
     private SizeI _ui_target = SizeI.Zero;
@@ -281,23 +278,21 @@ public sealed unsafe partial class WiderscreenModule {
     private MinimapOffset minimap_offset(byte* scene) =>
         new(*(int*)(scene + SCENE_MINIMAP_TYPE), scene[SCENE_BLITZ] != 0, _minimap_dx, _minimap_dy);
 
-    /// <summary>Writes the two cull immediates for <paramref name="bias"/> (0 = the original values). Before every
-    ///     write the immediates and their opcodes must hold what this mod last left there (the originals at first),
-    ///     else nothing is written and the patch stays off (another mod changed them).</summary>
+    /// <summary>Writes the two cull immediates for <paramref name="bias"/> (0 = the original values) through their
+    ///     patch sites (step 7: CodePatch, listed in the patch registry). Before every write the immediates and their
+    ///     opcodes must hold what this mod last left there (the originals at first), else the sites are refused for
+    ///     good and nothing is written (another mod changed them).</summary>
     private void apply_cull_patch(int bias) {
         int have = Math.Max(_cull_applied, 0);
-        if (bias == have || !_cull_patch_ok) { _cull_applied = have; return; }
-        int* counter = FhUtil.ptr_at<int>(OFF_CULL_COUNTER);
-        int* popup = FhUtil.ptr_at<int>(OFF_CULL_POPUP);
-        if (*counter != NumberCull.CounterImm(have) || *popup != NumberCull.PopupImm(have)
-            || *((byte*)counter - 1) != 0x3D || *((byte*)popup - 2) != 0x81 || *((byte*)popup - 1) != 0xFB) {
-            _cull_patch_ok = false;
-            _logger.Error($"damage-number cull at 0x0079f7f7/0x0079f945: unexpected bytes (imm {*counter:X}, {*popup:X}); " +
-                          "not patched (another mod changed it?); numbers past the old edges stay culled");
+        if (bias == have || _cp_counter.Dead || _cp_popup.Dead) { _cull_applied = have; return; }
+        if (!_cp_counter.Intact() || !_cp_popup.Intact()) {
+            _logger.Error($"damage-number cull at 0x0079f7f7/0x0079f945: unexpected bytes (imm {_cp_counter.ValueNow():X}, " +
+                          $"{_cp_popup.ValueNow():X}); not patched (another mod changed it?); numbers past the old edges stay culled");
             return;
         }
-        if (!write_code_int(counter, NumberCull.CounterImm(bias)) || !write_code_int(popup, NumberCull.PopupImm(bias))) {
-            _cull_patch_ok = false;
+        if (!_cp_counter.WriteInt(NumberCull.CounterImm(bias)) || !_cp_popup.WriteInt(NumberCull.PopupImm(bias))) {
+            _cp_counter.WriteRawInt(NumberCull.CounterImm(have));          // a half-written pair goes back ...
+            _cp_popup.WriteRawInt(NumberCull.PopupImm(have));              // ... to what it held
             _logger.Error("damage-number cull: VirtualProtect failed; not patched");
             return;
         }
@@ -306,20 +301,14 @@ public sealed unsafe partial class WiderscreenModule {
     }
 
     private void apply_cull_y_patch(int bias) {
-        if (bias == _cull_y_applied || !_cull_y_ok) { return; }
-        int* counter = FhUtil.ptr_at<int>(OFF_CULL_COUNTER_Y);
-        int* popup = FhUtil.ptr_at<int>(OFF_CULL_POPUP_Y);
-        if (*counter != NumberCull.CounterYImm(_cull_y_applied) || *popup != NumberCull.PopupYImm(_cull_y_applied)
-            || *((byte*)counter - 1) != 0x3D || *((byte*)counter + 4) != 0x77
-            || *((byte*)popup - 2) != 0x81 || *((byte*)popup - 1) != 0xFF || *((byte*)popup + 4) != 0x7F) {
-            _cull_y_ok = false;
+        if (bias == _cull_y_applied || _cp_counter_y.Dead || _cp_popup_y.Dead) { return; }
+        if (!_cp_counter_y.Intact() || !_cp_popup_y.Intact()) {
             _logger.Error("damage-number Y cull: unexpected bytes at 0x0079f801/0x0079f955; not patched");
             return;
         }
-        if (!write_code_int(counter, NumberCull.CounterYImm(bias))) { _cull_y_ok = false; return; }
-        if (!write_code_int(popup, NumberCull.PopupYImm(bias))) {
-            write_code_int(counter, NumberCull.CounterYImm(_cull_y_applied));
-            _cull_y_ok = false;
+        if (!_cp_counter_y.WriteInt(NumberCull.CounterYImm(bias)) || !_cp_popup_y.WriteInt(NumberCull.PopupYImm(bias))) {
+            _cp_counter_y.WriteRawInt(NumberCull.CounterYImm(_cull_y_applied));   // a half-written pair goes back
+            _logger.Error("damage-number Y cull: VirtualProtect failed; not patched");
             return;
         }
         _cull_y_applied = bias;
@@ -328,37 +317,18 @@ public sealed unsafe partial class WiderscreenModule {
     /// <summary>Review M2: the limit-bar cull immediate for <paramref name="bias"/> (0 = the original), checked against
     ///     what this mod last left there (the original at first) and the cmp ebx opcode bytes before every write.</summary>
     private void apply_bar_patch(int bias) {
-        if (bias == _bar_applied || !_bar_patch_ok) { return; }
-        int* imm = FhUtil.ptr_at<int>(OFF_CULL_LIMIT_BAR);
-        if (*imm != LimitBarCull.Imm(_bar_applied) || *((byte*)imm - 2) != 0x81 || *((byte*)imm - 1) != 0xFB
-            || *((byte*)imm + 4) != 0x77) {
-            _bar_patch_ok = false;
-            _logger.Error($"enemy limit-bar cull at 0x00795389: unexpected bytes (imm {*imm:X}); not patched " +
+        if (bias == _bar_applied || _cp_bar.Dead) { return; }
+        if (!_cp_bar.Intact()) {
+            _logger.Error($"enemy limit-bar cull at 0x00795389: unexpected bytes (imm {_cp_bar.ValueNow():X}); not patched " +
                           "(another mod changed it?); bars past the old edges stay hidden");
             return;
         }
-        if (!write_code_int(imm, LimitBarCull.Imm(bias))) {
-            _bar_patch_ok = false;
+        if (!_cp_bar.WriteInt(LimitBarCull.Imm(bias))) {
             _logger.Error("enemy limit-bar cull: VirtualProtect failed; not patched");
             return;
         }
         _bar_applied = bias;
         _logger.Info($"enemy limit-bar cull: widened by {bias} PS2 units each side (imm {LimitBarCull.Imm(bias):X})");
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool VirtualProtect(nint address, nuint size, uint protect, out uint old_protect);
-    [DllImport("kernel32.dll")] private static extern bool FlushInstructionCache(nint process, nint address, nuint size);
-    [DllImport("kernel32.dll")] private static extern nint GetCurrentProcess();
-    private const uint PAGE_EXECUTE_READWRITE = 0x40;
-
-    /// <summary>One i32 in code: made writable, written, protection put back, instruction cache flushed.</summary>
-    private static bool write_code_int(int* at, int value) {
-        if (!VirtualProtect((nint)at, sizeof(int), PAGE_EXECUTE_READWRITE, out uint old)) { return false; }
-        *at = value;
-        VirtualProtect((nint)at, sizeof(int), old, out _);
-        FlushInstructionCache(GetCurrentProcess(), (nint)at, sizeof(int));
-        return true;
     }
 
     // ---- minimap scissor ----
@@ -720,7 +690,6 @@ public sealed unsafe partial class WiderscreenModule {
     // ---- flashback / dream filter (review L4) ----
 
     private readonly Random _spark_rng = new();             // the game's rand() sequence is left alone
-    private bool _dream_patch_ok = true;
     private bool _dream_zeroed;                             // the alpha imm32 at 0x0063df89 holds 0 now
     private readonly DreamStock _dream_stock = new();       // step 6c: the game's own records, put back when the fills stop
     private static readonly nint[] DREAM_RECS = [OFF_DREAM_REC_NOISE, OFF_DREAM_REC_VIGN, OFF_DREAM_REC_SEPIA, OFF_DREAM_REC_SPARK];
@@ -794,17 +763,13 @@ public sealed unsafe partial class WiderscreenModule {
     ///     against what this mod last left there and the mov opcode before every write. False when not zeroed.</summary>
     private bool set_dream_alphas(bool zero) {
         if (zero == _dream_zeroed) { return _dream_zeroed; }
-        if (!_dream_patch_ok) { return false; }
-        uint* imm = FhUtil.ptr_at<uint>(OFF_DREAM_ALPHAS);
-        byte* op = (byte*)imm - 6;
-        if (*imm != (_dream_zeroed ? 0u : Dream.ALPHAS) || op[0] != 0xC7 || op[1] != 0x85) {
-            _dream_patch_ok = false;
-            _logger.Error($"dream filter alphas at 0x0063df83: unexpected bytes (imm {*imm:X}); not patched; the flashback " +
+        if (_cp_dream.Dead) { return false; }
+        if (!_cp_dream.Intact()) {
+            _logger.Error($"dream filter alphas at 0x0063df83: unexpected bytes (imm {_cp_dream.ValueNow():X}); not patched; the flashback " +
                           "filter stays inside the 16:9 box");
             return false;
         }
-        if (!write_code_int((int*)imm, zero ? 0 : unchecked((int)Dream.ALPHAS))) {
-            _dream_patch_ok = false;
+        if (!_cp_dream.WriteInt(zero ? 0 : unchecked((int)Dream.ALPHAS))) {
             _logger.Error("dream filter alphas: VirtualProtect failed; not patched");
             return false;
         }

@@ -69,9 +69,10 @@ public sealed unsafe partial class WiderscreenModule {
     private AppResizeFn? _app_resize;
 
     private void init_resize() {
+        bool frame_hook = FhCall.Phyre_PFramework_PApplication_frame.hook(this, h_window_frame);
+        if (!frame_hook) { _logger.Error("could not queue the frame hook; state may lag while the Esc menu is open"); }
         if (_start_cfg.Mode != WiderscreenMode.Full) { return; }
-        _window_hooks = FhCall.Phyre_PFramework_PApplication_frame.hook(this, h_window_frame)
-                     && at<WndProcFn>(OFF_WND_PROC).hook(this, h_resize_wnd_proc);
+        _window_hooks = frame_hook && at<WndProcFn>(OFF_WND_PROC).hook(this, h_resize_wnd_proc);
         if (!_window_hooks) { _logger.Error("could not queue the window resize hooks; resize is off"); }
         else { init_alt_enter_input(); }
     }
@@ -229,6 +230,7 @@ public sealed unsafe partial class WiderscreenModule {
             _last_frame_start = start;
             _window_frames++;
             int resize_result = 0;
+            WiderscreenState? resized = null;
             if (!_resize_failed && _frame_ready && app[APP_QUITTING] == 0) {
                 // review L2: an error is logged once and ends resizing for the session; the stock frame still runs
                 try {
@@ -243,20 +245,30 @@ public sealed unsafe partial class WiderscreenModule {
                         update_aspect_sweep(start);
                     }
                     if (_start_cfg.FixResize || mode_switched) {
-                        resize_result = commit_window_size(app, start, previous, mode_switched);
+                        resize_result = commit_window_size(app, start, previous, out resized, mode_switched);
                     }
                 }
                 catch (Exception e) { resize_failed($"frame {_window_frames}: {e.Message}"); settle_stock(app); }
             }
             if (resize_result != 0) { return unchecked((uint)resize_result); }
+            if (resized != null && !_update_failed) {
+                try { publish_state(resized, *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE)); }
+                catch (Exception e) { _update_failed = true; _logger.Error($"readout stopped: {e}"); }
+            }
             uint result = next(instance);
             _frame_ready = result == 0;
+            if (_frame_ready && _settings?.dev_hook_timing.get() == 2) {
+                byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
+                _logger.Info($"frame policy {_window_frames}: room {room_id()}, scene {policy_inputs(app, scene).Scene}, " +
+                             $"applied {_policy_kind}, output aspect {*FhUtil.ptr_at<float>(OFF_OUTPUT_ASPECT):0.######}");
+            }
             return result;
         }
         finally { _in_frame = false; }
     }
 
-    private int commit_window_size(byte* app, long frame_start, long previous_start, bool mode_switch = false) {
+    private int commit_window_size(byte* app, long frame_start, long previous_start, out WiderscreenState? resized, bool mode_switch = false) {
+        resized = null;
         // A size the game asked for since the last commit (a screen-mode change, a Video-page pick) is no manual
         // size. The flag lasts until here, whatever this commit then does.
         bool game_asked = _game_sized;
@@ -298,7 +310,7 @@ public sealed unsafe partial class WiderscreenModule {
         set_app_client(app, size);
         app[APP_RESIZE_PENDING] = 0;                      // don't let the post-animate path resize a second time
         PolicyInputs inputs = policy_inputs(app, scene);
-        PolicyDecision desired = PolicyDecision.Decide(_cfg, WindowResizePolicy.PolicySize(old, size), inputs, _wide3d_hooks);
+        PolicyDecision desired = decide_policy(_cfg, WindowResizePolicy.PolicySize(old, size), inputs);   // the rule, then consumer requests
         if (!PolicyDebouncer.IsTransit(desired, inputs)) { _policy_kind = desired.Kind; }
         int result = (_app_resize ??= at<AppResizeFn>(OFF_APP_RESIZE).fnptr!)((PApplication*)app);
         SizeI actual = back_buffer();
@@ -330,6 +342,9 @@ public sealed unsafe partial class WiderscreenModule {
             AnchorMode = _cfg.AnchorMode,
         };
         update_ui(scene, _cfg, target, layout);           // Iggy may be active, which skips Sg_MainLoop
+        PolicyDecision applied = PolicyDebouncer.IsTransit(desired, inputs) ? _debounce.Applied : desired;
+        ResolutionSource source = resolution_source(size, actual);
+        resized = WsState.Build(_state.Sequence, _cfg, size, actual, target, inputs, applied, source);
         double resize_ms = Stopwatch.GetElapsedTime(resize_start).TotalMilliseconds;
         double frame_ms = previous_start == 0 ? 0 : Stopwatch.GetElapsedTime(previous_start, frame_start).TotalMilliseconds;
         _logger.Info($"resize frame {_window_frames}: client {size}, back buffer {actual}, scene {target}, " +

@@ -1,0 +1,36 @@
+<Project Sdk="Fahrenheit.Sdk/1.0.0-alpha12">
+    <!-- docs:csproj begin -->
+    <!--
+        xertrov.widerscreen-sample: a consumer of Widerscreen's public API (docs/api.md). The reference to
+        Widerscreen is compile-only: Fahrenheit shares a mod's assembly with every mod that references it, so a
+        second copy of xertrov.widerscreen.dll must never ship here (the types would differ). Without Widerscreen
+        loaded, this mod logs one line and does nothing.
+    -->
+    <PropertyGroup>
+        <WsIsMod>true</WsIsMod>
+        <AssemblyName>xertrov.widerscreen-sample</AssemblyName>
+        <AssemblyTitle>Widerscreen sample</AssemblyTitle>
+        <Description>An example mod on Widerscreen's public API: a moved HUD group, a forced pillarbox, an overlay, a registered patch.</Description>
+        <Version>0.1.0</Version>
+        <Authors>XertroV</Authors>
+        <FhManifestFlags>NONE</FhManifestFlags>
+        <RootNamespace>Xertrov.Widerscreen.Sample</RootNamespace>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- in this repository: the project. Elsewhere: a Reference to the release zip's xertrov.widerscreen.dll
+             with the same two lines (docs/api.md, "Referencing Widerscreen") -->
+        <ProjectReference Include="../../src/Xertrov.Widerscreen/Xertrov.Widerscreen.csproj">
+            <Private>false</Private>
+            <ExcludeAssets>runtime;native</ExcludeAssets>
+        </ProjectReference>
+    </ItemGroup>
+    <!-- docs:csproj end -->
+
+    <ItemGroup>
+        <!-- setting tiers for the ff33 web settings UI, in the format of the mod's own settings.tiers.json -->
+        <None Include="settings.tiers.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+</Project>

@@ -26,8 +26,16 @@ jobs:
         run: dotnet build Xertrov.Widerscreen.slnx -c Release --no-restore -warnaserror
       - name: Test
         run: dotnet test tests/Xertrov.Widerscreen.Tests/Xertrov.Widerscreen.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
+      # the sample references Widerscreen compile-only: Fahrenheit shares one mod's assembly, so a second copy in
+      # the sample's folder would make its WiderscreenModule another type
+      - name: The sample ships no copy of Widerscreen
+        run: |
+          test -e artifacts/deploy/rel/mods/xertrov.widerscreen-sample/xertrov.widerscreen-sample.dll
+          test ! -e artifacts/deploy/rel/mods/xertrov.widerscreen-sample/xertrov.widerscreen.dll
       - name: Package (dry run)
-        run: scripts/package.sh 0.0.0-ci
+        run: |
+          scripts/package.sh 0.0.0-ci
+          scripts/package-sample.sh 0.0.0-ci
       - uses: actions/upload-artifact@v7
         with:
           name: xertrov.widerscreen-ci

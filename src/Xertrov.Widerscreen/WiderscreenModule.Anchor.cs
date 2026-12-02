@@ -35,7 +35,7 @@ using Xertrov.Widerscreen.Api;
 
 namespace Xertrov.Widerscreen;
 
-public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
+public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout, IWiderscreenHooks {
     // ---- addresses (offsets = VA - 0x400000) ----
     private const nint OFF_FONT_DRAW        = 0x240660; // 0x00640660 graphicFontDraw, cdecl(rec, name, x, y, slot)
     private const nint OFF_MENU_VERTEX_INFO = 0x27BA50; // 0x0067ba50 MenuManager_GetMenuVertexInfo, thiscall(mgr; name, kind) ret 8
@@ -119,6 +119,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     public IDisposable RegisterLayout(UiLayoutCallback callback, int priority = 0) => _layout.Add(callback, priority);
 
     public UiPlacement GetPlacement(string group_id) {
+        // step 7 (L2): the reported placement is what the group is drawn with. update_anchor publishes it with
+        // IsApplied already false when a writer hook is missing (the identity then) or a callback asked for more
+        // than the group can do; before the first game update it is the identity (not applied).
         int i = UiGroups.IndexOf(group_id);
         UiPlacement[] p = _placements;
         return i < 0 || i >= p.Length ? UiPlacement.Identity : p[i];
@@ -222,7 +225,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private static bool in_blitz() => *FhUtil.ptr_at<int>(OFF_BLTZ_FLAG) != 0;
 
     private int blitz_window_group(int window, int dflt) {
-        if ((!_ui_active && !_measure_ui) || window < 0 || window > 15 || !in_blitz()) { return dflt; }
+        // step 7 (L1): a consumer's callback can place the blitz groups in any picture (before: only while the UI fix
+        // was active), so the window's blitz group is resolved whenever some group has a non-identity shift
+        if ((!_ui_active && !_measure_ui && !_any_shift) || window < 0 || window > 15 || !in_blitz()) { return dflt; }
         byte* w = ((byte**)FhUtil.ptr_at<nint>(OFF_WINDOWS))[window];
         string? id = BlitzHud.WindowGroup(window, w == null ? 0f : *(float*)(w + 0x28));
         return id == null ? dflt : gid(id);
@@ -374,13 +379,20 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         return d == 0 ? NO_GROUP : _group_stack[d - 1];
     }
 
+    /// <summary>The group on top of the stack as its id (API 1.4): the group stack is pushed and popped in every
+    ///     mode, so this reads one array slot and allocates nothing.</summary>
+    public string? CurrentUiGroup => GroupStack.Id(current_group());
+
     // ---- game thread: per update ----
 
     private float _spread_sweep_period;
     private long _spread_sweep_start;
 
     /// <summary>Computes every group's placement and shift for this update (called from update_ui). Outside the
-    ///     active UI fix every shift is the identity and the writers only chain.</summary>
+    ///     active UI fix widerscreen's own shifts are the identity; a consumer's layout callback still runs in every
+    ///     picture and mode (step 7, L1: AnchorPlacer.Compute), so its move does not vanish in a pre-rendered room or
+    ///     in dependency-only mode. The writers pass a draw straight to the game while the UI fix is off and every shift
+///     is the identity.</summary>
     private void update_anchor(byte* scene, WsConfig cfg, SizeI target, bool active, ScreenLayout layout) {
         float period = active && float.IsFinite(cfg.UiSpreadSweepSeconds) ? cfg.UiSpreadSweepSeconds : 0f;
         long now = period > 0f ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -398,55 +410,38 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         int mm_type = scene == null ? 0 : *(int*)(scene + SCENE_MINIMAP_TYPE);
         bool blitz = scene != null && *(byte*)(scene + SCENE_BLITZ) != 0;
         bool callbacks = _layout.Count > 0;
-        // step 6c: the FMV subtitle's group is placed while a movie plays, although the picture is pillarboxed then (the
-        // 3D UI fix is off): the group is "on" by itself, with zero extents, so only what a consumer asks for applies
-        // (the spread has nothing to move it against). _movie_text_on carries this to the window hooks
-        bool movie_text = _movie_text_on = UiMath.UiFixOn(cfg) && GroupStack.Subtitle(fmv_playing(), tk_menu_open());
+        // step 6c: the FMV subtitle's window is tagged msg.movie_text while a movie plays, although the picture is
+        // pillarboxed then (the 3D UI fix is off). Step 7: no longer only with fix.ui on: which group is drawing does
+        // not depend on the settings, and a registered callback moves it in every picture and mode (before, with
+        // fix.ui off or in dependency-only mode, its placement was reported applied and nothing moved).
+        // _movie_text_on carries this to the window hooks
+        bool movie_text = _movie_text_on = GroupStack.Subtitle(fmv_playing(), tk_menu_open());
         var key = new AnchorKey(active, spread, ex, ey, ppu, mm_type, blitz, cfg.AnchorMode, _anchor_hooks, movie_text);
         if (!callbacks && key == _shift_key) { update_minimap_offset(scene, target); return; }
         _shift_key = callbacks ? null : key;
 
-        int n = UiGroups.All.Count;
-        var shifts = new GroupShift[n];
-        var placements = new UiPlacement[n];
-        bool any = false;
-        for (int i = 0; i < n; i++) {
-            string id = UiGroups.All[i];
-            (Anchor ax, VerticalAnchor ay) = id == UiGroups.FieldMinimap
-                ? (UiAnchors.Minimap(mm_type, blitz), UiAnchors.MinimapVertical(mm_type, blitz))
-                : UiAnchors.Natural(id);
-            bool on = active || (movie_text && id == UiGroups.MsgMovieText);
-            UiPlacement p = new() { Anchor = ax, VerticalAnchor = ay, Spread = spread };
-            if (callbacks && on) {
-                var ctx = new UiLayoutContext { GroupId = id, Layout = layout, ExtentX = ex, ExtentY = ey, Spread = spread };
-                p = _layout.Run(ctx, p, (seq, e) => {
-                    if (_layout.FirstError(seq)) {
-                        _logger.Error($"layout callback #{seq} threw for {id} (logged once per callback; it is skipped " +
-                                      $"each time it throws): {e.GetType().Name}: {e.Message}");
-                    }
-                });
-            }
-            p = UiGroupSupport.Applied(id, p);                // review M2: what this group can be drawn with
-            placements[i] = p;
-            GroupShift s = on && _anchor_hooks ? GroupShift.Resolve(p, ex, ey, ppu) : GroupShift.Identity;
-            shifts[i] = s;
-            any |= !s.IsIdentity && id != UiGroups.FieldMinimap;
-        }
-        _placements = placements;
-        _shifts = shifts;
-        _any_shift = any;
-        GroupShift mm = shifts[gid(UiGroups.FieldMinimap)];
+        AnchorPlacer.Result r = AnchorPlacer.Compute(layout, _layout, callbacks, active, _anchor_hooks, spread, ex, ey, ppu, mm_type, blitz,
+            (seq, id, e) => {
+                if (_layout.FirstError(seq)) {
+                    _logger.Error($"layout callback #{seq} threw for {id} (logged once per callback; it is skipped " +
+                                  $"each time it throws): {e.GetType().Name}: {e.Message}");
+                }
+            });
+        _placements = r.Placements;
+        _shifts = r.Shifts;
+        _any_shift = r.Any;
+        GroupShift mm = r.Shift(UiGroups.FieldMinimap);
         _minimap_dx = mm.Hidden ? 0f : mm.Dx;
         _minimap_dy = mm.Hidden ? 0f : mm.Dy;
-        GroupShift au = shifts[gid(UiGroups.SystemAutosaveIcon)];
+        GroupShift au = r.Shift(UiGroups.SystemAutosaveIcon);
         _autosave_dx_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dx, target);
         _autosave_dy_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dy, target);
         if (period <= 0f && key != _logged_anchor_key) {
             _logged_anchor_key = key;
             _logger.Info($"ui anchoring: spread {spread:0.###} ({(cfg.UiSpreadAuto ? $"auto {cfg.UiSpread21x9:0.##} at 64:27-43:18 .. {cfg.UiSpread32x9:0.##} at 32:9" : $"setting {cfg.UiSpread:0.###}")}, anchor {cfg.AnchorMode}), extent {ex:0.#}×{ey:0.#} UI units; " +
-                         $"command {shifts[gid(UiGroups.BattleCommand)].Dx:0.#}, party_hp {shifts[gid(UiGroups.BattlePartyHp)].Dx:0.#}, " +
+                         $"command {r.Shift(UiGroups.BattleCommand).Dx:0.#}, party_hp {r.Shift(UiGroups.BattlePartyHp).Dx:0.#}, " +
                          $"minimap (type {mm_type}{(blitz ? ", blitz" : "")}) {_minimap_dx:0.#}" + (callbacks ? $"; {_layout.Count} layout callback(s)" : "") +
-                         (movie_text ? $"; FMV subtitle group on (msg.movie_text dy {shifts[gid(UiGroups.MsgMovieText)].Dy:0.#})" : ""));
+                         (movie_text ? $"; FMV subtitle group on (msg.movie_text dy {r.Shift(UiGroups.MsgMovieText).Dy:0.#})" : ""));
         }
         update_minimap_offset(scene, target);
     }
@@ -654,7 +649,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_atel_shp(int lo, int hi, nint shapes, nint obj, int shape) {
         int rv = (_nx_atel_shp ??= at<AtelShpFn>(OFF_VFX_ATEL_SHP).chain_from(h_atel_shp).fnptr!)(lo, hi, shapes, obj, shape);
-        if ((!_ui_active && !_measure_ui) || obj == 0 || !in_blitz()) { return rv; }
+        // step 7 (L1): also while a consumer's callback places a blitz group in a picture without the UI fix (_any_shift)
+        if ((!_ui_active && !_measure_ui && !_any_shift) || obj == 0 || !in_blitz()) { return rv; }
         string? id = BlitzHud.SpriteGroup(lo);
         if (id == null) { return rv; }
         int g = ReferenceEquals(id, UiGroups.BlitzScore)

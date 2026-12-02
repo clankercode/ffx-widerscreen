@@ -1,0 +1,14 @@
+{
+    "name": "Widerscreen sample",
+    "desc": "An example mod on Widerscreen's public API: it moves a HUD group, keeps one room at 16:9, draws an overlay, and can register a patch of its own. Without Widerscreen loaded it does nothing.",
+    "sample.move_hud.name": "Move the party list up",
+    "sample.move_hud.desc": "A layout callback moves the battle party list (battle.party_hp) 60 UI units up. Applies at once.",
+    "sample.pillarbox_room.name": "Room to keep at 16:9",
+    "sample.pillarbox_room.desc": "Widerscreen keeps this room (by room id; 93 is Djose Highroad) at the stock 16:9 picture while its 3D scene is up. Applies at the next game update.",
+    "sample.overlay.name": "Draw the overlay label",
+    "sample.overlay.desc": "Draws \"widerscreen sample\" at the top right, anchored like the turn-order list. Applies at once.",
+    "sample.quad_counter.name": "Count Tk glyphs per UI group (dev)",
+    "sample.quad_counter.desc": "Hooks graphicFontDraw and logs, every 120 game updates, how many glyphs each UI group drew. Off unless you need it: it puts a hook on a hot draw function. Applies at the next start.",
+    "sample.patch_demo.name": "Register the demo patch (dev)",
+    "sample.patch_demo.desc": "Registers a patch of one byte through IWiderscreenPatches: a reserved byte of the image's DOS header, which nothing reads while the game runs. The patch log line then lists it. Applies at the next start."
+}

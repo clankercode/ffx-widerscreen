@@ -1,0 +1,272 @@
+T Anchor enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M Anchor Left = 0
+M Anchor Centre = 1
+M Anchor Right = 2
+T ApiVersion static class
+M ApiVersion const int Major
+M ApiVersion const int Minor
+M ApiVersion const string Text
+T AspectSetting enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M AspectSetting SixteenByNine = 0
+M AspectSetting Window = 1
+M AspectSetting Custom = 2
+T Coordinates static class
+M Coordinates const double GameSixteenByNine
+M Coordinates static float AnchorOffset(ScreenLayout, Anchor, UiSpace)
+M Coordinates static int AnchorOffsetPx(ScreenLayout, Anchor)
+M Coordinates static PointF AnchorShiftPx(ScreenLayout, Anchor, VerticalAnchor, float)
+M Coordinates static RectI Box16x9(SizeI)
+M Coordinates static PointF Convert(PointF, UiSpace, UiSpace)
+M Coordinates static SizeI Fit16x9(SizeI)
+M Coordinates static RectI FitAspect(SizeI, double)
+M Coordinates static PointF FromScreen(ScreenLayout, UiSpace, PointF, Anchor = Centre)
+M Coordinates static PointF FromScreen(ScreenLayout, UiSpace, PointF, Anchor, VerticalAnchor, float)
+M Coordinates static RectI OutputViewport(SizeI)
+M Coordinates static RectI OutputViewport(SizeI, float)
+M Coordinates static PointF Scale(ScreenLayout, UiSpace)
+M Coordinates static SizeI SpaceSize(UiSpace)
+M Coordinates static PointF ToScreen(ScreenLayout, UiSpace, PointF, Anchor = Centre)
+M Coordinates static PointF ToScreen(ScreenLayout, UiSpace, PointF, Anchor, VerticalAnchor, float)
+M Coordinates static bool WiderThan16x9(SizeI)
+T IWiderscreen interface
+M IWiderscreen int ApiMajor { get;  }
+M IWiderscreen int ApiMinor { get;  }
+M IWiderscreen WiderscreenState State { get;  }
+M IWiderscreen event System.Action<StateChange>? PolicyChanged
+M IWiderscreen event System.Action<StateChange>? Resized
+M IWiderscreen event System.Action<StateChange>? SceneChanged
+M IWiderscreen event System.Action<StateChange>? StateChanged
+T IWiderscreenHooks interface
+M IWiderscreenHooks string? CurrentUiGroup { get;  }
+T IWiderscreenLayout interface
+M IWiderscreenLayout float UiSpread { get;  }
+M IWiderscreenLayout UiPlacement GetPlacement(string)
+M IWiderscreenLayout bool IsPlaced(string)
+M IWiderscreenLayout System.IDisposable RegisterLayout(UiLayoutCallback, int = 0)
+T IWiderscreenPatchHandle interface : System.IDisposable
+M IWiderscreenPatchHandle PatchInfo Info { get;  }
+T IWiderscreenPatches interface
+M IWiderscreenPatches System.Collections.Generic.IReadOnlyList<PatchInfo> Patches { get;  }
+M IWiderscreenPatches PatchInfo? Find(System.UInt32, int = 1)
+M IWiderscreenPatches IWiderscreenPatchHandle Register(PatchRequest)
+T IWiderscreenPolicy interface
+M IWiderscreenPolicy System.IDisposable ForcePillarbox(PolicyPredicate, int = 0)
+T PatchInfo class : System.IEquatable<PatchInfo>
+M PatchInfo required System.UInt32 Address { get; init; }
+M PatchInfo required System.Collections.Immutable.ImmutableArray<System.Byte> Current { get; init; }
+M PatchInfo required string Id { get; init; }
+M PatchInfo required PatchKind Kind { get; init; }
+M PatchInfo required System.Collections.Immutable.ImmutableArray<System.Byte> Original { get; init; }
+M PatchInfo string Owner { get; init; }
+M PatchInfo string Purpose { get; init; }
+M PatchInfo PatchStatus Status { get; init; }
+M PatchInfo new()
+M PatchInfo bool Equals(PatchInfo?)
+T PatchKind enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M PatchKind Code = 0
+M PatchKind Data = 1
+T PatchRequest class : System.IEquatable<PatchRequest>
+M PatchRequest required System.UInt32 Address { get; init; }
+M PatchRequest required System.Collections.Immutable.ImmutableArray<System.Byte> Expected { get; init; }
+M PatchRequest required string Id { get; init; }
+M PatchRequest PatchKind Kind { get; init; }
+M PatchRequest required string Owner { get; init; }
+M PatchRequest string Purpose { get; init; }
+M PatchRequest required System.Collections.Immutable.ImmutableArray<System.Byte> Replacement { get; init; }
+M PatchRequest new()
+M PatchRequest bool Equals(PatchRequest?)
+T PatchStatus enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M PatchStatus Original = 0
+M PatchStatus Applied = 1
+M PatchStatus Refused = 2
+M PatchStatus Failed = 3
+T PointF struct : System.IEquatable<PointF>
+M PointF float X { get; init; }
+M PointF float Y { get; init; }
+M PointF new(float, float)
+M PointF bool Equals(PointF)
+T PolicyContext class : System.IEquatable<PolicyContext>
+M PolicyContext bool LoadingScreen { get; init; }
+M PolicyContext bool Movie { get; init; }
+M PolicyContext required SizeI Render { get; init; }
+M PolicyContext int RoomId { get; init; }
+M PolicyContext PolicyKind Rule { get; init; }
+M PolicyContext PolicyReason RuleReason { get; init; }
+M PolicyContext required SceneKind Scene { get; init; }
+M PolicyContext bool SphereGrid { get; init; }
+M PolicyContext new()
+M PolicyContext bool Equals(PolicyContext?)
+T PolicyKind enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M PolicyKind Pillarbox16x9 = 0
+M PolicyKind Wide = 1
+M PolicyKind Tall = 2
+T PolicyPredicate delegate : System.ICloneable, System.Runtime.Serialization.ISerializable
+M PolicyPredicate bool (PolicyContext)
+T PolicyReason enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M PolicyReason Unknown = 0
+M PolicyReason DependencyOnly = 1
+M PolicyReason AspectSetting16x9 = 2
+M PolicyReason NotWiderThan16x9 = 3
+M PolicyReason PreRenderedRoom = 4
+M PolicyReason Movie = 5
+M PolicyReason SphereGrid = 6
+M PolicyReason LoadingScreen = 7
+M PolicyReason WideNotAvailable = 8
+M PolicyReason ForcedByConsumer = 9
+M PolicyReason Wide3D = 10
+M PolicyReason Wide3DFixOff = 11
+M PolicyReason Tall3D = 12
+T RectI struct : System.IEquatable<RectI>
+M RectI static RectI Empty
+M RectI int Bottom { get;  }
+M RectI int H { get; init; }
+M RectI int Right { get;  }
+M RectI SizeI Size { get;  }
+M RectI int W { get; init; }
+M RectI int X { get; init; }
+M RectI int Y { get; init; }
+M RectI new(int, int, int, int)
+M RectI bool Equals(RectI)
+T ResolutionSource enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M ResolutionSource Game = 0
+M ResolutionSource Override = 1
+M ResolutionSource OverrideNotApplied = 2
+M ResolutionSource Window = 3
+M ResolutionSource Monitor = 4
+T SceneKind enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M SceneKind Unknown = 0
+M SceneKind Scene3D = 1
+M SceneKind PreRendered = 2
+T ScreenLayout struct : System.IEquatable<ScreenLayout>
+M ScreenLayout UiAnchorMode AnchorMode { get; init; }
+M ScreenLayout required RectI Box16x9 { get; init; }
+M ScreenLayout required SizeI Render { get; init; }
+M ScreenLayout required RectI UiRegion { get; init; }
+M ScreenLayout bool Equals(ScreenLayout)
+T SizeI struct : System.IEquatable<SizeI>
+M SizeI static SizeI Zero
+M SizeI int H { get; init; }
+M SizeI bool IsEmpty { get;  }
+M SizeI int W { get; init; }
+M SizeI new(int, int)
+M SizeI bool Equals(SizeI)
+T StateChange class : System.IEquatable<StateChange>
+M StateChange required WiderscreenState New { get; init; }
+M StateChange required WiderscreenState Old { get; init; }
+M StateChange bool PolicyChanged { get;  }
+M StateChange bool Resized { get;  }
+M StateChange bool SceneChanged { get;  }
+M StateChange new()
+M StateChange bool Equals(StateChange?)
+T UiAnchorMode enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M UiAnchorMode Edges = 0
+M UiAnchorMode Centre16x9 = 1
+T UiGroupCaps enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M UiGroupCaps None = 0
+M UiGroupCaps Offset = 1
+M UiGroupCaps Scale = 2
+M UiGroupCaps Hide = 4
+T UiGroups static class
+M UiGroups const string BattleCommand
+M UiGroups const string BattleCommandRight
+M UiGroups const string BattleCursor
+M UiGroups const string BattleHelp
+M UiGroups const string BattleInfo
+M UiGroups const string BattleLimit
+M UiGroups const string BattleNumbers
+M UiGroups const string BattlePartyHp
+M UiGroups const string BattleResults
+M UiGroups const string BattleScan
+M UiGroups const string BattleSimpleHelp
+M UiGroups const string BattleSummon
+M UiGroups const string BattleTurnOrder
+M UiGroups const string BlitzChoices
+M UiGroups const string BlitzNarration
+M UiGroups const string BlitzPlates
+M UiGroups const string BlitzScore
+M UiGroups const string EventSprites
+M UiGroups const string FieldMinimap
+M UiGroups const string FieldPrompt
+M UiGroups const string FmvSkipPrompt
+M UiGroups const string IggyMenu
+M UiGroups const string MenuBackdrop
+M UiGroups const string MenuCustomize
+M UiGroups const string MenuHelpBar
+M UiGroups const string MenuMain
+M UiGroups const string MenuNameEntry
+M UiGroups const string MenuShop
+M UiGroups const string MenuSphereGrid
+M UiGroups const string MenuWorldMap
+M UiGroups const string MsgChoice
+M UiGroups const string MsgMovieText
+M UiGroups const string MsgWindow
+M UiGroups const string Other
+M UiGroups const string SystemAutosaveIcon
+M UiGroups const string Title
+M UiGroups System.Collections.Generic.IReadOnlyList<string> All { get;  }
+M UiGroups static UiGroupCaps Capabilities(string)
+M UiGroups static int IndexOf(string)
+M UiGroups static bool IsKnown(string)
+M UiGroups static System.ValueTuple<Anchor, VerticalAnchor> NaturalAnchor(string)
+T UiLayoutCallback delegate : System.ICloneable, System.Runtime.Serialization.ISerializable
+M UiLayoutCallback UiPlacement (UiLayoutContext, UiPlacement)
+T UiLayoutContext class : System.IEquatable<UiLayoutContext>
+M UiLayoutContext float ExtentX { get; init; }
+M UiLayoutContext float ExtentY { get; init; }
+M UiLayoutContext required string GroupId { get; init; }
+M UiLayoutContext required ScreenLayout Layout { get; init; }
+M UiLayoutContext float Spread { get; init; }
+M UiLayoutContext new()
+M UiLayoutContext bool Equals(UiLayoutContext?)
+T UiPlacement class : System.IEquatable<UiPlacement>
+M UiPlacement static UiPlacement Identity
+M UiPlacement Anchor Anchor { get; init; }
+M UiPlacement bool Hidden { get; init; }
+M UiPlacement bool IsApplied { get; init; }
+M UiPlacement float OffsetX { get; init; }
+M UiPlacement float OffsetY { get; init; }
+M UiPlacement float Scale { get; init; }
+M UiPlacement float Spread { get; init; }
+M UiPlacement VerticalAnchor VerticalAnchor { get; init; }
+M UiPlacement new()
+M UiPlacement bool Equals(UiPlacement?)
+T UiSpace enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M UiSpace Ps2 = 0
+M UiSpace Ui720 = 1
+M UiSpace Ui1080 = 2
+M UiSpace Screen = 3
+T VerticalAnchor enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M VerticalAnchor Top = 0
+M VerticalAnchor Centre = 1
+M VerticalAnchor Bottom = 2
+T WiderscreenMode enum : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+M WiderscreenMode Full = 0
+M WiderscreenMode DependencyOnly = 1
+T WiderscreenPatchIds static class
+M WiderscreenPatchIds const string DamageCullCounterX
+M WiderscreenPatchIds const string DamageCullCounterY
+M WiderscreenPatchIds const string DamageCullPopupX
+M WiderscreenPatchIds const string DamageCullPopupY
+M WiderscreenPatchIds const string DreamAlphas
+M WiderscreenPatchIds const string LimitBarCullX
+M WiderscreenPatchIds const string OutputAspect
+T WiderscreenState class : System.IEquatable<WiderscreenState>
+M WiderscreenState static WiderscreenState Initial
+M WiderscreenState UiAnchorMode AnchorMode { get; init; }
+M WiderscreenState AspectSetting Aspect { get; init; }
+M WiderscreenState RectI Box16x9 { get; init; }
+M WiderscreenState bool IsWide { get;  }
+M WiderscreenState ScreenLayout Layout { get;  }
+M WiderscreenState WiderscreenMode Mode { get; init; }
+M WiderscreenState RectI OutputViewport { get; init; }
+M WiderscreenState PolicyKind Policy { get; init; }
+M WiderscreenState PolicyReason Reason { get; init; }
+M WiderscreenState SizeI Render { get; init; }
+M WiderscreenState ResolutionSource ResolutionSource { get; init; }
+M WiderscreenState SceneKind Scene { get; init; }
+M WiderscreenState SizeI SceneTarget { get; init; }
+M WiderscreenState long Sequence { get; init; }
+M WiderscreenState RectI UiRegion { get; init; }
+M WiderscreenState SizeI Window { get; init; }
+M WiderscreenState new()
+M WiderscreenState bool Equals(WiderscreenState?)

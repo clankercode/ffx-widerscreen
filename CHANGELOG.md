@@ -8,6 +8,31 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ### Added
 
+- Public API v1.4, additive (the member-by-member list is in docs/api.md): `WiderscreenState.IsWide`;
+  `IWiderscreenPolicy.ForcePillarbox`; `IWiderscreenPatches` (`Patches`, `Find`, `Register`) with `PatchRequest`,
+  `PatchInfo` (with `Owner`), `PatchStatus`, `PatchKind` and `WiderscreenPatchIds`; `IWiderscreenHooks.CurrentUiGroup`;
+  the UI group facts and the coordinate overloads below.
+- UI group facts (API 1.4): `UiGroupCaps` and the UI group facts `UiGroups.Capabilities(id)` (what a placement for a
+  group can do: offsets only, everything, or nothing for a reserved id) and `UiGroups.NaturalAnchor(id)` (where the
+  ui.spread setting moves a group); `Coordinates.AnchorShiftPx`, `ToScreen` and `FromScreen` with an anchor on each
+  axis and a spread (to place an overlay where widerscreen places a group, tall pictures included; the 1.0 members are
+  unchanged). See docs/api.md.
+- Policy requests (API 1.4): `IWiderscreenPolicy.ForcePillarbox(predicate, priority)` keeps a 3D scene at the stock 16:9
+  picture while the predicate is true (the state then says pillarbox with the reason `ForcedByConsumer`; a scene
+  Widerscreen already keeps at 16:9 keeps its own reason, and dependency-only mode changes nothing). Requests combine
+  with OR. `WiderscreenState.IsWide` says whether the view is wide now.
+- Patch registry (API 1.4): `IWiderscreenPatches` lists every runtime patch (`PatchInfo`: id, address, the game's bytes,
+  what is there now, status, purpose and owner; `WiderscreenPatchIds` names widerscreen's own), `Find(address, length)`
+  says whose range an address is in, and `Register(PatchRequest)` writes a patch of your own through the same checks
+  widerscreen's go through (`PatchKind`, `PatchStatus`; dispose the handle to put the expected bytes back). The six
+  imm32 writers and the output aspect slot use one patch helper now and are listed; their sites are reserved, and
+  refused to other patches, also while they hold the game's bytes. See docs/api.md.
+- Hooks context (API 1.4): `IWiderscreenHooks.CurrentUiGroup` says which UI group's quads are being drawn, for a mod
+  that hooks a Tk draw function of its own next to Widerscreen (game thread, inside the draw; null outside every
+  marked group).
+- docs/api.md: the public API reference, and the sample mod `xertrov.widerscreen-sample` (sources in `samples/`, its
+  own zip in a release): a consumer of the API and the source of every example in that page. It references
+  Widerscreen to compile, ships no copy of it, and starts without it (one log line).
 - Dev tools: `dev.aspect_sweep` cycles the real window width at fixed height, `dev.spread_curve` selects a comparison curve without changing the shipped default, and `dev.ui_extents` logs pre-clip HUD bounds at spread 0.
 
 - Alt+Enter (`fix.altenter`, default on) toggles windowed and the last non-windowed mode through the game’s own display-mode path. Defaults to borderless.
@@ -15,7 +40,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 - Battle damage digits draw outside the stock 16:9 band in the extra space shown by wide and tall views.
 - Taller windows show more above and below in real-time 3D scenes without losing horizontal framing. The unstretched HUD can move toward the top and bottom, while pre-rendered rooms, movies, and the Sphere Grid keep their original framing.
 - Public API v1.3, additive: `PolicyKind.Tall`, `PolicyReason.Tall3D`, live layout `ExtentY`, and `Box16x9`
-  reports the band within the output for tall targets, including custom ones.
+  reports the band within the output for tall targets, including custom ones. `ResolutionSource.Window` (added with
+  the resizable window): a player-sized window sets the render size for the session.
 - Subtitles over movies are a placed UI group (`msg.movie_text`; `IsPlaced` is true for it): a layout callback can
   move, scale or hide them while a movie plays and fix.ui is on, inside the movie's 16:9 picture. They are marked
   where the subtitle is really drawn: the message-window draw while a movie plays. A Tk menu opened over a movie
@@ -70,6 +96,25 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 - `settings.tiers.json` next to the manifest: each setting tagged standard, advanced or dev for settings UIs.
 
 ### Changed
+
+- A subscriber of a Widerscreen event (`StateChanged`, `Resized`, `PolicyChanged`, `SceneChanged`) that throws no
+  longer stops that update: each subscriber is logged once and skipped, and the others still run. On the first
+  throw, earlier subscribers to that event get the same change again during the fallback dispatch.
+
+- The patch registry answers a mod listed before Widerscreen from that mod's own init (listing, `Find` and
+  `Register` work in any load order): Widerscreen's seven sites are listed, and refused to another patch, from the
+  first call on.
+
+- `IWiderscreenLayout.GetPlacement(..).IsApplied` is false while Widerscreen's UI writer hooks are not installed (it
+  said true, although nothing was drawn). The reported placement is then the identity.
+
+- Layout callbacks run in every picture and mode while Widerscreen's UI writer hooks are installed (API 1.4; before,
+  only while the UI was widened, and for subtitles over movies with fix.ui on). A callback's offset, scale or hide is
+  now drawn in a pillarboxed picture (a pre-rendered room, a movie) and in dependency-only mode too, where it was
+  reported as applied and nothing moved. Two limits are reported instead of passing silently: a spread moves a group
+  only while the UI is widened (the extents and the spread are 0 elsewhere), and an offset for the field minimap
+  applies only while the UI is widened (`GetPlacement` then reports it not applied: the 3D map follows its panel only
+  through the widened minimap camera).
 
 - With HUD fixes active in Full mode, covered HUD geometry no longer draws outside its shifted stock 16:9 box at any spread, including 0. This covers rectangular tagged Tk draws and fresh axis-aligned Blitzball plate and score sprites. Untagged draws, partially clipped nonrectangular Tk quads, and unsupported sprite transforms, buffers or initialization draws are unchanged.
 
