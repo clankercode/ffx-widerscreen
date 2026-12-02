@@ -16,7 +16,7 @@
     "ui.anchor.name": "UI anchor (0 edges, 1 centre 16:9)",
     "ui.anchor.desc": "0 = edges: HUD groups move toward the left or right edge, as far as the UI spread says. 1 = every UI group stays in the centred 16:9 box. Applies at once.",
     "ui.spread.auto.name": "Automatic UI spread",
-    "ui.spread.auto.desc": "On: 2560×1080 and 3440×1440 use the exact 21:9 value; wider scenes ease toward the 32:9 value. Tall scenes keep their original reciprocal-aspect curve: with defaults, about 0.74 at 4:3, 0.58 at 1:1 and 0.50 at 9:16. Off: the manual UI spread below applies. Applies at once.",
+    "ui.spread.auto.desc": "On: wide scenes use the exact 21:9 value through 43:18 (including 2560×1080 and 3440×1440), then smoothly ease toward the 32:9 value. Tall scenes keep their original reciprocal-aspect curve: with defaults, about 0.74 at 4:3, 0.58 at 1:1 and 0.50 at 9:16. Off: the manual UI spread below applies. Applies at once.",
     "ui.spread.21x9.name": "Automatic UI spread at 21:9 (0 to 1)",
     "ui.spread.21x9.desc": "The UI spread the automatic setting uses at common 21:9 sizes (2560×1080 and 3440×1440) and narrower. Applies at once.",
     "ui.spread.32x9.name": "Automatic UI spread at 32:9 (0 to 1)",

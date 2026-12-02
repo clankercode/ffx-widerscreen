@@ -53,7 +53,7 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   plates, TIME/score box and minimap right (from the first frame of a match) and the narration and command lists left, and the autosave icon to the bottom
   right. Each group keeps its pixels (whole-pixel shifts). Everything else (message and choice windows, menus,
   subtitles, Overdrive timers, the Jecht Shot prompt) stays centred. How far they move: `ui.spread.auto` (default
-  on) uses exactly 0.75 at both 2560×1080 and 3440×1440, easing to 0.5 at 32:9 (`ui.spread.21x9`, `ui.spread.32x9`); with it off, `ui.spread` (0 =
+  on) holds 0.75 through 43:18 (including 2560×1080 and 3440×1440), then uses smoothstep to reach 0.5 at 32:9 (`ui.spread.21x9`, `ui.spread.32x9`); with it off, `ui.spread` (0 =
   everything in the centred 16:9 box, 1 = at the edges). `ui.anchor = centre16x9` keeps everything centred. Applies
   at once.
 - The menu background beside the centred menu page is now the art itself, scaled up uniformly to fill the width,

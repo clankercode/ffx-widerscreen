@@ -167,7 +167,7 @@ internal static class SpreadMath {
     public const float UI_W = 1920f, UI_H = 1080f;
 
     // Both common 21:9 modes (64:27 and the slightly wider 43:18) receive the exact 21:9 preset.
-    private const double ASPECT_21X9 = 64.0 / 27.0, ASPECT_3440X1440 = 43.0 / 18.0;
+    private const double ASPECT_64X27 = 64.0 / 27.0, ASPECT_3440X1440 = 43.0 / 18.0;
     private const double LEGACY_TALL_END = 21.0 / 9.0;
     public const double ASPECT_32X9 = 32.0 / 9.0;
 
@@ -181,7 +181,7 @@ internal static class SpreadMath {
         }
         if (cfg.AnchorMode == UiAnchorMode.Centre16x9) { return 0f; }
         float t = cfg.UiSpreadAuto
-            ? Auto(target.IsEmpty ? ASPECT_21X9 : (double)target.W / target.H, cfg.UiSpread21x9, cfg.UiSpread32x9)
+            ? Auto(target.IsEmpty ? ASPECT_64X27 : (double)target.W / target.H, cfg.UiSpread21x9, cfg.UiSpread32x9)
             : cfg.UiSpread;
         return !(t > 0f) ? 0f : Math.Min(t, 1f);
     }
