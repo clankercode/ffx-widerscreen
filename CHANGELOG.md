@@ -37,7 +37,7 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   centred with blurred, darkened sides that fade with it; the Esc menu's backdrop is extended over the side strips.
 - HUD anchored to the screen edges: in a wide 3D scene the battle command window and help band move toward the left
   edge, the party list and turn order toward the right, the field minimap to its own corner, the blitzball player
-  plates and TIME/score box right and the narration and command lists left, and the autosave icon to the bottom
+  plates, TIME/score box and minimap right (from the first frame of a match) and the narration and command lists left, and the autosave icon to the bottom
   right. Each group keeps its pixels (whole-pixel shifts). Everything else (message and choice windows, menus,
   subtitles, Overdrive timers, the Jecht Shot prompt) stays centred. How far they move: `ui.spread.auto` (default
   on) uses 0.75 at 21:9 easing to 0.5 at 32:9 (`ui.spread.21x9`, `ui.spread.32x9`); with it off, `ui.spread` (0 =
