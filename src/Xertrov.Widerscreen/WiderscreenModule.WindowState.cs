@@ -40,8 +40,9 @@ public sealed unsafe partial class WiderscreenModule {
     }
 
     private void remember_nonwindowed_mode(int mode) {
-        if (!AltEnterPolicy.IsNonwindowed(mode) || mode == _last_nonwindowed) { return; }
-        _last_nonwindowed = mode;
+        int remembered = AltEnterPolicy.Remember(mode, _last_nonwindowed);
+        if (remembered == _last_nonwindowed) { return; }
+        _last_nonwindowed = remembered;
         save_window_state(_remembered_window, modeChanged: true);
     }
 

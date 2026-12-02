@@ -37,6 +37,7 @@ public sealed unsafe partial class WiderscreenModule {
         }
         ApplyScreenModeFn? entry = _screen_mode_entry ??= at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).fnptr;
         if (entry == null) { return false; }
+        remember_nonwindowed_mode(previous);
         SizeI current = back_buffer();
         if (previous == AltEnterPolicy.Windowed) {
             _alt_enter_maximized = IsZoomed(_resize_window);

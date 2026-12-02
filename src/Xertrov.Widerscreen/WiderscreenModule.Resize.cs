@@ -234,6 +234,8 @@ public sealed unsafe partial class WiderscreenModule {
                 try {
                     if (_window_start_pending) {
                         _window_start_pending = false;
+                        byte* settings = settings_ptr();
+                        if (settings != null) { remember_nonwindowed_mode(*(int*)(settings + SettingsScreenMode)); }
                         restore_window_size();
                     }
                     bool switched_windowed = apply_queued_alt_enter(app);
