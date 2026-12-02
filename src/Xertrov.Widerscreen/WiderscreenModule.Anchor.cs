@@ -80,6 +80,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private float _minimap_dy, _minimap_dy_applied;
     private float _minimap_dx;                              // UI units, field.minimap's x shift now
     private float _minimap_dx_applied;                      // what the minimap camera's projection carries
+    private volatile int _autosave_dy_px;
+    private int _autosave_dy_applied;
     private volatile int _autosave_dx_px;                   // system.autosave_icon's shift in window pixels (Iggy)
     private int _autosave_dx_applied;                       // the shift the chocobo's viewport was last set with
     private nint _autosave_menu;
@@ -365,9 +367,10 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         _minimap_dy = mm.Hidden ? 0f : mm.Dy;
         GroupShift au = shifts[gid(UiGroups.SystemAutosaveIcon)];
         _autosave_dx_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dx, target);
+        _autosave_dy_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dy, target);
         if (key != _logged_anchor_key) {
             _logged_anchor_key = key;
-            _logger.Info($"ui anchoring: spread {spread:0.###} ({(cfg.UiSpreadAuto ? $"auto {cfg.UiSpread21x9:0.##} at 21:9 .. {cfg.UiSpread32x9:0.##} at 32:9" : $"setting {cfg.UiSpread:0.###}")}, anchor {cfg.AnchorMode}), extent {ex:0.#} UI units; " +
+            _logger.Info($"ui anchoring: spread {spread:0.###} ({(cfg.UiSpreadAuto ? $"auto {cfg.UiSpread21x9:0.##} at 21:9 .. {cfg.UiSpread32x9:0.##} at 32:9" : $"setting {cfg.UiSpread:0.###}")}, anchor {cfg.AnchorMode}), extent {ex:0.#}×{ey:0.#} UI units; " +
                          $"command {shifts[gid(UiGroups.BattleCommand)].Dx:0.#}, party_hp {shifts[gid(UiGroups.BattlePartyHp)].Dx:0.#}, " +
                          $"minimap (type {mm_type}{(blitz ? ", blitz" : "")}) {_minimap_dx:0.#}" + (callbacks ? $"; {_layout.Count} layout callback(s)" : ""));
         }
@@ -391,14 +394,17 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     ///     way the setter hands it over (SetFields 0x00a3dd00).</summary>
     private void update_autosave_icon(byte* scene) {
         nint menu = scene == null ? 0 : *(nint*)(scene + SCENE_AUTOSAVE_MENU);
-        if (menu != _autosave_menu) { _autosave_menu = menu; _autosave_dx_applied = 0; }
+        if (menu != _autosave_menu) { _autosave_menu = menu; _autosave_dx_applied = 0; _autosave_dy_applied = 0; }
         int want = _autosave_dx_px;
-        if (menu == 0 || want == _autosave_dx_applied) { return; }
+        int want_y = _autosave_dy_px;
+        if (menu == 0 || (want == _autosave_dx_applied && want_y == _autosave_dy_applied)) { return; }
         // the menu's own last viewport (ints at +0x84 x, +0x88 y, +0x8c w, +0x90 h) carries the old shift; Iggy itself
         // takes those through SetFields 0x00a3dd00, so move them by the delta and hand them to Iggy the same way
         int* r = (int*)(menu + 0x84);
         r[0] += want - _autosave_dx_applied;
+        r[1] += want_y - _autosave_dy_applied;
         _autosave_dx_applied = want;
+        _autosave_dy_applied = want_y;
         iggy_set_fields(menu, r[0], r[1], r[2], r[3]);
     }
 
@@ -539,9 +545,10 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
             int dx = _autosave_dx_px;
             _autosave_menu = menu;
             _autosave_dx_applied = dx;
-            if (dx == 0) { return rv; }
+            int dy = _autosave_dy_applied = _autosave_dy_px;
+            if (dx == 0 && dy == 0) { return rv; }
             int* r = (int*)(menu + 0x84);
-            r[0] += dx;
+            r[0] += dx; r[1] += dy;
             iggy_set_fields(menu, r[0], r[1], r[2], r[3]);
         }
         catch (Exception e) { _logger.Error($"iggy viewport: {e.Message}"); }
