@@ -466,6 +466,13 @@ public class GameSideAddressTests {
         Assert.Contains("OFF_DRAW_DREAM      = 0x23DF70", s);
     }
 
+    [Fact]
+    public void alt_enter_queries_the_monitor_at_the_games_destination() {
+        string src = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.AltEnter.cs"));
+        Assert.Matches(@"GetMonitorInfoExA\(\s*MonitorFromPoint\(default, MonitorDefaultToPrimary\), &monitor\)", src);
+        Assert.Contains("MonitorDefaultToPrimary = 1;", src);
+    }
+
     private static string SrcDir() {
         string dir = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(dir, "Xertrov.Widerscreen.slnx"))) { dir = Path.GetDirectoryName(dir)!; }

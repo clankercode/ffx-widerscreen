@@ -4,6 +4,12 @@ namespace Xertrov.Widerscreen;
 
 public sealed unsafe partial class WiderscreenModule {
     private const int SettingsScreenMode = 8, AppDisplayModePending = 0x17;
+    private const uint MonitorDefaultToPrimary = 1;
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorPoint { public int X, Y; }
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint MonitorFromPoint(MonitorPoint point, uint flags);
+
     private bool _alt_enter_queued, _alt_enter_switching;
     private SizeI _alt_enter_size, _alt_enter_windowed;
     private bool _alt_enter_maximized;
@@ -46,13 +52,19 @@ public sealed unsafe partial class WiderscreenModule {
             // after the round trip even though the restored caption has a resize frame.
             if (_alt_enter_maximized) { ShowWindow(_resize_window, 9); } // SW_RESTORE
         }
-        // Snapshot the target monitor before the game changes window style or desktop mode.
+        // applyScreenMode sets the window at (0,0) and switches the primary display mode,
+        // regardless of the monitor the current window overlaps.
         MonitorInfoEx monitor = default;
         monitor.Info.Size = (uint)sizeof(MonitorInfoEx);
         bool haveMonitor = AltEnterPolicy.IsNonwindowed(next) && GetMonitorInfoExA(
-            MonitorFromWindow(_resize_window, 2), &monitor); // MONITOR_DEFAULTTONEAREST
+            MonitorFromPoint(default, MonitorDefaultToPrimary), &monitor);
         SizeI monitorSize = !haveMonitor ? default : next == AltEnterPolicy.Borderless ? monitor.Info.Bounds.Size
             : read_display_mode(monitor.DeviceName);
+        if (AltEnterPolicy.IsNonwindowed(next)) {
+            string display = haveMonitor ? Marshal.PtrToStringAnsi((nint)monitor.DeviceName) ?? "unknown" : "unknown";
+            string size = monitorSize.IsEmpty ? "size unavailable" : monitorSize.ToString();
+            _logger.Info($"Alt+Enter: primary monitor {display}, {size}");
+        }
         SizeI game = new(*(short*)(settings + SETTINGS_RES_W), *(short*)(settings + SETTINGS_RES_H));
         SizeI requested = AltEnterPolicy.RequestedSize(next, _alt_enter_windowed, _override, monitorSize, game);
         _alt_enter_size = requested;
