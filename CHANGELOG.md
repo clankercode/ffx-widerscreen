@@ -9,7 +9,6 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 ### Added
 
 - Alt+Enter (`fix.altenter`, default on) toggles windowed and the last non-windowed mode through the game’s own display-mode path. Defaults to borderless.
-
 - Taller windows show more above and below in real-time 3D scenes without losing horizontal framing. The unstretched HUD can move toward the top and bottom, while pre-rendered rooms, movies, and the Sphere Grid keep their original framing.
 - Public API v1.3, additive: `PolicyKind.Tall`, `PolicyReason.Tall3D`, live layout `ExtentY`, and `Box16x9`
   reports the band within the output for tall targets, including custom ones.

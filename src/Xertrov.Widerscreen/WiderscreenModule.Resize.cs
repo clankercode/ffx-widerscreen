@@ -238,9 +238,9 @@ public sealed unsafe partial class WiderscreenModule {
                         if (settings != null) { remember_nonwindowed_mode(*(int*)(settings + SettingsScreenMode)); }
                         restore_window_size();
                     }
-                    bool switched_windowed = apply_queued_alt_enter(app);
-                    if (_start_cfg.FixResize || switched_windowed) {
-                        resize_result = commit_window_size(app, start, previous, switched_windowed);
+                    bool mode_switched = apply_queued_alt_enter(app);
+                    if (_start_cfg.FixResize || mode_switched) {
+                        resize_result = commit_window_size(app, start, previous, mode_switched);
                     }
                 }
                 catch (Exception e) { resize_failed($"frame {_window_frames}: {e.Message}"); settle_stock(app); }
