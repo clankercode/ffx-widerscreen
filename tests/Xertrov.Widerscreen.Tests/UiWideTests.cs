@@ -412,14 +412,20 @@ public class GameSideAddressTests {
         Assert.Contains("OFF_CULL_LIMIT_BAR  = 0x39538B", s);    // 0x00795389 81 fb 00 02 00 00, imm32 at +2
     }
 
-    [Fact]
-    public void battle_digits_expand_only_the_inherited_full_band_clip() {
-        // TODrawBtlWindow sets (0,0,512,416) before TOBtlDrawDamageValue2 (0x00893290).
-        string source = Ui();
-        Assert.Contains("OFF_DRAW_DAMAGE     = 0x493290", source);
-        Assert.Contains("at<VoidFn>(OFF_DRAW_DAMAGE).hook(this, h_draw_damage)", source);
-        Assert.Matches(@"(?s)private void h_draw_damage\(\).*?if \(!_ui_active.*?\).*?return;.*?if \(box\[0\] != 0.*?box\[3\] != 416\).*?return;.*?try \{ orig\(\); \}.*?finally \{.*?box\[0\] = 0; box\[1\] = 0; box\[2\] = 512; box\[3\] = 416;", source);
-    }
+    [Theory]
+    [InlineData(256, 0, -256, 0, 768, 416)]
+    [InlineData(0, 450, 0, -450, 512, 866)]
+    public void battle_digits_expand_only_shifted_axes(int x, int y, int x0, int y0, int x1, int y1) =>
+        Assert.Equal(new Ps2Rect(x0, y0, x1, y1), NumberCull.DamageClip(new(0, 0, 512, 416), x, y));
+
+    [Theory]
+    [InlineData(0, 0, 512, 416, 0, 0)]
+    [InlineData(1, 0, 512, 416, 200, 0)]
+    [InlineData(0, 1, 512, 416, 200, 0)]
+    [InlineData(0, 0, 511, 416, 0, 200)]
+    [InlineData(0, 0, 512, 415, 0, 200)]
+    public void battle_digits_leave_stock_shape_or_nonstock_clip_alone(int x0, int y0, int x1, int y1, int x, int y) =>
+        Assert.Null(NumberCull.DamageClip(new(x0, y0, x1, y1), x, y));
 
     [Fact]
     public void cull_immediates_point_at_the_cmp_operands() {

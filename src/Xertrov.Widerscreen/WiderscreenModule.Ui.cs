@@ -517,14 +517,14 @@ public sealed unsafe partial class WiderscreenModule {
         // TODrawBtlWindow sets the stock box before the damage pass. The digit packet builder clips against it
         // before emitting geometry. Leave any other clip alone; keep the expansion out of later battle UI draws.
         float* box = FhUtil.ptr_at<float>(OFF_TK_SCISSOR_BOX);
-        if (box[0] != 0 || box[1] != 0 || box[2] != 512 || box[3] != 416) {
+        Ps2Rect inherited = new(box[0], box[1], box[2], box[3]);
+        if (NumberCull.DamageClip(inherited, _cull_bias, _cull_y_bias) is not Ps2Rect widened) {
             orig();
             return;
         }
-        box[0] = -_cull_bias; box[1] = -_cull_y_bias;
-        box[2] = 512 + _cull_bias; box[3] = 416 + _cull_y_bias;
+        box[0] = widened.X0; box[1] = widened.Y0; box[2] = widened.X1; box[3] = widened.Y1;
         try { orig(); }
-        finally { box[0] = 0; box[1] = 0; box[2] = 512; box[3] = 416; }
+        finally { box[0] = inherited.X0; box[1] = inherited.Y0; box[2] = inherited.X1; box[3] = inherited.Y1; }
     }
 
     private VoidFn? _draw_enemy_limit_next;

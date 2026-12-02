@@ -154,6 +154,11 @@ internal static class NumberCull {
 
     public static int PopupImm(int bias) => POPUP_IMM + 2 * bias;
 
+    /// <summary>Expand only the stock full-band Tk clip, using the same extents as the digit cull.</summary>
+    public static Ps2Rect? DamageClip(Ps2Rect inherited, int x, int y) =>
+        (x != 0 || y != 0) && inherited == new Ps2Rect(0, 0, 512, 416)
+            ? new Ps2Rect(-x, -y, 512 + x, 416 + y) : null;
+
     /// <summary>The clamped popup base x for a wider screen: the game's clamp moved out by the bias each side.</summary>
     public static int ClampX(int raw_x, int bias) => Math.Clamp(raw_x, CLAMP_LO - bias, CLAMP_HI + bias);
 }
