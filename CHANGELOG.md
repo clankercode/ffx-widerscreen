@@ -8,6 +8,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ### Added
 
+- Dev tools: `dev.aspect_sweep` cycles the real window width at fixed height, `dev.spread_curve` selects a comparison curve without changing the shipped default, and `dev.ui_extents` logs pre-clip HUD bounds at spread 0.
+
 - Alt+Enter (`fix.altenter`, default on) toggles windowed and the last non-windowed mode through the game’s own display-mode path. Defaults to borderless.
 - Taller windows show more above and below in real-time 3D scenes without losing horizontal framing. The unstretched HUD can move toward the top and bottom, while pre-rendered rooms, movies, and the Sphere Grid keep their original framing.
 - Public API v1.3, additive: `PolicyKind.Tall`, `PolicyReason.Tall3D`, live layout `ExtentY`, and `Box16x9`
@@ -66,6 +68,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 - `settings.tiers.json` next to the manifest: each setting tagged standard, advanced or dev for settings UIs.
 
 ### Changed
+
+- With HUD fixes active in Full mode, covered HUD geometry no longer draws outside its shifted stock 16:9 box at any spread, including 0. This covers rectangular tagged Tk draws and fresh axis-aligned Blitzball plate and score sprites. Untagged draws, partially clipped nonrectangular Tk quads, and unsupported sprite transforms, buffers or initialization draws are unchanged.
 
 - Dev: `dev.hook_timing` now logs frame-time windows (count, fps, mean, median, p95, p99, max, slow frames, hook calls
   per frame, allocations) instead of a chain-lookup microbenchmark; 2 adds one line per frame.

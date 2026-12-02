@@ -45,6 +45,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private const nint OFF_SET_CUR_POS      = 0x4999F0; // 0x008999f0 TOBtlSetCurPos, cdecl(kind, x, y) (i16 each)
     private const nint OFF_DRAW_CURSORS     = 0x4930F0; // 0x008930f0 TOBtlDrawCursors, cdecl()
     private const nint OFF_SHAPE_CURSOR     = 0x4FEB00; // 0x008feb00 TOMakePktShapeCursor, cdecl(kind, x, y)
+    private const nint OFF_GUIDE_UPDATE     = 0x51DA80; // 0x0091da80 rcbgGuideUpdateEx, cdecl(guide, show)
     private const nint OFF_GUIDE_SCREEN     = 0x51DA30; // 0x0091da30 rcbgGuideGetScreen, cdecl(guide, &scale, &offset)
     private const nint OFF_CUR_POS_COUNT    = 0xF3D6F0; // 0x0133d6f0 i16 queued cursor count
     private const nint OFF_IGGY_MENU_VIEWPORT = 0x628F40; // 0x00a28f40 IggyMenu_setViewport, thiscall(menu; x, y, w, h) ret 0x10
@@ -103,6 +104,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private Int3Fn? _seq_draw_next, _set_cur_pos_next, _shape_cursor_next;
     private IggyMenuViewportFn? _iggy_menu_viewport_next;
     private GuideScreenFn? _guide_screen_next;
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void GuideUpdateFn(nint guide, int show);
+    private GuideUpdateFn? _guide_update_next;
+    private int _gid_minimap;
     private int _gid_command = -1, _gid_limit = -1;                // UiGroups.IndexOf results (init_anchor)
     // dev.hook_timing: 1 = frame-time windows in the log, 2 = the same plus one line per frame (see update_hook_timing)
     private int _hook_timing;
@@ -130,6 +134,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         _hd_vertex_info = h_vertex_info;
         _gid_command = gid(UiGroups.BattleCommand);
         _gid_limit = gid(UiGroups.BattleLimit);
+        _gid_minimap = gid(UiGroups.FieldMinimap);
         bool ok = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).hook(this, _hd_ui_element)
                && at<FontDrawFn>(OFF_FONT_DRAW).hook(this, _hd_font_draw)
                && at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).hook(this, _hd_vertex_info)
@@ -139,6 +144,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
                && at<Int0Fn>(OFF_DRAW_CURSORS).hook(this, h_draw_cursors)
                && at<Int3Fn>(OFF_SHAPE_CURSOR).hook(this, h_shape_cursor)
                && at<GuideScreenFn>(OFF_GUIDE_SCREEN).hook(this, h_guide_screen)
+               && at<GuideUpdateFn>(OFF_GUIDE_UPDATE).hook(this, h_guide_update)
                && at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).hook(this, h_iggy_menu_viewport)
                && at<AtelShpFn>(OFF_VFX_ATEL_SHP).hook(this, h_atel_shp);
         // the placing functions: every one cdecl; the delegates return eax as the original left it
@@ -215,7 +221,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private static bool in_blitz() => *FhUtil.ptr_at<int>(OFF_BLTZ_FLAG) != 0;
 
     private int blitz_window_group(int window, int dflt) {
-        if (!_any_shift || window < 0 || window > 15 || !in_blitz()) { return dflt; }
+        if ((!_ui_active && !_measure_ui) || window < 0 || window > 15 || !in_blitz()) { return dflt; }
         byte* w = ((byte**)FhUtil.ptr_at<nint>(OFF_WINDOWS))[window];
         string? id = BlitzHud.WindowGroup(window, w == null ? 0f : *(float*)(w + 0x28));
         return id == null ? dflt : gid(id);
@@ -245,6 +251,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         need(at<Int3Fn>(OFF_SET_CUR_POS).chain_from(h_set_cur_pos).fnptr != null, "TOBtlSetCurPos 0x008999f0");
         need(at<Int0Fn>(OFF_DRAW_CURSORS).chain_from(h_draw_cursors).fnptr != null, "TOBtlDrawCursors 0x008930f0");
         need(at<Int3Fn>(OFF_SHAPE_CURSOR).chain_from(h_shape_cursor).fnptr != null, "TOMakePktShapeCursor 0x008feb00");
+        need(at<GuideUpdateFn>(OFF_GUIDE_UPDATE).chain_from(h_guide_update).fnptr != null, "rcbgGuideUpdateEx 0x0091da80");
         need(at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr != null, "rcbgGuideGetScreen 0x0091da30");
         need(at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).chain_from(h_iggy_menu_viewport).fnptr != null, "IggyMenu_setViewport 0x00a28f40");
         need(at<AtelShpFn>(OFF_VFX_ATEL_SHP).chain_from(h_atel_shp).fnptr != null, "updateVFXRenderDataAtelShp 0x007196f0");
@@ -383,6 +390,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         }
         double elapsed = (double)(now - _spread_sweep_start) / System.Diagnostics.Stopwatch.Frequency;
         float spread = active ? SpreadMath.Effective(cfg, target, elapsed) : 0f;
+        update_ui_extents(active, spread, target);
         _spread_in_force = spread;
         (float ex, float ey) = active ? SpreadMath.Extent(target) : (0f, 0f);
         float ppu = SpreadMath.PixelsPerUnit(target);
@@ -479,9 +487,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private void h_ui_element(float* quad, nint name, int ps2, int kind, int vkind) {
         if (_hook_timing != 0) { _n_ui_element++; }
         DrawUiElementFn orig = _nx_ui_element ??= at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(_hd_ui_element!).fnptr!;
-        if (!_any_shift) { orig(quad, name, ps2, kind, vkind); return; }
+        if (!_any_shift && !_ui_active && !_measure_ui) { orig(quad, name, ps2, kind, vkind); return; }
         int g = current_group();
-        if (g == NO_GROUP || _shifts[g].IsIdentity) { orig(quad, name, ps2, kind, vkind); return; }
+        if (g == NO_GROUP || (!_measure_ui && !_ui_active && _shifts[g].IsIdentity)) { orig(quad, name, ps2, kind, vkind); return; }
         WriterCapture outer = _cap;
         _cap = WriterCapture.ArmedEmpty;
         try { orig(quad, name, ps2, kind, vkind); }
@@ -492,9 +500,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private void h_font_draw(nint rec, nint name, float x, float y, int slot) {
         if (_hook_timing != 0) { _n_font_draw++; }
         FontDrawFn orig = _nx_font_draw ??= at<FontDrawFn>(OFF_FONT_DRAW).chain_from(_hd_font_draw!).fnptr!;
-        if (!_any_shift) { orig(rec, name, x, y, slot); return; }
+        if (!_any_shift && !_ui_active && !_measure_ui) { orig(rec, name, x, y, slot); return; }
         int g = current_group();
-        if (g == NO_GROUP || _shifts[g].IsIdentity) { orig(rec, name, x, y, slot); return; }
+        if (g == NO_GROUP || (!_measure_ui && !_ui_active && _shifts[g].IsIdentity)) { orig(rec, name, x, y, slot); return; }
         WriterCapture outer = _cap;
         _cap = WriterCapture.ArmedEmpty;
         try { orig(rec, name, x, y, slot); }
@@ -513,7 +521,16 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         float* v = (float*)h[3];
         if (v == null) { return; }
         int n = r.Value.Start + r.Value.Count;
-        WriterCaptureRules.Apply(new Span<float>(v, n * 3), r.Value.Start, r.Value.Count, _shifts[g]);
+        int first = r.Value.Start;
+        if (_measure_ui) { measure_tk(g, v + first * 3); }
+        GroupShift shift = _shifts[g];
+        // The minimap guide already moves when rcbgGuideGetScreen is called, unlike regular Tk groups.
+        if (g == _gid_minimap) {
+            if (_ui_active) { clip_stock_quad(h, first, 1, 1, -_minimap_dx, -_minimap_dy); }
+            return;
+        }
+        if (_ui_active) { clip_stock_quad(h, first, 1, 1, 0, 0); }
+        if (!shift.IsIdentity) { WriterCaptureRules.Apply(new Span<float>(v, n * 3), first, r.Value.Count, shift); }
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
@@ -633,7 +650,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_atel_shp(int lo, int hi, nint shapes, nint obj, int shape) {
         int rv = (_nx_atel_shp ??= at<AtelShpFn>(OFF_VFX_ATEL_SHP).chain_from(h_atel_shp).fnptr!)(lo, hi, shapes, obj, shape);
-        if (!_any_shift || obj == 0 || !in_blitz()) { return rv; }
+        if ((!_ui_active && !_measure_ui) || obj == 0 || !in_blitz()) { return rv; }
         string? id = BlitzHud.SpriteGroup(lo);
         if (id == null) { return rv; }
         int g = ReferenceEquals(id, UiGroups.BlitzScore)
@@ -641,16 +658,30 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
             : (_gid_blitz_plates < 0 ? _gid_blitz_plates = gid(id) : _gid_blitz_plates);
         float dx = BlitzHud.SpriteDx(_shifts[g]);
         float dy = _shifts[g].Hidden ? 0f : _shifts[g].Dy;
-        if (dx == 0f && dy == 0f) { return rv; }
+        // Only edit geometry rebuilt by this call. Bit 3 reuses a dynamic buffer without rewriting its vertices.
+        byte* shape_record = shapes == 0 ? null : (byte*)shapes + *(short*)(shapes + 0x10 + (ushort)shape * 8);
+        bool fresh = shape_record != null && (*shape_record & 8) == 0;
         RenderDataFn rd = _render_data ??= at<RenderDataFn>(OFF_VFX_RENDER_DATA).fnptr!;
         for (int k = 0; k < 60000; k += 10000) {
             float* m = (float*)rd(lo + k, hi);
-            if (m != null) { m[0xc] += dx; m[0xd] += dy; }
+            if (m != null) {
+                if (_measure_ui) { measure_vfx(g, m); }
+                if (_ui_active && fresh) { clip_stock_sprite(m); }
+                m[0xc] += dx; m[0xd] += dy;
+            }
         }
         return rv;
     }
 
     // ---- field minimap ----
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private void h_guide_update(nint guide, int show) {
+        var next = _guide_update_next ??= at<GuideUpdateFn>(OFF_GUIDE_UPDATE).chain_from(h_guide_update).fnptr!;
+        if (!_ui_active && !_measure_ui) { next(guide, show); return; }
+        push(_gid_minimap);
+        try { next(guide, show); } finally { pop(); }
+    }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_guide_screen(nint guide, float* scale, float* offset) {

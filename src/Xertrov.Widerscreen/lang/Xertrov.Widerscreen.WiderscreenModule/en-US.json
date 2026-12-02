@@ -58,5 +58,11 @@
     "fix.resize.remember.name": "Remember window size",
     "fix.resize.remember.desc": "Open the next window at its last manually resized size, or maximized if it was maximized. A change to the render-size settings or the game’s Video Resolution clears the remembered size. This toggle controls saving immediately and restoring at the next start.",
     "fix.altenter.name": "Alt+Enter switches screen mode",
-    "fix.altenter.desc": "Switch between windowed and your last borderless or fullscreen mode (borderless by default). Disabled during movies and while the Esc settings menu is open. Full mode only. Applies at once."
+    "fix.altenter.desc": "Switch between windowed and your last borderless or fullscreen mode (borderless by default). Disabled during movies and while the Esc settings menu is open. Full mode only. Applies at once.",
+    "dev.aspect_sweep.name": "Dev: Window aspect sweep period (seconds)",
+    "dev.aspect_sweep.desc": "For testing in a resizable window. Sweeps the real client width from 64:27 to 32:9 and back at fixed height. 0 = off.",
+    "dev.spread_curve.name": "Dev: Wide automatic spread curve",
+    "dev.spread_curve.desc": "0 = default (held through 43:18, then eased), 1 = linear from 64:27, 2 = legacy linear from 21:9. Tall and manual spread are unchanged.",
+    "dev.ui_extents.name": "Dev: Log stock UI group bounds",
+    "dev.ui_extents.desc": "Log submitted quad bounds for tagged Tk and blitz sprite groups at spread zero."
 }
