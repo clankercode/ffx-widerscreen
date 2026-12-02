@@ -30,6 +30,16 @@
 //       0x005bc3f0 then graphicResize 0x00642cd0 (PhyreScene_resize: target, post-process targets, effects), the
 //       order PApplication_frame uses for its own resize; then the camera is set again with the last frustum aspect.
 // - Unstretched UI (fix group "ui", step 4): WiderscreenModule.Ui.cs.
+// - Resizable window (fix group "resize", step 5c), WiderscreenModule.Resize.cs, full mode only: after createWindow
+//     and after applyScreenMode the game's owned windowed window gets WS_THICKFRAME | WS_MAXIMIZEBOX (never a
+//     hosted, supplied, borderless or fullscreen window) and a 640x360 minimum client size (WM_GETMINMAXINFO, 8192
+//     at most). The game's WndProc stages each WM_SIZE and PApplication_frame 0x00627940 commits the latest one
+//     before animate: submit, syncRender, FFXApplication_resize 0x0042f9a0, then the cameras and UI. So the render
+//     size follows at the next frame after each resize message, not live during a held drag. A dragged size lasts
+//     for the session (a screen-mode change returns to it); a Video-page Resolution pick (Renderer_SetDisplayMode)
+//     replaces it and lets the game's own resize path run. An error in the resize path stops resizing for the
+//     session with one log line, and the game's own resize takes over. fix.resize (default on) applies at the next
+//     start.
 // - State readout: every game update reads the window, back buffer and scene-target sizes and the policy inputs,
 //   publishes an immutable WiderscreenState when anything changed, logs one line, and raises the API events.
 // - Hook check (review M1): Fahrenheit alpha12 only queues hooks at init and installs them after every module's init
@@ -197,7 +207,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _logger.Info($"xertrov.widerscreen {mod_context.Manifest.Version} (API {ApiVersion.Text}): mode {WsState.Name(_cfg.Mode)}, " +
                      $"render {(_cfg.RenderWidth == 0 && _cfg.RenderHeight == 0 ? "game" : $"{_cfg.RenderWidth}x{_cfg.RenderHeight}")}, " +
                      $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, " +
-                     $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}, fix.videopage {_cfg.FixVideoPage}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
+                     $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}, fix.videopage {_cfg.FixVideoPage}, fix.resize {_cfg.FixResize}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
 
         // hook() only queues here (alpha12); a failed install shows up in check_hooks on the first update.
         bool ok = at<CreateWindowFn>(OFF_CREATE_WINDOW).hook(this, h_create_window)
@@ -260,8 +270,10 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         short* res = null;
         short old_w = 0, old_h = 0;
         byte* settings = settings_ptr();
-        SizeI want = settings != null && *(int*)(settings + 8) == 0 && !_session_size.IsEmpty
-            ? _session_size : _override;
+        // After a manual resize the windowed size is the session size, so a fullscreen to windowed switch returns
+        // to it; otherwise the override, as since step 2.
+        bool manual = settings != null && *(int*)(settings + 8) == 0 && !_session_size.IsEmpty;
+        SizeI want = manual ? _session_size : _override;
         if (!want.IsEmpty && settings != null) {
             res = (short*)(settings + SETTINGS_RES_H);
             old_h = res[0]; old_w = res[1];
@@ -275,7 +287,11 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             _game_sized = true;
         }
         finally {
-            if (res != null) { res[0] = old_h; res[1] = old_w; }
+            if (res != null) {
+                res[0] = old_h; res[1] = old_w;
+                _logger.Info($"resolution: screen-mode change kept {want} ({(manual ? "the manual window size" : "the override")}); " +
+                             $"the game's Resolution stays {old_w}x{old_h}");
+            }
         }
     }
 
