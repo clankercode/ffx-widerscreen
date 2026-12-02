@@ -151,6 +151,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private const nint OFF_G_RENDERER     = 0x894F00;  // 0x00c94f00 the D3D11 render interface (object)
     private const nint OFF_G_FMV_MANAGER  = 0x8DED3C;  // 0x00cded3c g_FMVPlayerManager (pointer)
     private const nint OFF_G_MOVIE_PIC_ON = 0xD2A00C;  // 0x0112a00c g_MoviePictureOn (dword)
+    private const nint OFF_G_MOVIE_FADING = 0xF40824;  // 0x01340824 g_MovieFading (dword; 1 while the Tk menu loop runs: TkMenuMainLoop 0x008a9ca0)
     private const nint OFF_G_ABMAP        = 0x8CC838;  // 0x00ccc838 g_GraphicAbmap (pointer)
 
     private const int APP_WIDTH = 0x26C, APP_HEIGHT = 0x270, APP_FULLSCREEN = 0x298, APP_LOADING = 0x3A0;

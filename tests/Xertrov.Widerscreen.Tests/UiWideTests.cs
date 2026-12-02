@@ -420,6 +420,18 @@ public class GameSideAddressTests {
     }
 
     [Fact]
+    public void the_subtitle_tag_reads_the_menu_flag_on_both_sides() {
+        // 0x01340824 g_MovieFading, a dword: TkMenuMainLoop 0x008a9ca0 writes 1 at 0x008a9d8a (c7 05 24 08 34 01 01 00
+        // 00 00) and 0 at 0x008a9fcb (a3 24 08 34 01), and nothing else writes it. The rule must be used where the group
+        // is switched on (update_anchor) and where a window is tagged (the window hooks)
+        string mod = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.cs"));
+        Assert.Contains("OFF_G_MOVIE_FADING = 0xF40824;  // 0x01340824 g_MovieFading (dword;", mod);
+        string anchor = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.Anchor.cs"));
+        Assert.Contains("private static bool tk_menu_open() => *FhUtil.ptr_at<int>(OFF_G_MOVIE_FADING) != 0;", anchor);
+        Assert.Equal(2, Regex.Matches(anchor, @"GroupStack\.Subtitle\(fmv_playing\(\), tk_menu_open\(\)\)").Count);
+    }
+
+    [Fact]
     public void the_dream_stock_is_kept_after_the_draws_gate() {
         // fix round 1, M1: a gated frame (flag clear, fade 1.0) returns before the game rewrites the records; keeping
         // them there would store the last widened records as "stock"

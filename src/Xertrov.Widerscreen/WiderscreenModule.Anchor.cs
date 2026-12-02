@@ -15,8 +15,10 @@
 //   window is up, the four state words the dispatcher tests at 0x0089b38d, battle.limit). Messages: TODrawWindow
 //   0x00906bf0 and TODrawMessage 0x008b5dc0 (msg.window), TODrawSelectCursor 0x008b5fb0 (msg.choice); while a movie
 //   plays (g_FMVPlayerManager 0x00cded3c +0x6d0) the message window TODrawMessageWindow 0x008abd30 draws at top level is
-//   the FMV subtitle: msg.movie_text (step 6c; TODrawMovieMessage 0x008abf30 is PS2-only: movie_csc's GS packets). Menus:
-//   TkMenuDrawAll 0x008aa290 (menu.main). Fills: step 4's dim and menu-background hooks (menu.backdrop).
+//   the FMV subtitle: msg.movie_text (step 6c; TODrawMovieMessage 0x008abf30 is PS2-only: movie_csc's GS packets), unless
+//   a Tk menu is open (g_MovieFading 0x01340824): TkMenuMainLoop 0x008a9ca0 pauses the movie, keeps that byte, and draws
+//   its own message windows at top level (TODrawMessageWindowForMenu 0x008abe40). Menus: TkMenuDrawAll 0x008aa290
+//   (menu.main). Fills: step 4's dim and menu-background hooks (menu.backdrop).
 // Shift: graphicDrawUIElement 0x0063eee0 and graphicFontDraw 0x00640660 are hooked; while their group has a
 //   non-identity placement, MenuManager_GetMenuVertexInfo 0x0067ba50 (thiscall; the record the quad goes into) notes
 //   the record header (+0x94) and its vertex count (+4) at the call, and after the writer returns the 4 vertices it
@@ -192,13 +194,16 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
 
     /// <summary>A TO window draw (cdecl(window index)): its own group, or in blitzball the window's blitz group
     ///     (BlitzHud.WindowGroup: plate names, narration, top-left lists). Step 6c: the message window drawn at top level
-    ///     while a movie plays is the FMV subtitle (msg.movie_text; GroupStack.Window, _movie_text_on).</summary>
+    ///     while a movie plays is the FMV subtitle (msg.movie_text; GroupStack.Window, GroupStack.Subtitle,
+    ///     _movie_text_on), never under a Tk menu.</summary>
     private void add_window(nint off, string va, string name, string group) {
         int g = gid(group), msg_window = gid(UiGroups.MsgWindow), movie = gid(UiGroups.MsgMovieText); Int1Fn? self = null, next = null;
         self = a => {
-            // fmv_playing() again here: _movie_text_on is this update's value, and a window drawn after the movie ended
-            // in the same update must not take the subtitle's placement (step 6c review L2)
-            push(GroupStack.Window(current_group(), blitz_window_group(a, g), msg_window, movie, _movie_text_on && fmv_playing()));
+            // fmv_playing() and the menu flag again here: _movie_text_on is this update's value, and a window drawn after
+            // the movie ended in the same update must not take the subtitle's placement (step 6c review L2). Under a Tk
+            // menu no window is the subtitle: the menu's own message windows stay msg.window (re-review L1)
+            push(GroupStack.Window(current_group(), blitz_window_group(a, g), msg_window, movie,
+                                   _movie_text_on && GroupStack.Subtitle(fmv_playing(), tk_menu_open())));
             try { return (next ??= at<Int1Fn>(off).chain_from(self!).fnptr!)(a); } finally { pop(); }
         };
         _group_hooks.Add(new GroupHook(off, va, name, group, self));
@@ -262,7 +267,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
 
     private IDisposable? _probe_reg;
     private float _probe_dy;
-    // step 6c: fix.ui is on and a movie plays, as of this update (update_anchor writes it, the window hooks read it)
+    // step 6c: fix.ui is on, a movie plays and no Tk menu is open, as of this update (update_anchor writes it, the window
+    // hooks read it)
     private volatile bool _movie_text_on;
 
     /// <summary>The FMV player is playing (graphicIsVideoPlaying's byte, g_FMVPlayerManager +0x6d0): the event script's
@@ -272,9 +278,15 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         return fmv != null && *(fmv + FMV_PLAYING) != 0;
     }
 
+    /// <summary>The Tk menu loop is running (g_MovieFading, a dword that TkMenuMainLoop 0x008a9ca0 sets at its open frame
+    ///     and clears after its closing frame's draws; nothing else writes it): the movie is paused under the menu, the
+    ///     playing byte stays set, and the message windows drawn at top level are the menu's own
+    ///     (TODrawMessageWindowForMenu 0x008abe40).</summary>
+    private static bool tk_menu_open() => *FhUtil.ptr_at<int>(OFF_G_MOVIE_FADING) != 0;
+
     /// <summary>Dev (step 6c): while non-zero, one layout callback (through RegisterLayout, as a consumer would) asks
-    ///     for the FMV subtitle down by this many UI units. The group is placed whenever a movie plays, whatever this is
-    ///     set to; at 0 the callback is unregistered and nothing moves it.</summary>
+    ///     for the FMV subtitle down by this many UI units. The group is placed whenever a movie plays and no Tk menu
+    ///     is open, whatever this is set to; at 0 the callback is unregistered and nothing moves it.</summary>
     private void update_probe(float dy) {
         if (dy == _probe_dy) { return; }
         _probe_dy = dy;
@@ -369,7 +381,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         // step 6c: the FMV subtitle's group is placed while a movie plays, although the picture is pillarboxed then (the
         // 3D UI fix is off): the group is "on" by itself, with zero extents, so only what a consumer asks for applies
         // (the spread has nothing to move it against). _movie_text_on carries this to the window hooks
-        bool movie_text = _movie_text_on = UiMath.UiFixOn(cfg) && fmv_playing();
+        bool movie_text = _movie_text_on = UiMath.UiFixOn(cfg) && GroupStack.Subtitle(fmv_playing(), tk_menu_open());
         var key = new AnchorKey(active, spread, ex, ey, ppu, mm_type, blitz, cfg.AnchorMode, _anchor_hooks, movie_text);
         if (!callbacks && key == _shift_key) { update_minimap_offset(scene, target); return; }
         _shift_key = callbacks ? null : key;
