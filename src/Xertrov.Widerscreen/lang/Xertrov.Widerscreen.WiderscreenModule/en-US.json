@@ -52,5 +52,7 @@
     "fills.menubg.offset_y.name": "Dev: menu background offset, y",
     "fills.menubg.offset_y.desc": "For testing. Moves the menu background down, in UI units (1080 down the 16:9 page; 0 = none). Applies at once.",
     "fix.resize.name": "Fix: resizable window",
-    "fix.resize.desc": "Resize by dragging the window frame, or maximize. The picture takes the new size on the next game frame after the drag ends; it does not follow the drag while the mouse button is held. Windowed mode only, in full mode (not dependency-only). The window starts at the configured render size; manual changes last until the game exits. Applies at the next start."
+    "fix.resize.desc": "Resize by dragging the window frame, or maximize. The picture takes the new size on the next game frame after the drag ends; it does not follow the drag while the mouse button is held. Windowed mode only, in full mode (not dependency-only). The window starts at the configured render size; manual changes last until the game exits. Applies at the next start.",
+    "dev.spread_sweep.name": "Dev: UI spread sweep period (seconds)",
+    "dev.spread_sweep.desc": "For testing. Overrides automatic and manual spread with a repeating eased 0 → 1 → 0 sweep. 0 = off."
 }

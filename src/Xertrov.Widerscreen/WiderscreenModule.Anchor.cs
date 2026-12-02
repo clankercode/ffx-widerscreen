@@ -320,10 +320,21 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
 
     // ---- game thread: per update ----
 
+    private float _spread_sweep_period;
+    private long _spread_sweep_start;
+
     /// <summary>Computes every group's placement and shift for this update (called from update_ui). Outside the
     ///     active UI fix every shift is the identity and the writers only chain.</summary>
     private void update_anchor(byte* scene, WsConfig cfg, SizeI target, bool active, ScreenLayout layout) {
-        float spread = active ? SpreadMath.Effective(cfg, target) : 0f;
+        float period = active && float.IsFinite(cfg.UiSpreadSweepSeconds) ? cfg.UiSpreadSweepSeconds : 0f;
+        long now = period > 0f ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        if (period != _spread_sweep_period) {
+            _spread_sweep_period = period;
+            _spread_sweep_start = now;
+            _logger.Info(period > 0f ? $"dev spread sweep: {period:0.###} s per loop" : "dev spread sweep: off");
+        }
+        double elapsed = (double)(now - _spread_sweep_start) / System.Diagnostics.Stopwatch.Frequency;
+        float spread = active ? SpreadMath.Effective(cfg, target, elapsed) : 0f;
         _spread_in_force = spread;
         (float ex, float ey) = active ? SpreadMath.Extent(target) : (0f, 0f);
         float ppu = SpreadMath.PixelsPerUnit(target);
@@ -368,7 +379,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         GroupShift au = shifts[gid(UiGroups.SystemAutosaveIcon)];
         _autosave_dx_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dx, target);
         _autosave_dy_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dy, target);
-        if (key != _logged_anchor_key) {
+        if (period <= 0f && key != _logged_anchor_key) {
             _logged_anchor_key = key;
             _logger.Info($"ui anchoring: spread {spread:0.###} ({(cfg.UiSpreadAuto ? $"auto {cfg.UiSpread21x9:0.##} at 21:9 .. {cfg.UiSpread32x9:0.##} at 32:9" : $"setting {cfg.UiSpread:0.###}")}, anchor {cfg.AnchorMode}), extent {ex:0.#}×{ey:0.#} UI units; " +
                          $"command {shifts[gid(UiGroups.BattleCommand)].Dx:0.#}, party_hp {shifts[gid(UiGroups.BattlePartyHp)].Dx:0.#}, " +

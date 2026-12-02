@@ -5,6 +5,21 @@ using Xertrov.Widerscreen.Api;
 namespace Xertrov.Widerscreen.Tests;
 
 public class SpreadMathTests {
+    [Theory]
+    [InlineData(0, 0f)]
+    [InlineData(1.5, 0.5f)]
+    [InlineData(3, 1f)]
+    [InlineData(4.5, 0.5f)]
+    [InlineData(6, 0f)]
+    [InlineData(9, 1f)]
+    [InlineData(0.75, 0.14644661f)]
+    [InlineData(5.25, 0.14644661f)]
+    public void dev_sweep_repeats_an_eased_round_trip(double elapsed, float expected) {
+        var config = WsConfig.Default with { UiSpreadSweepSeconds = 6f };
+        Assert.Equal(expected, SpreadMath.Effective(config, W21, elapsed), 6);
+        Assert.Equal(expected, SpreadMath.Effective(config with { UiSpreadAuto = false, UiSpread = 0.2f }, W21, elapsed), 6);
+    }
+
     private static WsConfig cfg(float spread = 1f, int anchor = 0, bool auto = false, float a21 = 0.75f, float a32 = 0.5f) =>
         WsConfig.From(0, 0, 0, 1, 21, 9, anchor, true, false, ui_spread: spread, ui_spread_auto: auto,
                       ui_spread_21x9: a21, ui_spread_32x9: a32);

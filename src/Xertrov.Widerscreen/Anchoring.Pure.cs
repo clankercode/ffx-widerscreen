@@ -151,7 +151,11 @@ internal static class SpreadMath {
     /// <summary>The spread in force for <paramref name="target"/>: 0 with ui.anchor = centre16x9; with ui.spread.auto
     ///     (Max 2026-12-02) <see cref="Auto"/> of the target's aspect; else the manual ui.spread. Clamped to 0..1 (NaN:
     ///     0).</summary>
-    public static float Effective(WsConfig cfg, SizeI target) {
+    public static float Effective(WsConfig cfg, SizeI target, double elapsedSeconds = 0) {
+        if (float.IsFinite(cfg.UiSpreadSweepSeconds) && cfg.UiSpreadSweepSeconds > 0f && double.IsFinite(elapsedSeconds)) {
+            double phase = (elapsedSeconds % cfg.UiSpreadSweepSeconds) / cfg.UiSpreadSweepSeconds;
+            return (float)((1.0 - Math.Cos(2.0 * Math.PI * phase)) / 2.0);
+        }
         if (cfg.AnchorMode == UiAnchorMode.Centre16x9) { return 0f; }
         float t = cfg.UiSpreadAuto
             ? Auto(target.IsEmpty ? ASPECT_21X9 : (double)target.W / target.H, cfg.UiSpread21x9, cfg.UiSpread32x9)
