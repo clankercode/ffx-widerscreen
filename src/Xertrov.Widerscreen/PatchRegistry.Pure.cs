@@ -27,6 +27,8 @@ internal interface IPatchMemory {
     /// <summary>Writes <paramref name="bytes"/> at <paramref name="address"/>. False when the memory would not take
     ///     them (its protection could not be changed); nothing is written then.</summary>
     bool Write(uint address, ReadOnlySpan<byte> bytes, PatchKind kind);
+    /// <summary>The mod's own existing writable float slot. Never used for consumer patches.</summary>
+    bool WriteOutputAspect(ReadOnlySpan<byte> bytes) => Write(WsPatches.OutputAspect.Address, bytes, PatchKind.Data);
 }
 
 internal interface IPatchLog {
@@ -86,13 +88,16 @@ internal sealed class CodePatch {
     private readonly IPatchMemory _memory;
     private readonly byte[] _before, _after;
     private readonly uint _before_distance;        // the gap between the opcode bytes and the site
-    private byte[]? _written;                      // what this patch last put there (null, or equal to Original: the game's bytes)
+    private readonly byte[] _written;              // what this patch last put there (initially the game's bytes)
+    private readonly bool _output_slot;
 
-    public CodePatch(IPatchMemory memory, string id, uint address, byte[] original, byte[] before, uint beforeDistance, byte[] after, PatchKind kind, string purpose) {
+    public CodePatch(IPatchMemory memory, string id, uint address, byte[] original, byte[] before, uint beforeDistance, byte[] after, PatchKind kind, string purpose, bool outputSlot = false) {
         _memory = memory;
         Id = id;
         Address = address;
         Original = original;
+        _written = (byte[])original.Clone();
+        _output_slot = outputSlot;
         _before = before;
         _before_distance = beforeDistance;
         _after = after;
@@ -127,7 +132,7 @@ internal sealed class CodePatch {
     /// <summary>Whether the site still holds what this patch last left there and its opcodes are intact. Else it is
     ///     <see cref="PatchStatus.Refused"/> from now on.</summary>
     public bool Intact() {
-        bool ok = _memory.Matches(Address, _written ?? Original);
+        bool ok = _memory.Matches(Address, _written);
         if (ok && _before.Length > 0) { ok = _memory.Matches(Address - _before_distance - (uint)_before.Length, _before); }
         if (ok && _after.Length > 0) { ok = _memory.Matches(Address + (uint)Length, _after); }
         if (!ok) { Status = PatchStatus.Refused; }
@@ -140,9 +145,9 @@ internal sealed class CodePatch {
     ///     not take them.</summary>
     public bool Write(ReadOnlySpan<byte> bytes) {
         if (bytes.Length != Length) { throw new ArgumentException($"{Id}: {bytes.Length} bytes for a {Length}-byte site", nameof(bytes)); }
-        if (Dead) { return false; }
-        if (!_memory.Matches(Address, bytes) && !_memory.Write(Address, bytes, Kind)) { Status = PatchStatus.Failed; return false; }
-        if (!(_written ?? Original).AsSpan().SequenceEqual(bytes)) { _written = bytes.ToArray(); }
+        if (Dead && !(_output_slot && Status == PatchStatus.Failed)) { return false; }
+        if (!_memory.Matches(Address, bytes) && !(_output_slot ? _memory.WriteOutputAspect(bytes) : _memory.Write(Address, bytes, Kind))) { Status = PatchStatus.Failed; return false; }
+        bytes.CopyTo(_written);
         Status = bytes.SequenceEqual(Original) ? PatchStatus.Original : PatchStatus.Applied;
         return true;
     }
@@ -151,9 +156,9 @@ internal sealed class CodePatch {
     ///     still holds what this patch last left there (never somebody else's bytes) and while it is not dead (a
     ///     site whose write failed stays Failed, logged once by its writer).</summary>
     public bool WriteRaw(ReadOnlySpan<byte> bytes) {
-        if (Dead || !_memory.Matches(Address, _written ?? Original)) { return false; }
+        if (Dead || !_memory.Matches(Address, _written)) { return false; }
         if (!_memory.Matches(Address, bytes) && !_memory.Write(Address, bytes, Kind)) { Status = PatchStatus.Failed; return false; }
-        if (!(_written ?? Original).AsSpan().SequenceEqual(bytes)) { _written = bytes.ToArray(); }
+        bytes.CopyTo(_written);
         Status = bytes.SequenceEqual(Original) ? PatchStatus.Original : PatchStatus.Applied;
         return true;
     }
@@ -179,7 +184,7 @@ internal sealed class CodePatch {
         if (Dead) { return Status; }
         current ??= ReadNow();
         if (current.AsSpan().SequenceEqual(Original)) { return PatchStatus.Original; }
-        return current.AsSpan().SequenceEqual(_written ?? []) ? PatchStatus.Applied : PatchStatus.Refused;
+        return current.AsSpan().SequenceEqual(_written) ? PatchStatus.Applied : PatchStatus.Refused;
     }
 
     public PatchInfo Info(string owner, byte[]? current = null) => new() {
@@ -218,7 +223,7 @@ internal sealed class PatchRegistry(IPatchMemory memory, IPatchLog log) : IWider
     /// <summary>Widerscreen's own site: listed and reserved from now on; its writer gets the
     ///     <see cref="CodePatch"/>. Nothing is written.</summary>
     internal CodePatch Reserve(WsPatches.Site site) {
-        var patch = new CodePatch(memory, site.Id, site.Address, site.Original, site.Before, (uint)site.BeforeDistance, site.After, site.Kind, site.Purpose);
+        var patch = new CodePatch(memory, site.Id, site.Address, site.Original, site.Before, (uint)site.BeforeDistance, site.After, site.Kind, site.Purpose, outputSlot: ReferenceEquals(site, WsPatches.OutputAspect));
         var entry = new PatchEntry(WsPatches.OWNER, patch, null);
         lock (_lock) {
             foreach (PatchEntry other in _entries) {

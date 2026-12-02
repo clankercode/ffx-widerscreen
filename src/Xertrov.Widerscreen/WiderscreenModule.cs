@@ -688,8 +688,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
     private void restore_output_aspect() {
         if (!_slot_written) { return; }
-        _cp_slot.Write(WsPatches.OutputAspect.Original);
-        _slot_written = false;
+        if (_cp_slot.Write(WsPatches.OutputAspect.Original)) { _slot_written = false; }
     }
 
     /// <summary>Applies a policy change now, on the game thread: the render thread is synced, the scene re-fitted

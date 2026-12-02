@@ -99,6 +99,12 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenPatches, IPat
         public bool Matches(uint address, ReadOnlySpan<byte> bytes) =>
             new ReadOnlySpan<byte>(At(address), bytes.Length).SequenceEqual(bytes);
 
+        public bool WriteOutputAspect(ReadOnlySpan<byte> bytes) {
+            // This aligned f32 lives in the game's already writable .data, where the old writer used a plain store.
+            *(int*)At(WsPatches.OutputAspect.Address) = MemoryMarshal.Read<int>(bytes);
+            return true;
+        }
+
         public bool Write(uint address, ReadOnlySpan<byte> bytes, PatchKind kind) {
             nint at = (nint)At(address);
             // VirtualProtect reports only the first page's protection. A patch is at most 4096 bytes;

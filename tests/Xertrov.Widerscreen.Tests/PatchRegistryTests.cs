@@ -24,7 +24,7 @@ public class PatchRegistryTests {
         public uint ImageBase => BASE;
         public uint ImageSize { get; init; } = END - BASE;
 
-        public void Put(uint address, params byte[] bytes) {
+        public void Put(uint address, params ReadOnlySpan<byte> bytes) {
             for (int i = 0; i < bytes.Length; i++) { _bytes[address + (uint)i] = bytes[i]; }
         }
         private byte Get(uint a) => _bytes.GetValueOrDefault(a, (byte)0xCC);
@@ -40,7 +40,7 @@ public class PatchRegistryTests {
         public bool Write(uint address, ReadOnlySpan<byte> bytes, PatchKind kind) {
             if (!Writable) { return false; }
             Writes.Add((address, bytes.Length));
-            Put(address, bytes.ToArray());
+            Put(address, bytes);
             return true;
         }
     }
@@ -410,6 +410,31 @@ public class PatchRegistryTests {
         var registry = new PatchRegistry(mem, new Log());
         using var h = registry.Register(Req("mymod.high", 0xfffffff0, [0xCC], [0x90]));
         Assert.Equal(h.Info.Id, registry.Find(0xffffffef, 32)?.Id);
+    }
+
+    [Fact]
+    public void changed_output_aspects_do_not_allocate() {
+        var ram = Stock();
+        ram.Writes.EnsureCapacity(512);
+        var site = WsPatches.OutputAspect;
+        var patch = new CodePatch(ram, site.Id, site.Address, site.Original, [], 0, [], PatchKind.Data, site.Purpose);
+        patch.WriteSingle(2f);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 256; i++) { patch.WriteSingle(2.5f + i); }
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        Assert.Equal(PatchStatus.Applied, patch.StatusNow());
+    }
+
+    [Fact]
+    public void the_output_slot_can_retry_a_failed_store() {
+        var ram = Stock();
+        CodePatch patch = new PatchRegistry(ram, new Log()).Reserve(WsPatches.OutputAspect);
+        ram.Writable = false;
+        Assert.False(patch.WriteSingle(2f));
+        Assert.Equal(PatchStatus.Failed, patch.StatusNow());
+        ram.Writable = true;
+        Assert.True(patch.WriteSingle(2f));
+        Assert.Equal(PatchStatus.Applied, patch.StatusNow());
     }
 
     // ---- bad requests ----
