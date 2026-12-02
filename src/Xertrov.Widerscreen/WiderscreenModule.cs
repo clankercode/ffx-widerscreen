@@ -91,6 +91,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         public readonly FhSettingToggle      fix_videopage  = new("fix.videopage", true);
         public readonly FhSettingToggle      readout_imgui  = new("readout.imgui", false);
         public readonly FhSettingNumber<int> dev_hook_timing = new("dev.hook_timing", 0, 0, 2, 1);
+        public readonly FhSettingNumber<float> dev_probe_movie_dy = new("dev.probe.movie_text_dy", 0f, -540f, 540f, 10f);
         // the menu background's look (dev, applies live): blur step in texels, and a transform over the fill scaling
         public readonly FhSettingNumber<float> menubg_blur    = new("fills.menubg.blur", MenuBg.DEFAULT_BLUR, 0f, MenuBg.MAX_BLUR, 1f);
         public readonly FhSettingNumber<float> menubg_scale_x = new("fills.menubg.scale_x", 1f, 0.25f, 4f, 0.05f);
@@ -104,7 +105,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                                 menubg_offset_y.get()).Sane());
 
         protected override IEnumerable<FhSetting> get() =>
-            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread_auto, spread_21x9, spread_32x9, spread, dev_hook_timing, fix_resolution,
+            [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread_auto, spread_21x9, spread_32x9, spread, dev_hook_timing, dev_probe_movie_dy, fix_resolution,
              fix_wide3d, fix_ui, fix_fills, fix_videopage, readout_imgui, menubg_blur, menubg_scale_x, menubg_scale_y,
              menubg_rotate, menubg_offset_x, menubg_offset_y];
 
@@ -591,6 +592,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             };
             update_ui(scene, cfg, target, layout);          // step 4: UI cameras, cull, fills (WiderscreenModule.Ui.cs)
             update_hook_timing(_settings?.dev_hook_timing.get() ?? 0);   // dev: the per-quad hooks' cost (review M1)
+            update_probe(_settings?.dev_probe_movie_dy.get() ?? 0f);   // dev: a layout callback on msg.movie_text (re-review M2)
             MenuBgLook look = _settings?.menubg() ?? MenuBgLook.Default;
             if (look != _menubg) {
                 _menubg = look;

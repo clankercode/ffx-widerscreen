@@ -175,11 +175,12 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     }
 
     /// <summary>A TO window draw (cdecl(window index)): its own group, or in blitzball the window's blitz group
-    ///     (BlitzHud.WindowGroup: plate names, narration, top-left lists).</summary>
+    ///     (BlitzHud.WindowGroup: plate names, narration, top-left lists); inside the movie subtitle draw it keeps
+    ///     msg.movie_text (GroupStack.Window).</summary>
     private void add_window(nint off, string va, string name, string group) {
-        int g = gid(group); Int1Fn? self = null, next = null;
+        int g = gid(group), movie = gid(UiGroups.MsgMovieText); Int1Fn? self = null, next = null;
         self = a => {
-            push(blitz_window_group(a, g));
+            push(GroupStack.Window(current_group(), blitz_window_group(a, g), movie));
             try { return (next ??= at<Int1Fn>(off).chain_from(self!).fnptr!)(a); } finally { pop(); }
         };
         _group_hooks.Add(new GroupHook(off, va, name, group, self));
@@ -237,6 +238,24 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         if (missing.Length == 0) { return; }
         _anchor_hooks = false;
         _logger.Error($"anchoring hooks not installed:{missing}; UI groups stay in the centred 16:9 box (ui.spread has no effect)");
+    }
+
+    // ---- dev.probe.movie_text_dy ----
+
+    private IDisposable? _probe_reg;
+    private float _probe_dy;
+
+    /// <summary>Dev: while non-zero, one layout callback (through RegisterLayout, as a consumer would) moves
+    ///     msg.movie_text down by this many UI units; to see a placement reach the movie subtitle live.</summary>
+    private void update_probe(float dy) {
+        if (dy == _probe_dy) { return; }
+        _probe_dy = dy;
+        _probe_reg?.Dispose();
+        _probe_reg = null;
+        if (dy != 0f) {
+            _probe_reg = RegisterLayout((ctx, cur) => ctx.GroupId == UiGroups.MsgMovieText ? cur with { OffsetY = cur.OffsetY + _probe_dy } : cur);
+        }
+        _logger.Info($"dev probe: msg.movie_text offset y {dy:0.#} UI units ({(dy == 0f ? "off" : "callback registered")})");
     }
 
     // ---- dev.hook_timing ----

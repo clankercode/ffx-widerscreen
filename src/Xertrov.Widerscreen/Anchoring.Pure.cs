@@ -89,6 +89,15 @@ internal static class BlitzHud {
     public const float CHOICE_LEFT_MAX = 200f;
 }
 
+/// <summary>The group a nested draw is marked with (innermost wins), with the one exception: TODrawMovieMessage 0x008abf30
+///     draws its subtitle through TODrawWindow(0) and TODrawMessage(0), whose hooks would mark it msg.window; inside
+///     msg.movie_text they keep msg.movie_text, so that group's placement reaches the subtitle (fix round 1 re-review M2).</summary>
+internal static class GroupStack {
+    /// <summary>The group for a TO window draw whose own group is <paramref name="own"/>, while
+    ///     <paramref name="current"/> is the innermost pushed group (-1 for none).</summary>
+    public static int Window(int current, int own, int movie_text) => current == movie_text ? movie_text : own;
+}
+
 /// <summary>Which groups widerscreen places, and what each can do (review M2).</summary>
 internal static class UiGroupSupport {
     /// <summary>What a placed group honours.</summary>

@@ -430,3 +430,24 @@ public class BlitzHudTests {
     [InlineData(1, 38.4f, null)]
     public void windows_map_to_groups(int window, float x0, string? want) => Assert.Equal(want, BlitzHud.WindowGroup(window, x0));
 }
+
+public class GroupStackTests {
+    private static int G(string id) => UiGroups.IndexOf(id);
+    private const int NONE = -1;
+
+    [Fact]
+    public void a_window_inside_the_movie_subtitle_keeps_movie_text() {
+        // TODrawMovieMessage pushes msg.movie_text, then its TODrawWindow(0) / TODrawMessage(0) hooks ask for msg.window
+        int movie = G(UiGroups.MsgMovieText);
+        Assert.Equal(movie, GroupStack.Window(movie, G(UiGroups.MsgWindow), movie));
+        Assert.Equal(movie, GroupStack.Window(movie, G(UiGroups.MsgChoice), movie));
+    }
+
+    [Fact]
+    public void a_window_elsewhere_keeps_its_own_group() {
+        int movie = G(UiGroups.MsgMovieText);
+        Assert.Equal(G(UiGroups.MsgWindow), GroupStack.Window(NONE, G(UiGroups.MsgWindow), movie));
+        Assert.Equal(G(UiGroups.BlitzPlates), GroupStack.Window(G(UiGroups.MsgWindow), G(UiGroups.BlitzPlates), movie));
+        Assert.Equal(G(UiGroups.MsgWindow), GroupStack.Window(G(UiGroups.BattleHelp), G(UiGroups.MsgWindow), movie));
+    }
+}
