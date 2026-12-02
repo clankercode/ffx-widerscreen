@@ -297,69 +297,86 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_create_window(nint window, nint suffix) {
         _create_window_ran = true;
+        bool owned = window != 0 && *(byte**)window is var desc && desc != null
+            && *(nint*)(desc + 0x28) == 0 && *FhUtil.ptr_at<byte>(OFF_G_WINDOW_HOSTED) == 0;
+        int mode = AltEnterPolicy.Windowed;
+        MonitorInfoEx monitor = default;
+        bool haveMonitor = false;
+        SizeI startSize = default;
         try {
             byte* app = app_ptr();
             if (app != null) {
-                var game = new SizeI(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
+                SizeI game = app_client(app);
                 ResolutionPlan plan = ResolutionPlan.For(_start_cfg, game);
-                if (plan.Apply) {
-                    *(int*)(app + APP_WIDTH) = plan.Size.W;
-                    *(int*)(app + APP_HEIGHT) = plan.Size.H;
-                    _override = _requested = plan.Size;
-                    bool fullscreen = *(app + APP_FULLSCREEN) != 0;
-                    _logger.Info($"resolution: window {plan.Size} (game's Resolution {game}; {plan.Why})" +
-                                 (fullscreen ? "; ScreenMode is SM_FULLSCREEN: a size the monitor has no mode for may fail, use SM_WINDOW or SM_BORDERLESS" : ""));
-                } else {
-                    _logger.Info($"resolution: game's {game} ({plan.Why})");
-                }
+                if (plan.Apply) { _override = _requested = plan.Size; }
+                // These are the live flags after Game_Main reads the INI and parses the command line.
+                mode = app[APP_FULLSCREEN] != 0 ? AltEnterPolicy.Fullscreen
+                    : *FhUtil.ptr_at<byte>(OFF_G_WINDOW_BORDERLESS) != 0 ? AltEnterPolicy.Borderless : AltEnterPolicy.Windowed;
+                haveMonitor = owned && _start_cfg.Mode == WiderscreenMode.Full && AltEnterPolicy.IsNonwindowed(mode)
+                    && screen_monitor(mode, 0, 0, out monitor);
+                SizeI nativeSize = haveMonitor ? monitor_size(mode, &monitor) : default;
+                startSize = AltEnterPolicy.RequestedSize(mode, default, _override, nativeSize, game);
+                if (plan.Apply || startSize != game) { set_app_client(app, startSize); }
+                _logger.Info($"resolution: startup window {startSize} (game's Resolution {game}; " +
+                             (plan.Apply ? plan.Why : startSize != game ? "primary monitor" : plan.Why) + ")");
             }
         }
         catch (Exception e) { _logger.Error($"create_window: {e.Message}"); }
         int result = (_create_window_next ??= at<CreateWindowFn>(OFF_CREATE_WINDOW).chain_from(h_create_window).fnptr!)(window, suffix);
-        if (_window_hooks && result >= 0 && window != 0 && *(byte**)window is var desc && desc != null
-            && *(nint*)(desc + 0x28) == 0) {               // do not modify a supplied HWND
-            _resize_window = *FhUtil.ptr_at<nint>(OFF_G_HWND);
-            _window_thread = GetCurrentThreadId();
-            make_window_resizable();
+        if (result >= 0 && owned) {
+            nint hwnd = *FhUtil.ptr_at<nint>(OFF_G_HWND);
+            if (haveMonitor && hwnd != 0) {
+                place_mode_window(hwnd, mode, true, monitor.Info.Bounds, startSize);
+                if (mode == AltEnterPolicy.Fullscreen) { log_fullscreen_mode(startSize, monitor.DeviceName); }
+            }
+            if (_window_hooks) {
+                _resize_window = hwnd;
+                _window_thread = GetCurrentThreadId();
+                make_window_resizable();
+            }
         }
         return result;
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_apply_screen_mode() {
-        if (!_alt_enter_switching) {
-            _alt_enter_windowed = SizeI.Zero;
-            _alt_enter_maximized = false;
-        }
-        short* res = null;
-        short old_w = 0, old_h = 0;
         byte* settings = settings_ptr();
-        // After a manual resize the windowed size is the session size, so a fullscreen to windowed switch returns
-        // to it; otherwise the override, as since step 2.
-        bool manual = settings != null && *(int*)(settings + 8) == 0 && !_session_size.IsEmpty;
-        SizeI want = !_alt_enter_size.IsEmpty ? _alt_enter_size : manual ? _session_size : _override;
-        if (!want.IsEmpty && settings != null) {
-            res = (short*)(settings + SETTINGS_RES_H);
-            old_h = res[0]; old_w = res[1];
-            res[0] = (short)want.H; res[1] = (short)want.W;
+        int target = settings == null ? -1 : *(int*)(settings + SettingsScreenMode);
+        nint hwnd = _resize_window;
+        bool owned = hwnd != 0 && _start_cfg.Mode == WiderscreenMode.Full;
+        if (owned && AltEnterPolicy.IsNonwindowed(target)
+            && WindowResizePolicy.IsWindowed(unchecked((uint)GetWindowLongA(hwnd, GWL_STYLE)))) {
+            capture_windowed_placement(hwnd);
         }
+        MonitorInfoEx monitor = default;
+        bool haveMonitor = owned && AltEnterPolicy.IsNonwindowed(target)
+            && screen_monitor(target, hwnd, _windowed_placement.Monitor, out monitor);
+        SizeI nativeSize = haveMonitor ? monitor_size(target, &monitor) : default;
+        SizeI restore = _windowed_placement.Client.IsEmpty ? _session_size : _windowed_placement.Client;
+        short* res = settings == null ? null : (short*)(settings + SETTINGS_RES_H);
+        short old_h = res == null ? (short)0 : res[0], old_w = res == null ? (short)0 : res[1];
+        SizeI game = new(old_w, old_h);
+        SizeI want = AltEnterPolicy.RequestedSize(target, restore, _override, nativeSize, game);
+        bool substitute = res != null && !want.IsEmpty && want != game;
+        if (substitute) { res[0] = (short)want.H; res[1] = (short)want.W; }
         try {
             (_apply_screen_mode_next ??= at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).chain_from(h_apply_screen_mode).fnptr!)();
-            if (_window_hooks) { make_window_resizable(); }
-            if (settings != null && _start_cfg.Mode == WiderscreenMode.Full) {
-                remember_nonwindowed_mode(*(int*)(settings + 8));
-            }
-            // The window now takes the size the game asked for, not a dragged one: the commit that applies it
-            // must not make it the session size.
-            _game_sized = true;
         }
         finally {
-            if (res != null) {
-                res[0] = old_h; res[1] = old_w;
-                string source = !_alt_enter_size.IsEmpty ? "Alt+Enter" : manual ? "the manual window size" : "the override";
-                _logger.Info($"resolution: screen-mode change kept {want} ({source}); " +
-                             $"the game's Resolution stays {old_w}x{old_h}");
-            }
+            if (substitute) { res[0] = old_h; res[1] = old_w; }
+        }
+        if (_window_hooks) { make_window_resizable(); }
+        if (owned) { place_mode_window(hwnd, target, haveMonitor, monitor.Info.Bounds, want); }
+        if (settings != null && _start_cfg.Mode == WiderscreenMode.Full) { remember_nonwindowed_mode(target); }
+        // A native mode change is not a manual resize and must not become the session size.
+        _game_sized = true;
+        if (substitute || haveMonitor) {
+            string display = haveMonitor ? Marshal.PtrToStringAnsi((nint)monitor.DeviceName) ?? "unknown" : "none";
+            _logger.Info($"resolution: screen mode {target} requested {want}, monitor {display} " +
+                         $"at ({monitor.Info.Bounds.Left},{monitor.Info.Bounds.Top}); the game's Resolution stays {game}");
+        }
+        if (owned && target == AltEnterPolicy.Fullscreen) {
+            log_fullscreen_mode(want, haveMonitor ? monitor.DeviceName : null);
         }
     }
 
@@ -374,8 +391,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         DisplayModePlan plan = DisplayModePolicy.Decide(pick, _override, _session_size);
         _logger.Info(DisplayModePolicy.Log(plan, pick, _session_size));
         _session_size = plan.DropsSession ? SizeI.Zero : _session_size;
-        _alt_enter_windowed = SizeI.Zero;
-        _alt_enter_maximized = false;
+        _windowed_placement = _windowed_placement with { Client = SizeI.Zero };
         save_window_state(_remembered_window.AfterResolutionPick());
         _game_sized = true;
         return (_set_display_mode_next ??= at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!)(renderer, plan.Size.W, plan.Size.H);

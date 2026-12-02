@@ -498,10 +498,22 @@ public class GameSideAddressTests {
     }
 
     [Fact]
-    public void alt_enter_queries_the_monitor_at_the_games_destination() {
-        string src = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.AltEnter.cs"));
-        Assert.Matches(@"GetMonitorInfoExA\(\s*MonitorFromPoint\(default, MonitorDefaultToPrimary\), &monitor\)", src);
-        Assert.Contains("MonitorDefaultToPrimary = 1;", src);
+    public void native_screen_mode_switch_captures_the_monitor_before_the_game_moves_the_window() {
+        string module = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.cs"));
+        int begin = module.IndexOf("private void h_apply_screen_mode()", StringComparison.Ordinal);
+        int capture = module.IndexOf("capture_windowed_placement(hwnd)", begin, StringComparison.Ordinal);
+        int chain = module.IndexOf("chain_from(h_apply_screen_mode)", begin, StringComparison.Ordinal);
+        int place = module.IndexOf("place_mode_window(hwnd, target", begin, StringComparison.Ordinal);
+        Assert.True(begin < capture && capture < chain && chain < place);
+    }
+
+    [Fact]
+    public void monitor_sized_startup_sets_the_application_size_before_creating_the_window() {
+        string module = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.cs"));
+        int begin = module.IndexOf("private int h_create_window(", StringComparison.Ordinal);
+        int size = module.IndexOf("set_app_client(app, startSize)", begin, StringComparison.Ordinal);
+        int chain = module.IndexOf("chain_from(h_create_window)", begin, StringComparison.Ordinal);
+        Assert.True(begin < size && size < chain);
     }
 
     private static string SrcDir() {

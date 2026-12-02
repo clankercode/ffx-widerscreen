@@ -202,6 +202,23 @@ public sealed class AltEnterTests {
             explicitSize ? new(2560, 1080) : default, monitor ? new(3440, 1440) : default, new(1920, 1080)));
 
     [Theory]
+    [InlineData(1, 32768, 1440)]
+    [InlineData(2, 3440, 0)]
+    public void unrepresentable_monitor_sizes_fall_back_to_the_game(int target, int width, int height) =>
+        Assert.Equal(new SizeI(1600, 900), AltEnterPolicy.RequestedSize(target, default, default,
+            new(width, height), new(1600, 900)));
+
+    [Theory]
+    [InlineData(1, 2, 3, 1)]
+    [InlineData(2, 2, 3, 3)]
+    [InlineData(2, 2, 0, 2)]
+    [InlineData(2, 0, 0, 1)]
+    [InlineData(2, 0, 3, 3)]
+    public void exclusive_uses_primary_and_borderless_prefers_the_windowed_monitor(int target,
+        int windowMonitor, int rememberedMonitor, int expected) =>
+        Assert.Equal((nint)expected, AltEnterPolicy.TargetMonitor(target, 1, windowMonitor, rememberedMonitor));
+
+    [Theory]
     [InlineData(0, 1, 1)]
     [InlineData(1, 2, 1)]
     [InlineData(2, 1, 2)]

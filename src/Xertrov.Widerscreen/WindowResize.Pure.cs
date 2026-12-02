@@ -8,7 +8,7 @@ internal static class WindowResizePolicy {
     public static readonly SizeI MinClient = new(640, 360);
     public static readonly SizeI MaxClient = new(WsConfig.SIZE_MAX, WsConfig.SIZE_MAX);
 
-    private static bool IsWindowed(uint style) => (style & (Caption | Child | Popup)) == Caption;
+    internal static bool IsWindowed(uint style) => (style & (Caption | Child | Popup)) == Caption;
 
     public static bool Enabled(bool full, bool fix, bool hosted, uint style) =>
         full && fix && !hosted && IsWindowed(style);
@@ -108,8 +108,16 @@ internal static class AltEnterPolicy {
     public static SizeI RequestedSize(int target, SizeI previousWindow, SizeI explicitSize, SizeI monitor, SizeI game) {
         if (target == Windowed && !previousWindow.IsEmpty) { return previousWindow; }
         if (!explicitSize.IsEmpty) { return explicitSize; }
-        return IsNonwindowed(target) && !monitor.IsEmpty ? monitor : game;
+        // The native mode switch reads signed 16-bit dimensions; the resize path also caps its targets.
+        return IsNonwindowed(target) && WindowResizePolicy.Valid(monitor) ? monitor : game;
     }
+    public static nint TargetMonitor(int target, nint primary, nint current, nint remembered) => target switch {
+        Fullscreen => primary,
+        Borderless when remembered != 0 => remembered,
+        Borderless when current != 0 => current,
+        Borderless => primary,
+        _ => 0,
+    };
     public static int Remember(int active, int saved) => IsNonwindowed(active) ? active : saved;
     public static bool IsNonwindowed(int mode) => mode is Fullscreen or Borderless;
     public static bool IsChord(uint message, uint key, uint flags) =>
