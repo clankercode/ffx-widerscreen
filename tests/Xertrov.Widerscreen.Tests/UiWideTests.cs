@@ -412,9 +412,21 @@ public class GameSideAddressTests {
         Assert.Contains("OFF_CULL_LIMIT_BAR  = 0x39538B", s);    // 0x00795389 81 fb 00 02 00 00, imm32 at +2
     }
 
+    [Fact]
+    public void battle_digits_install_the_consumer_hook_and_scope_the_widened_box_to_its_draw() {
+        string src = Ui();
+        Assert.Contains("at<VoidFn>(OFF_DRAW_DAMAGE).hook(this, h_draw_damage)", src);
+        Assert.Matches(@"(?s)private void h_draw_damage\(\) \{.*?if \(!_ui_active.*?OFF_DMG_REC_COUNT\) <= 0\).*?"
+            + @"NumberCull\.DamageClip\(inherited, .*?\) is not Ps2Rect widened.*?"
+            + @"box\[0\] = widened\.X0; box\[1\] = widened\.Y0; box\[2\] = widened\.X1; box\[3\] = widened\.Y1;\s*"
+            + @"try \{ orig\(\); \}\s*finally \{\s*box\[0\] = inherited\.X0; box\[1\] = inherited\.Y0; "
+            + @"box\[2\] = inherited\.X1; box\[3\] = inherited\.Y1;", src);
+    }
+
     [Theory]
     [InlineData(256, 0, -256, 0, 768, 416)]
     [InlineData(0, 450, 0, -450, 512, 866)]
+    [InlineData(86, 70, -86, -70, 598, 486)]
     public void battle_digits_expand_only_shifted_axes(int x, int y, int x0, int y0, int x1, int y1) =>
         Assert.Equal(new Ps2Rect(x0, y0, x1, y1), NumberCull.DamageClip(new(0, 0, 512, 416), x, y));
 
@@ -424,8 +436,27 @@ public class GameSideAddressTests {
     [InlineData(0, 1, 512, 416, 200, 0)]
     [InlineData(0, 0, 511, 416, 0, 200)]
     [InlineData(0, 0, 512, 415, 0, 200)]
-    public void battle_digits_leave_stock_shape_or_nonstock_clip_alone(int x0, int y0, int x1, int y1, int x, int y) =>
+    [InlineData(-1, 0, 512, 416, 200, 0)]
+    [InlineData(0, -1, 512, 416, 200, 0)]
+    [InlineData(0, 0, 513, 416, 0, 200)]
+    [InlineData(0, 0, 512, 417, 0, 200)]
+    [InlineData(0, 0, 256, 416, 200, 0)]
+    [InlineData(-8, 0, 520, 416, 200, 0)]
+    [InlineData(float.NaN, 0, 512, 416, 200, 0)]
+    public void battle_digits_leave_stock_shape_or_nonstock_clip_alone(float x0, float y0, float x1, float y1, int x, int y) =>
         Assert.Null(NumberCull.DamageClip(new(x0, y0, x1, y1), x, y));
+
+    [Theory]
+    [InlineData(2560, 1080, -86, 0, 598, 416)]
+    [InlineData(3840, 1080, -256, 0, 768, 416)]
+    [InlineData(1440, 1080, 0, -70, 512, 486)]
+    [InlineData(1080, 1920, 0, -450, 512, 866)]
+    public void battle_digit_clip_matches_the_visible_band(int w, int h, int x0, int y0, int x1, int y1) {
+        SizeI target = new(w, h);
+        int x = NumberCull.Bias(UiMath.Widen(true, target));
+        int y = UiMath.VerticalExtentPs2Ceil(Math.Max(1.0, Coordinates.GameSixteenByNine / (double)Wide3DMath.Ratio(target)));
+        Assert.Equal(new Ps2Rect(x0, y0, x1, y1), NumberCull.DamageClip(new(0, 0, 512, 416), x, y));
+    }
 
     [Fact]
     public void cull_immediates_point_at_the_cmp_operands() {
