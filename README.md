@@ -1,57 +1,233 @@
-# xertrov.widerscreen
+# Widerscreen
 
-A Fahrenheit mod for FINAL FANTASY X HD Remaster (Steam) that renders at any resolution, expands 3D scenes horizontally (Hor+) or vertically (Vert+) and
-keeps the UI at its 16:9 proportions, anchored to the screen edges instead of stretched.
+Widerscreen is a mod for **FINAL FANTASY X HD Remaster** (Steam) that lets the game fill any screen shape. On an
+ultrawide or super-ultrawide monitor, 3D scenes show more to the left and right instead of black bars. In a tall or
+portrait window, they show more above and below. The interface keeps its normal 16:9 size and shape and moves toward
+the screen edges instead of stretching. It runs on the [Fahrenheit](https://github.com/fahrenheit-crew/fahrenheit)
+mod framework.
 
-Work in progress: not yet usable.
+![Besaid Village at 3440 × 1440 with Widerscreen: the village and the slopes around it fill an ultrawide screen](docs/images/besaid-3440x1440.jpg)
 
-Load Widerscreen early (before mods that change the UI).
+*Besaid Village at 3440 × 1440. Without the mod, the game shows this as a 16:9 picture with black bars at the sides.*
 
-See [Fahrenheit load order](docs/load-order.md) for using Widerscreen with `ff33.control` and the FPS-unlock fork.
+## Stock and Widerscreen, side by side
 
-In Full mode, Borderless uses the window's monitor and Fullscreen uses the primary monitor; both start on the
-primary. They default to the monitor size on startup and Screen Mode changes. Set `render.width` and `render.height`
-with `fix.resolution` enabled to use a smaller size. A Video Resolution pick still takes effect without an override.
-Switching directly from a picked Fullscreen mode to Borderless can keep the old mode's size until the next mode
-switch; return to Windowed first to use the desktop size. Returning to Windowed restores the old placement if known,
-or the remembered size on the first return when enabled.
+| Stock game, 1920 × 1080 | Widerscreen, 3440 × 1440 |
+|:---:|:---:|
+| ![Djose Highroad at 1920 × 1080 without Widerscreen](docs/images/djose-stock-1920x1080.jpg) | ![Djose Highroad at 3440 × 1440 with Widerscreen: the same view, with more of the cliffs and water at the sides](docs/images/djose-3440x1440.jpg) |
 
-## UI anchoring (step 5)
+The same spot on Djose Highroad, from the same save. Both pictures show the same vertical view. The wide one adds
+more of the scene at each side.
 
-In a wide 3D scene the HUD keeps its 16:9 size and moves toward the screen edges: battle commands and help left,
-party list and turn order right, the minimap to its own corner, the blitzball HUD to the sides, the autosave icon to
-the bottom right. Tall scenes keep a centred 16:9 band and move groups toward the top and bottom.
-`ui.spread.auto` (default on) holds 0.75 through 43:18 (including 2560×1080 and 3440×1440), then eases to 0.5 at 32:9.
-Tall scenes use a separate reciprocal-aspect curve (about 0.74 at 4:3, 0.58 at 1:1, 0.50 at 9:16). Turn it off to set `ui.spread` yourself (0 to 1).
-Public API v1.3 adds `PolicyKind.Tall`, `PolicyReason.Tall3D` and live `ExtentY` in the layout API; `Box16x9`
-is the centred band inside the output when tall, including a custom tall output.
+## What it does
 
-## Public API
+- **Any resolution.** Widerscreen renders at any size, including ones the game's own Video page does not list:
+  2560 × 1080, 3440 × 1440, 5120 × 1440, or an odd size of your own. Borderless and fullscreen start at your
+  monitor's full size. The game's saved Resolution setting is never changed.
+- **Wide 3D scenes (Hor+).** Fields, battles and in-engine story scenes fill a window that is wider than 16:9. The
+  camera keeps the vertical view it has at 16:9 and shows more to the sides.
+- **Tall 3D scenes (Vert+).** In a window that is taller than 16:9 (4:3, square or portrait), those scenes show
+  more above and below, without losing anything at the sides.
+- **An interface that is not stretched.** When a scene is widened, the interface would stretch with it. Widerscreen
+  keeps the HUD, menus, text and minimap at their 16:9 size and shape instead. Damage numbers and target cursors
+  stay on their targets, even far out in the added strips.
+- **The HUD at the screen edges.** In a wide scene, the battle command window and its help text move toward the
+  left edge, the party list and the turn-order list toward the right edge, the field minimap to its own corner, the
+  blitzball HUD to the sides and the autosave icon to the bottom right. In a tall scene these groups move toward the
+  top and bottom. Everything else (message and choice windows, menus, subtitles, Overdrive timers) stays where it
+  is. How far the groups move is chosen for you (see [Settings](#settings)).
+- **Full-screen effects cover the whole screen.** The dimming behind menus and message windows, the flashback
+  filter and the backdrop of the Esc menu no longer stop at the 16:9 middle. Beside the main menu page, the
+  background art is enlarged, blurred and darkened to fill the sides.
+- **A resizable window.** In windowed mode you can drag the window by its frame or maximize it, and the game renders
+  at the new size. Widerscreen remembers that size for the next start.
+- **Alt+Enter.** Switch between windowed and borderless (or fullscreen, if that was your last full-screen mode)
+  with one key press.
+- **A crash guard for the game's Video page.** At a resolution the Video page does not list, the game itself can
+  close with error `0xC0000409` while the title screen loads. Widerscreen prevents that.
 
-Other Fahrenheit mods read what Widerscreen does and take part in it through `Xertrov.Widerscreen.Api`. The module
-is `Xertrov.Widerscreen.WiderscreenModule`; its version is `ApiVersion` (`ApiMajor`, `ApiMinor`, `Text`). Check
-`ApiMajor == 1 && ApiMinor >= N` for the members you use, and keep working when Widerscreen is not loaded.
+| Battle: the HUD at the edges (3440 × 1440) | A story scene in the 3D engine (3440 × 1440) |
+|:---:|:---:|
+| ![A battle on Macalania Road at 3440 × 1440: the command window at the lower left, the party's status at the lower right and the turn order at the upper right, with the wide scene between them](docs/images/macalania-3440x1440.jpg) | ![A story scene inside the Crusaders Lodge at Besaid at 3440 × 1440, with its subtitle in the centre](docs/images/event-3440x1440.jpg) |
 
-The reference is [docs/api.md](docs/api.md): a section for each thing a mod does (referencing Widerscreen, reading
-the screen, placing an overlay, moving a HUD group, forcing pillarbox, hooking next to Widerscreen, patches), with
-every example taken from the sample mod in [samples/](samples/Xertrov.Widerscreen.Sample).
+| The main menu keeps its size (3440 × 1440) | A 32:9 screen (5120 × 1440) |
+|:---:|:---:|
+| ![The main menu at 3440 × 1440: the menu page keeps its 16:9 size in the centre, and the background art continues, blurred, to both sides](docs/images/menu-triangle-3440x1440.jpg) | ![Mi'ihen Highroad at 5120 × 1440: the road and the hills on both sides stretch across a super-ultrawide screen](docs/images/miihen-5120x1440.jpg) |
 
-- 1.0: the state (`WiderscreenState`: render size, 16:9 box, UI region, policy and reason, scene kind) with the
-  events `StateChanged`, `Resized`, `PolicyChanged`, `SceneChanged`; coordinate helpers between the game's UI spaces
-  and screen pixels; the UI group ids.
-- 1.1: `PolicyReason.Wide3DFixOff`.
-- 1.2: the layout layer (`IWiderscreenLayout`: a callback moves, rescales, re-anchors or hides a UI group).
-- 1.3: `PolicyKind.Tall`, `PolicyReason.Tall3D`, live `ExtentY`, `ResolutionSource.Window`.
-- 1.4: `WiderscreenState.IsWide`; `IWiderscreenPolicy.ForcePillarbox` (keep a scene at 16:9 on request);
-  `IWiderscreenPatches` (every runtime patch listed, `Find`, `Register` for a patch of your own) with `PatchRequest`,
-  `PatchInfo`, `PatchStatus`, `PatchKind` and `WiderscreenPatchIds`; `IWiderscreenHooks.CurrentUiGroup` (the UI group
-  being drawn); `UiGroupCaps`, `UiGroups.Capabilities` and `UiGroups.NaturalAnchor`; `Coordinates.AnchorShiftPx` and
-  the `ToScreen` / `FromScreen` overloads with an anchor on each axis and a spread.
+*All screenshots were taken with the game's graphics at maximum. The wide ones show Widerscreen with its default
+settings.*
 
-Members are never removed or changed within 1.x, so code written for 1.0 builds against 1.4; behaviour changes are
-listed in the CHANGELOG under Changed.
+## Requirements
 
-Known limits: a runtime patch (Widerscreen's own, or one registered through the API) is put back only when its
-handle is disposed or the game exits. Fahrenheit has no unload hook, so unloading a mod leaves its patches in place.
-In dependency-only mode Widerscreen changes no pixel: it answers the API and runs layout callbacks; the one
-exception is the Video-page crash guard, which also runs there.
+- **The game.** FINAL FANTASY X HD Remaster on Steam, build 25501027. Widerscreen is made for that build of the
+  game; another build may not work. FFX-2 is not supported.
+- **Fahrenheit 1.0.0-alpha12**, the mod framework Widerscreen runs on. Other Fahrenheit versions are not tested.
+- **The .NET 10 runtime**, which Fahrenheit alpha12 runs on (x86 and x64). Fahrenheit's installation guide describes
+  the setup, but it is written for its newer versions and names .NET 11 there; alpha12 needs .NET 10 instead.
+- **Windows or Linux.** Widerscreen has only been tested on Linux with Steam Proton. It has not been tested on
+  native Windows yet. It should work there, and reports are welcome.
+
+## Install
+
+1. **Install Fahrenheit.** Download [Fahrenheit v1.0.0-alpha12](https://github.com/fahrenheit-crew/fahrenheit/releases/tag/v1.0.0-alpha12)
+   from its [releases page](https://github.com/fahrenheit-crew/fahrenheit/releases) and follow its
+   [installation guide](https://github.com/fahrenheit-crew/fahrenheit/blob/main/docs/guides/guide-install.md):
+   extract the zip into a new folder, and start the game from there with `fhstage0.exe`, followed by the path to
+   `FFX.exe`.
+2. **Add Widerscreen.** Download `xertrov.widerscreen-<version>.zip` from the
+   [Widerscreen releases page](https://github.com/clankercode/ffx-widerscreen/releases). The zip holds one folder,
+   `xertrov.widerscreen`. Copy that folder into the `mods` folder of your Fahrenheit installation, so that you end
+   up with `mods/xertrov.widerscreen/xertrov.widerscreen.dll`.
+3. **Add it to the load order.** Open `mods/loadorder` in a text editor. It holds one mod id per line. Add a line
+   `xertrov.widerscreen` near the top, above your other mods. The reason is in
+   [Load order with other mods](#load-order-with-other-mods).
+4. **Start the game** through Fahrenheit and pick Borderless or Fullscreen on the game's Video settings page (or
+   press Alt+Enter during play). Widerscreen then renders at your monitor's full size. In Windowed mode the game
+   starts at its own Resolution, or at the last size you dragged the window to; maximize the window to use the
+   whole screen.
+
+To build it yourself instead, install the .NET 10 SDK, run `dotnet build Xertrov.Widerscreen.slnx -c Release` in a
+copy of this repository, and copy `artifacts/deploy/rel/mods/xertrov.widerscreen` into `mods`.
+
+## Settings
+
+Press **F7** during play to open Fahrenheit's mod settings, then pick Widerscreen. The names below are the ones you
+see there, and the code after each name is the setting's id. Settings marked *Restart* take effect at the next game
+start; the others take effect at once.
+
+| Setting | What it does | Default | Applies |
+|---|---|---|---|
+| **Mode (0 full, 1 dependency-only)** `mode` | Full applies everything on this page. Dependency-only changes nothing on screen and only serves other mods; the Video-page crash guard still runs. | Full | Restart |
+| **Render width (0 = automatic)** `render.width` | The width the game renders at, in pixels (320 to 8192). 0 = automatic: Windowed starts at the game's own Resolution, or at the remembered window size; Borderless and Fullscreen start at the monitor's size. | 0 (automatic) | Restart |
+| **Render height (0 = automatic)** `render.height` | The same, for the height. | 0 (automatic) | Restart |
+| **Fix: resolution override** `fix.resolution` | Use the render width and height above as an exact size. With it off, Borderless and Fullscreen still use the monitor's size. | On | Restart |
+| **3D aspect (0 16:9, 1 window, 2 custom)** `render.aspect` | Window: 3D scenes expand to the shape of the window. 16:9: the game's own behaviour, every scene in a 16:9 picture. Custom: scenes expand to a fixed aspect ratio, fitted into the window (the two custom settings are under Advanced). | Window | At once |
+| **Fix: expanded 3D view** `fix.wide3d` | 3D scenes show more to the sides in wider windows, and more above and below in taller windows. Off: every scene is fitted to 16:9. | On | At once |
+| **Fix: unstretched UI** `fix.ui` | In expanded 3D scenes the HUD, menus, text and minimap keep their 16:9 size and shape in a centred area, and damage numbers and cursors stay on their targets. Off: the interface is stretched to fill the expanded scene. | On | At once |
+| **UI anchor (0 edges, 1 centre 16:9)** `ui.anchor` | Edges: HUD groups move toward the left or right edge, as far as the UI spread says. Centre: every group stays in the centred 16:9 area. | Edges | At once |
+| **Automatic UI spread** `ui.spread.auto` | Widerscreen chooses how far the HUD groups move (see below). Off: the manual value under Advanced is used. | On | At once |
+| **Fix: full-screen fills** `fix.fills` | In wide and tall scenes, the dimming behind menus and messages, the flashback filter and the Esc menu backdrop cover the whole window, and the background art of textured menus is filled in, blurred, beside the page. Needs the unstretched UI fix. | On | At once |
+| **Fix: resizable window** `fix.resize` | Drag the window by its frame, or maximize it. Windowed mode only. | On | Restart |
+| **Remember window size** `fix.resize.remember` | Open the next window at the size you last dragged it to, or maximized if it was maximized. A change to the render width or height, or to the game's Resolution, clears the remembered size. | On | At once |
+| **Alt+Enter switches screen mode** `fix.altenter` | Alt+Enter switches between windowed and your last borderless or fullscreen mode (borderless by default). It is ignored during movies and while the Esc settings menu is open. | On | At once |
+| **Fix: Video page crash** `fix.videopage` | Stops a crash in the game itself: at a resolution its Video page does not list, the game can close with error `0xC0000409` while the title loads. The page then shows the nearest listed size instead. On in every mode. | On | Restart |
+
+With **Automatic UI spread** on (the default), the HUD groups move 75% of the way to the edges at 21:9 and ease to
+50% at 32:9; tall windows follow their own curve.
+
+The settings menu also lists settings whose names start with `Dev:`. They are test tools for the developers. Leave
+them at their defaults.
+
+<details>
+<summary>Advanced settings</summary>
+
+| Setting | What it does | Default | Applies |
+|---|---|---|---|
+| **UI spread, manual (0 to 1)** `ui.spread` | How far the HUD moves toward the screen edges in wide scenes: 0 = everything in the centred 16:9 area, 1 = the battle commands and help at the left edge, the party list and turn order at the right, the minimap in its own corner. Used when Automatic UI spread is off. | 1 | At once |
+| **Automatic UI spread at 21:9 (0 to 1)** `ui.spread.21x9` | The spread the automatic setting uses at 21:9 sizes (2560 × 1080, 3440 × 1440) and narrower. | 0.75 | At once |
+| **Automatic UI spread at 32:9 (0 to 1)** `ui.spread.32x9` | The spread the automatic setting uses at 32:9 and wider. | 0.5 | At once |
+| **Custom aspect width** `render.aspect_w` | The width part of the custom aspect ratio (21 for 21:9), used when 3D aspect is Custom. | 21 | At once |
+| **Custom aspect height** `render.aspect_h` | The height part of the custom aspect ratio (9 for 21:9). | 9 | At once |
+| **Show the policy readout** `readout.imgui` | A line at the bottom left with the render size, the 16:9 box, and whether the current scene is expanded or shown as a 16:9 picture, and why. Not drawn in dependency-only mode. | Off | At once |
+
+</details>
+
+Fahrenheit saves the settings in `config/global/xertrov.widerscreen/Xertrov.Widerscreen.WiderscreenModule.json`
+inside its installation folder.
+
+## Load order with other mods
+
+Widerscreen works on its own. When two mods attach to the same game function, the order in `mods/loadorder`
+matters. Fahrenheit runs the mod that comes later in the file first. A mod listed after Widerscreen therefore works
+on the game's original 16:9 positions, and Widerscreen moves the result. A mod listed before Widerscreen gets
+positions that Widerscreen has already moved. So keep Widerscreen near the top of `mods/loadorder`, before any other
+mod, and especially before mods that change menus or text positions, or that build on Widerscreen.
+
+If you use `ff33.control` together with the `yuta.fps-unlock` FPS unlock, this is the recommended order:
+
+```text
+xertrov.widerscreen
+yuta.ffx-mods
+yuta.fps-unlock
+ff33.control
+```
+
+Widerscreen changes a few values inside the running game: the ones that hide damage numbers and enemy
+Overdrive (limit) bars at the edges of the old 16:9 picture, and the strengths of the flashback filter's layers. If
+another mod has changed one of them, Widerscreen leaves that value alone for the rest of the session, and damage
+numbers and bars out in the added strips can then stay hidden. Do not combine Widerscreen with a second mod that
+patches those values.
+
+[docs/load-order.md](docs/load-order.md) has the details, including the parts of the game's code Widerscreen attaches
+to.
+
+## Known limits
+
+- **Not every scene gets wider or taller.** Only real-time 3D scenes do: fields, battles and in-engine story
+  scenes. Pre-rendered rooms, movies, the Sphere Grid and loading screens keep their 16:9 picture, with black bars
+  around it.
+- **Menus stay a 16:9 page in the middle.** The Esc menu, the main menu and the other menus keep the size and place
+  they have at 16:9. With the default settings, the Esc menu's backdrop and the main menu's background art fill the
+  rest of the screen. Message and choice windows, subtitles and Overdrive timers stay in the middle as well.
+- **Fullscreen uses the primary monitor.** Borderless uses the monitor the game window is on. To play on a monitor
+  that is not your primary one, start in Windowed mode, move the window to that monitor and press Alt+Enter.
+- **Switching straight from Fullscreen to Borderless can keep the old size** until the next mode switch. Switch
+  to Windowed first, then to Borderless.
+- **Dragging the window pauses the game on some desktops.** The picture always takes the new size when the drag
+  ends. While you hold the mouse button, KDE Plasma on Wayland redraws live. Under Proton on an X11 desktop the
+  game pauses until you let go (seen with Openbox; other X11 desktops probably behave the same). On native Windows
+  the game is expected to pause too. On a Steam Deck you cannot drag a window's border at all.
+- **The game's Video page shows a different resolution.** At a resolution the Video page does not list, it shows
+  the nearest size it knows. Picking that size changes nothing; pick another size first if you want to switch.
+- **Alt+Enter does nothing at some moments.** It is ignored during movies and loading screens, while the Esc
+  settings menu is open, and when the window is minimized.
+- **Small things on 32:9 screens.** The blurred background beside the menu page looks softer than on 21:9. With a
+  manual UI spread of 1, the bars on the blitzball player plates can run past the screen edge.
+
+### Not tested yet
+
+Please report anything you find in these cases (see [Reporting a bug](#reporting-a-bug)):
+
+- Native Windows.
+- GNOME and other X11 desktops besides Openbox, for the window drag.
+- Plugging or unplugging monitors while the game runs, and a primary monitor that is not the leftmost or topmost
+  one.
+- Choosing menu entries with the mouse.
+- Enemy Overdrive bars far out in the added side strips. They were only checked with a staged test, never in a
+  normal battle.
+
+## Reporting a bug
+
+Please report bugs on GitHub: [clankercode/ffx-widerscreen/issues](https://github.com/clankercode/ffx-widerscreen/issues).
+A clear report lets us reproduce the problem, so please include:
+
+- **Your setup.** Your monitor's resolution and aspect ratio, the screen mode you play in (windowed, borderless or
+  fullscreen), and your system: Windows, or Linux with your desktop and Proton version.
+- **Your settings.** Every Widerscreen setting you changed from the defaults.
+- **The log file.** Each time the game starts, Fahrenheit writes a new folder, named by date and time, into the
+  `logs` folder of its installation. Take the newest one and attach `Xertrov.Widerscreen.WiderscreenModule.log`
+  from it. Its first line holds the Widerscreen version and your settings. If the game crashed, attach `core.log`
+  from the same folder too: that is Fahrenheit's own log.
+- **What happened.** A screenshot or short recording, the steps to reproduce it, and what you expected instead.
+
+## For mod authors
+
+Widerscreen publishes what it works out (the render size, where the 16:9 box is, whether the view is wide at the
+moment, and events whenever that changes) and lets other mods take part: place an overlay where the HUD is, move a
+UI group, keep a scene at 16:9, or hook and patch next to Widerscreen without stepping on its toes. The public API is
+`Xertrov.Widerscreen.Api`. Its reference is [docs/api.md](docs/api.md), and every example in it comes from the
+sample mod in [samples/](samples/README.md), which uses only the API and also runs when Widerscreen is not loaded.
+[docs/load-order.md](docs/load-order.md) covers the load order and the game functions Widerscreen hooks.
+
+## Licence
+
+A licence for Widerscreen's own code has not been chosen yet. Widerscreen is built on
+[Fahrenheit](https://github.com/fahrenheit-crew/fahrenheit), which is licensed under the
+[GNU Lesser General Public License, version 3.0 or later](https://github.com/fahrenheit-crew/fahrenheit/blob/main/COPYING.LESSER).
+
+## Credits
+
+Widerscreen is made by XertroV and built on [Fahrenheit](https://github.com/fahrenheit-crew/fahrenheit),
+© 2023–2026 The Fahrenheit contributors.
+
+Widerscreen is a fan-made mod and is not affiliated with Square Enix.
