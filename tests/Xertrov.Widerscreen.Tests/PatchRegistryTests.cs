@@ -12,7 +12,7 @@ public class PatchRegistryTests {
     private const uint END = BASE + 0x237D000;
     private static uint Va(WsPatches.Site s) => s.Address;
     private static byte[] I32(int v) => BitConverter.GetBytes(v);
-    private static PatchRequest Req(string id, uint address, byte[] expected, byte[] replacement, string owner = "") =>
+    private static PatchRequest Req(string id, uint address, byte[] expected, byte[] replacement, string owner = "mymod") =>
         new() { Id = id, Address = address, Expected = expected.ToImmutableArray(), Replacement = replacement.ToImmutableArray(), Owner = owner };
 
     /// <summary>FFX.exe's image as byte arrays: what was put is there, everything else reads 0xCC (int3). Every
@@ -184,10 +184,10 @@ public class PatchRegistryTests {
         ram.Put(0x00500000, 0x90, 0x90, 0x90, 0x90);
         IWiderscreenPatchHandle h = reg.Register(new PatchRequest {
             Id = "mymod.nop", Address = 0x00500000, Expected = [0x90, 0x90, 0x90, 0x90], Replacement = [0xC3, 0x90, 0x90, 0x90],
-            Purpose = "skip the fade",
+            Purpose = "skip the fade", Owner = "mymod",
         });
         Assert.Equal(PatchStatus.Applied, h.Info.Status);
-        Assert.Equal("mymod", h.Info.Owner);                                            // the id up to its first dot
+        Assert.Equal("mymod", h.Info.Owner);
         Assert.Equal("mymod.nop", h.Info.Id);
         Assert.Equal("skip the fade", h.Info.Purpose);
         Assert.Equal(PatchKind.Code, h.Info.Kind);
@@ -219,9 +219,23 @@ public class PatchRegistryTests {
         ram.Put(0x00500000, 0x90);
         using IWiderscreenPatchHandle h = reg.Register(Req("some.name", 0x00500000, [0x90], [0xC3], owner: "xertrov.mymod"));
         Assert.Equal("xertrov.mymod", h.Info.Owner);
-        using IWiderscreenPatchHandle bare = reg.Register(Req("bare", 0x00500001, [0xCC], [0xC3]));    // no dot: the whole id
-        Assert.Equal("bare", bare.Info.Owner);
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData(WsPatches.OWNER)]
+    public void consumers_must_supply_their_own_owner(string owner) {
+        var (reg, ram, _) = Widerscreen();
+        Assert.Throws<ArgumentException>(() => reg.Register(Req("mymod.patch", 0x00500000, [0xCC], [0x90], owner)));
+        Assert.Empty(ram.Writes);
+        Assert.Equal(7, reg.Patches.Count);
+    }
+
+    [Fact]
+    public void owner_must_be_set_in_a_request_initializer() => Assert.True(
+        typeof(PatchRequest).GetProperty(nameof(PatchRequest.Owner))!.IsDefined(
+            typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), false));
 
     // ---- refusals ----
 

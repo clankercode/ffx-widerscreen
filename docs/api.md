@@ -579,7 +579,7 @@ private void register_a_patch(IWiderscreen ws) {
     _patch = patches.Register(new PatchRequest {
         Id = "xertrov.widerscreen-sample.header_byte", Address = HEADER_RESERVED,
         Expected = [0x00], Replacement = [0x5a], Kind = PatchKind.Data,
-        Purpose = "demo only: a reserved header byte",
+        Owner = "xertrov.widerscreen-sample", Purpose = "demo only: a reserved header byte",
     });
     PatchInfo info = _patch.Info;                    // live: Status is Applied, Refused (nothing written) or Failed
     _logger.Info($"patch {info.Id} (owner {info.Owner}): {info.Status}");
@@ -618,8 +618,8 @@ The rules:
 - `PatchKind.Code`, the default, makes the range writable with execute access and flushes the instruction cache
   after the write. `PatchKind.Data` does not flush.
 - `Id` is unique among all registered patches. Start it with your mod id, like `"mymod.skip_fade"`.
-- `Owner` is the name the listing gives the patch's owner. Leave it empty and Widerscreen takes the part of `Id` up
-  to its first dot, so an id that starts with your mod id names your mod. `Purpose` is listed with the patch.
+- `Owner` is required. Set it to your mod id (including all dots); it cannot be empty or `xertrov.widerscreen`.
+  `Purpose` is listed with the patch.
 - Widerscreen's own sites are reserved from the first call on, and refused to any other patch also while they hold
   the game's bytes. So is the range of every consumer patch.
 - Call it on the game thread, or from your `init`. It works in any load order.

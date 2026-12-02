@@ -270,7 +270,7 @@ public sealed class SampleModule : FhModule {
         _patch = patches.Register(new PatchRequest {
             Id = "xertrov.widerscreen-sample.header_byte", Address = HEADER_RESERVED,
             Expected = [0x00], Replacement = [0x5a], Kind = PatchKind.Data,
-            Purpose = "demo only: a reserved header byte",
+            Owner = "xertrov.widerscreen-sample", Purpose = "demo only: a reserved header byte",
         });
         PatchInfo info = _patch.Info;                    // live: Status is Applied, Refused (nothing written) or Failed
         _logger.Info($"patch {info.Id} (owner {info.Owner}): {info.Status}");

@@ -260,7 +260,10 @@ internal sealed class PatchRegistry(IPatchMemory memory, IPatchLog log) : IWider
             throw new ArgumentException($"address {CodePatch.Hex(request.Address)} is outside the FFX.exe image " +
                                         $"({CodePatch.Hex(memory.ImageBase)} + 0x{memory.ImageSize:x})", nameof(request));
         }
-        string owner = request.Owner.Length > 0 ? request.Owner : request.Id.Split('.')[0];
+        string owner = request.Owner;
+        if (string.IsNullOrWhiteSpace(owner) || string.Equals(owner, WsPatches.OWNER, StringComparison.OrdinalIgnoreCase)) {
+            throw new ArgumentException("Owner must name the consumer mod, not xertrov.widerscreen", nameof(request));
+        }
         var site = new CodePatch(memory, request.Id, request.Address, request.Expected.ToArray(), [], 0, [], request.Kind, request.Purpose);
         var entry = new PatchEntry(owner, site, request.Replacement.ToArray());
         lock (_lock) {

@@ -47,8 +47,7 @@ public sealed record PatchInfo {
     public PatchStatus Status { get; init; }
     /// <summary>What the patch is for.</summary>
     public string Purpose { get; init; } = "";
-    /// <summary>The mod that registered it: "xertrov.widerscreen" for widerscreen's own patches, else the consumer's
-    ///     mod id.</summary>
+    /// <summary>The mod that registered it: "xertrov.widerscreen" for widerscreen's own patches, otherwise the owner id supplied by the consumer.</summary>
     public string Owner { get; init; } = "";
 }
 
@@ -89,9 +88,8 @@ public sealed record PatchRequest {
     public PatchKind Kind { get; init; } = PatchKind.Code;
     /// <summary>What the patch is for (listed with it).</summary>
     public string Purpose { get; init; } = "";
-    /// <summary>The registering mod's id, for the listing. Empty: the part of <see cref="Id"/> up to its first
-    ///     dot.</summary>
-    public string Owner { get; init; } = "";
+    /// <summary>The registering mod's id, for the listing. Must be non-empty and not "xertrov.widerscreen".</summary>
+    public required string Owner { get; init; }
 }
 
 /// <summary>A registered consumer patch (API 1.4). Dispose to release it.</summary>
