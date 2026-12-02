@@ -223,7 +223,7 @@ in the sample's `init` is for.
 | `OutputViewport` | where the game's output copy draws the scene; compare pixels against this, not against the box |
 | `UiRegion` | the part of the screen the UI may use |
 | `Aspect`, `AnchorMode` | the `render.aspect` and `ui.anchor` settings in force |
-| `ResolutionSource` | whether the render size is the game's own, Widerscreen's override, or a player-sized window |
+| `ResolutionSource` | whether the render size is the game's own, Widerscreen's override, a player-sized window, or a monitor size |
 | `Layout` | `Render`, `Box16x9`, `UiRegion` and `AnchorMode` in one value, for the `Coordinates` helpers |
 | `Sequence` | counts the published changes |
 

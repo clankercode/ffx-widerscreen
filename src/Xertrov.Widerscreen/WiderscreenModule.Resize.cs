@@ -338,8 +338,7 @@ public sealed unsafe partial class WiderscreenModule {
         };
         update_ui(scene, _cfg, target, layout);           // Iggy may be active, which skips Sg_MainLoop
         PolicyDecision applied = PolicyDebouncer.IsTransit(desired, inputs) ? _debounce.Applied : desired;
-        ResolutionSource source = manual_size_in_force(_resize_window) && size == _session_size
-            ? ResolutionSource.Window : WsState.Source(_requested, size);
+        ResolutionSource source = resolution_source(size, actual);
         resized = WsState.Build(_state.Sequence, _cfg, size, actual, target, inputs, applied, source);
         double resize_ms = Stopwatch.GetElapsedTime(resize_start).TotalMilliseconds;
         double frame_ms = previous_start == 0 ? 0 : Stopwatch.GetElapsedTime(previous_start, frame_start).TotalMilliseconds;

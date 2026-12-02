@@ -250,8 +250,8 @@ internal static class WsState {
     /// <summary>Where the render size comes from (review L4): <see cref="ResolutionSource.Game"/> when no override is
     ///     asked for, <see cref="ResolutionSource.Override"/> only while the window is the size asked for, else
     ///     <see cref="ResolutionSource.OverrideNotApplied"/> (a hook missing, or the window resized since).</summary>
-    public static ResolutionSource Source(SizeI requested, SizeI window) =>
-        requested.IsEmpty ? ResolutionSource.Game
+    public static ResolutionSource Source(SizeI requested, SizeI window, SizeI monitor = default) =>
+        requested.IsEmpty ? (!monitor.IsEmpty && window == monitor ? ResolutionSource.Monitor : ResolutionSource.Game)
         : window == requested ? ResolutionSource.Override
         : ResolutionSource.OverrideNotApplied;
 
@@ -294,6 +294,7 @@ internal static class WsState {
         string src = s.ResolutionSource switch {
             ResolutionSource.Override => "override",
             ResolutionSource.Window => "window",
+            ResolutionSource.Monitor => "monitor",
             ResolutionSource.OverrideNotApplied => "override NOT applied",
             _ => "game",
         };

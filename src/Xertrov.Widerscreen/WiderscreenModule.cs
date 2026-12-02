@@ -203,6 +203,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private volatile WsConfig _cfg = WsConfig.Default;     // game thread writes (init, then per update); render thread reads
     private WsConfig _start_cfg = WsConfig.Default;        // the config the window was created with
     private SizeI _override = SizeI.Zero;                  // the size createWindow applied; zero = none
+    private SizeI _monitor_size;                           // selected by the non-windowed size tier
     private SizeI _requested = SizeI.Zero;                 // the size the config asks for (set by createWindow or the hook check)
     private volatile bool _create_window_ran;
     private bool _hooks_checked;
@@ -316,6 +317,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                     && screen_monitor(mode, 0, 0, out monitor);
                 SizeI nativeSize = haveMonitor ? monitor_size(mode, &monitor) : default;
                 startSize = AltEnterPolicy.RequestedSize(mode, default, _override, nativeSize, game);
+                _monitor_size = !plan.Apply && WindowResizePolicy.Valid(nativeSize) ? nativeSize : default;
                 if (plan.Apply || startSize != game) { set_app_client(app, startSize); }
                 _logger.Info($"resolution: startup window {startSize} (game's Resolution {game}; " +
                              (plan.Apply ? plan.Why : startSize != game ? "primary monitor" : plan.Why) + ")");
@@ -367,6 +369,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         short old_h = res == null ? (short)0 : res[0], old_w = res == null ? (short)0 : res[1];
         SizeI game = new(old_w, old_h);
         SizeI want = AltEnterPolicy.RequestedSize(target, restore, _override, nativeSize, game);
+        _monitor_size = !override_active && WindowResizePolicy.Valid(nativeSize) ? nativeSize : default;
         bool substitute = res != null && !want.IsEmpty && want != game;
         if (substitute) { res[0] = (short)want.H; res[1] = (short)want.W; }
         try {
@@ -398,6 +401,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     ///     With a render override the game gets the override, as since step 2.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_set_display_mode(nint renderer, int w, int h) {
+        _monitor_size = default;
         var pick = new SizeI(w, h);
         DisplayModePlan plan = DisplayModePolicy.Decide(pick, _override, _session_size);
         _logger.Info(DisplayModePolicy.Log(plan, pick, _session_size));
@@ -723,6 +727,10 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
     // ---- game thread: readout ----
 
+    private ResolutionSource resolution_source(SizeI window, SizeI render) =>
+        manual_size_in_force(_resize_window) && window == _session_size ? ResolutionSource.Window
+        : WsState.Source(_requested, window, render == window ? _monitor_size : default);
+
     private void on_update() {
         if (_update_failed) { return; }
         try {
@@ -735,15 +743,14 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             if (app == null) { return; }
             var window = new SizeI(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT));
             if (!_hooks_checked) { check_hooks(window); log_patches_once(); }
-            ResolutionSource source = manual_size_in_force(_resize_window) && window == _session_size
-                ? ResolutionSource.Window : WsState.Source(_requested, window);
+            SizeI render = back_buffer();
+            ResolutionSource source = resolution_source(window, render);
             if (source != _last_source) {
                 if (source == ResolutionSource.OverrideNotApplied) {
                     _logger.Warning($"resolution: the window is {window}, not the override's {_requested}");
                 }
                 _last_source = source;
             }
-            SizeI render = back_buffer();
             byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
             SizeI target = scene == null ? SizeI.Zero : new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
             var inp = policy_inputs(app, scene);

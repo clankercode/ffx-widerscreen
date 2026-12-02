@@ -139,6 +139,8 @@ public enum ResolutionSource {
     OverrideNotApplied = 2,
     /// <summary>A player-sized window determines the current render size for this session.</summary>
     Window = 3,
+    /// <summary>A monitor size chosen for the current borderless or fullscreen mode.</summary>
+    Monitor = 4,
 }
 
 /// <summary>A snapshot of widerscreen's view of the screen. Immutable; a new one is published on every change.</summary>

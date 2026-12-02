@@ -151,6 +151,15 @@ public class StateTests {
     private static readonly PolicyInputs FIELD3D = new(SceneKind.Scene3D, false, false, false);
 
     [Fact]
+    public void monitor_source_requires_a_matching_monitor_pick_without_an_override() {
+        SizeI native = new(2560, 1440), other = new(1920, 1080);
+        Assert.Equal(ResolutionSource.Monitor, WsState.Source(SizeI.Zero, native, native));
+        Assert.Equal(ResolutionSource.Game, WsState.Source(SizeI.Zero, other, native));
+        Assert.Equal(ResolutionSource.Override, WsState.Source(native, native, native));
+        Assert.Equal(ResolutionSource.OverrideNotApplied, WsState.Source(other, native, native));
+    }
+
+    [Fact]
     public void a_frame_resize_and_the_next_game_update_publish_one_change() {
         var old = WiderscreenState.Initial;
         var resized = old with { Render = new SizeI(1920, 1080) };
