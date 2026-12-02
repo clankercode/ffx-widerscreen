@@ -10,6 +10,16 @@ public class SpreadMathTests {
                       ui_spread_21x9: a21, ui_spread_32x9: a32);
     private static readonly SizeI W21 = new(2560, 1080);
 
+    [Theory]
+    [InlineData(1440, 1080, 0.75f, 0.742424f)]
+    [InlineData(1080, 1080, 0.5625f, 0.581f)]
+    [InlineData(1080, 1920, 0.5625f, 0.5f)]
+    public void tall_targets_use_band_pixels_and_reciprocal_spread(int width, int height, float ppu, float spread) {
+        SizeI size = new(width, height);
+        Assert.Equal(ppu, SpreadMath.PixelsPerUnit(size));
+        Assert.InRange(SpreadMath.Effective(WsConfig.Default, size), spread - 0.005f, spread + 0.005f);
+    }
+
     [Fact]
     public void spread_defaults_to_one_and_clamps() {
         Assert.Equal(1f, WsConfig.Default.UiSpread);

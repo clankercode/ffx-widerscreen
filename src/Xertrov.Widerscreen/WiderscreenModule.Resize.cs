@@ -260,12 +260,12 @@ public sealed unsafe partial class WiderscreenModule {
         if (submit != 0) { return submit; }
         at<VoidFn>(OFF_SYNC_RENDER).fnptr!();
         SizeI previous_client = app_client(app);
-        bool previous_wide = _wide;
+        PolicyKind previous_kind = _policy_kind;
         set_app_client(app, size);
         app[APP_RESIZE_PENDING] = 0;                      // don't let the post-animate path resize a second time
         PolicyInputs inputs = policy_inputs(app, scene);
         PolicyDecision desired = PolicyDecision.Decide(_cfg, WindowResizePolicy.PolicySize(old, size), inputs, _wide3d_hooks);
-        if (!PolicyDebouncer.IsTransit(desired, inputs)) { _wide = desired.Kind == PolicyKind.Wide; }
+        if (!PolicyDebouncer.IsTransit(desired, inputs)) { _policy_kind = desired.Kind; }
         int result = at<AppResizeFn>(OFF_APP_RESIZE).fnptr!((PApplication*)app);
         SizeI actual = back_buffer();
         if (result != 0 || actual != size) {
@@ -274,7 +274,7 @@ public sealed unsafe partial class WiderscreenModule {
                 // ResizeBuffers can fail without propagating its HRESULT to FFXApplication_resize.
                 // Rebuild scene-dependent state at the last committed size rather than drawing into mismatched targets.
                 set_app_client(app, old);
-                _wide = previous_wide;
+                _policy_kind = previous_kind;
                 result = at<AppResizeFn>(OFF_APP_RESIZE).fnptr!((PApplication*)app);
             }
             _logger.Error($"resize: asked for {size} but back buffer is {actual} (FFX resize result {result})");
@@ -283,11 +283,11 @@ public sealed unsafe partial class WiderscreenModule {
         _failed_resize = SizeI.Zero;
         _session_size = DisplayModePolicy.SessionAfterCommit(_session_size, size, previous_client, game_asked);
         SizeI target = new(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
-        _refit_want = _wide ? Wide3DMath.WideTarget(_cfg, size) : SizeI.Zero;
+        _refit_want = expands_scene ? Wide3DMath.WideTarget(_cfg, size) : SizeI.Zero;
         reapply_camera(scene);
-        PolicyKind kind = _wide ? PolicyKind.Wide : PolicyKind.Pillarbox16x9;
+        PolicyKind kind = _policy_kind;
         var layout = new ScreenLayout {           // this commit's sizes (step 5 review L2), not the last published state
-            Render = actual, Box16x9 = Coordinates.Box16x9(actual), UiRegion = WsState.UiRegion(_cfg, actual, kind),
+            Render = actual, Box16x9 = WsState.UiBox(_cfg, actual, kind), UiRegion = WsState.UiRegion(_cfg, actual, kind),
             AnchorMode = _cfg.AnchorMode,
         };
         update_ui(scene, _cfg, target, layout);           // Iggy may be active, which skips Sg_MainLoop

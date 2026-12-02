@@ -133,6 +133,10 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private const nint OFF_APPLY_SCREEN_MODE = 0x22BF00; // 0x0062bf00 cdecl()
     private const nint OFF_SET_DISPLAY_MODE  = 0x18DF00; // 0x0058df00 thiscall(renderer, w, h) ret 8 -> 0 / 0x13
     private const nint OFF_SET_RES_SCALE     = 0x252910; // 0x00652910 thiscall(scene), no stack args
+    // 0x0066cda0 thiscall(scene, f32 radians), ret 4; caller and camera +0x154 verified in Ghidra (25501027).
+    private const nint OFF_MAGIC_LOAD = 0x5DA430; // 0x009da430 cdecl(): int status
+    private const nint OFF_GET_CAM_FOV = 0x239570; // 0x00639570 cdecl(): float in ST(0)
+    private const nint OFF_SET_CAM_FOV = 0x26CDA0;
     private const nint OFF_SET_CAM_ASPECT    = 0x26CBE0; // 0x0066cbe0 thiscall(scene, f32 a) ret 4
     private const nint OFF_IGGY_VIEWPORT     = 0x626BD0; // 0x00a26bd0 thiscall(iggy, x, y, w, h, full_w, full_h) ret 0x18
     private const nint OFF_SYNC_RENDER       = 0x1BC3F0; // 0x005bc3f0 cdecl(): PRenderThread sync (ecx unused)
@@ -157,6 +161,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private const int SCENE_CAMERA_MAIN = 0xDC, SCENE_CAMERA_MINIMAP = 0x654;  // PCameraPerspective*
     private const int SCENE_SPLIT_SCREEN = 0x10D8C;                        // == 1: split-screen cameras
     private const int SCENE_CLUSTERS_3D = 0x10D8, SCENE_CLUSTERS_2D = 0x112C;  // loaded map cluster counts
+    private const int CAMERA_FOV_OR_HALF_HEIGHT = 0x154;
     private const int CAMERA_ASPECT = 0x150;                               // f32; vtable slot 1 rebuilds the projection
     private const int FMV_PLAYING = 0x6D0;                                 // graphicIsVideoPlaying's byte
     private const int ABMAP_STATE = 0x4;                                   // graphicGetAbmap: up while < 2
@@ -196,11 +201,21 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private long _seq;
     private bool _update_failed;
     private string _pp_sizes = "";
-    // wide 3D (game thread only, except _wide which the hooks read; all hooks run on the game thread)
-    private bool _wide3d_hooks;                            // the three wide-3D hooks are installed
+    // wide 3D (game thread only, except expands_scene which the hooks read; all hooks run on the game thread)
+    private bool _wide3d_hooks;                            // the scene framing hooks are installed
     private bool _videopage_hook;                          // the Video-page guard hook was queued
-    private volatile bool _wide;                           // the applied policy is wide: hooks widen
+    private volatile PolicyKind _policy_kind;                // the kind currently applied by the hooks
+    private bool expands_scene => Wide3DMath.Expands(_policy_kind);
     private volatile bool _slot_written;                   // 0x00c34154 holds our value, not 16/9
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int MagicLoadFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate float GetCamFovFn();
+    private MagicLoadFn? _magic_load_next;
+    private GetCamFovFn? _get_cam_fov_next;
+    private int _magic_load_depth;
+    private nint _last_fov_camera;
+    private CameraFovSample _last_fov_sample;
+    private nint _last_fov_scene;
+    private float _last_fov_input;
     private float _last_frustum_aspect = float.NaN;        // the last a passed to setCameraAspectRatio
     private readonly PolicyDebouncer _debounce = new(MAP_TRANSIT_HOLD_FRAMES);
     private long _refits;
@@ -237,6 +252,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         // wide 3D: queued here too; check_hooks confirms the install on the first update (_wide3d_hooks)
         _wide3d_hooks = at<SetResScaleFn>(OFF_SET_RES_SCALE).hook(this, h_set_resolution_scale)
                      && at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).hook(this, h_set_camera_aspect)
+                     && at<SetCamAspectFn>(OFF_SET_CAM_FOV).hook(this, h_set_camera_fov)
+                     && at<MagicLoadFn>(OFF_MAGIC_LOAD).hook(this, h_magic_load)
+                     && at<GetCamFovFn>(OFF_GET_CAM_FOV).hook(this, h_get_camera_fov)
                      && at<IggyViewportFn>(OFF_IGGY_VIEWPORT).hook(this, h_iggy_viewport);
         if (!_wide3d_hooks) { _logger.Error("could not queue the wide-3D hooks; every scene stays 16:9"); }
         init_resize();
@@ -454,7 +472,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_set_resolution_scale(nint scene) {
         at<SetResScaleFn>(OFF_SET_RES_SCALE).chain_from(h_set_resolution_scale).fnptr!(scene);
-        if (_wide && scene != 0) {
+        if (expands_scene && scene != 0) {
             try {
                 byte* app = app_ptr();
                 SizeI target = app == null ? SizeI.Zero
@@ -478,7 +496,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _last_frustum_aspect = a;
         at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).chain_from(h_set_camera_aspect).fnptr!(scene, a);
         _minimap_widened = false;                           // the original just stored the stock aspect
-        if (!_wide || scene == 0) { return; }
+        if (!expands_scene || scene == 0) { return; }
         try { widen_cameras((byte*)scene, a); }
         catch (Exception e) {
             // step 4 re-review L3: latch, or update_ui would reapply (and log) every update
@@ -492,7 +510,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         var target = new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
         _camera_target = target;                            // seen, widened or not: no re-apply loop in on_update
         if (*FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) == 0 || *(int*)(scene + SCENE_SPLIT_SCREEN) == 1) { return; }
-        if (!Coordinates.WiderThan16x9(target)) { return; }
+        if (target.IsEmpty || Wide3DMath.Ratio(target) == Wide3DMath.SIXTEEN_BY_NINE_F32) { return; }
         float aspect = Wide3DMath.CameraAspect(a, Wide3DMath.Ratio(target));
         set_camera_aspect(*(byte**)(scene + SCENE_CAMERA_MAIN), aspect);
         // Minimap camera (review M1): the target aspect plus the clip translation only while the UI fix is active
@@ -505,9 +523,64 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             float stock = *(float*)(mm + CAMERA_ASPECT);
             float want = MinimapContent.CameraAspect(ui, stock, aspect);
             if (want != stock) { set_camera_aspect(mm, want); }
-            if (ui) { apply_minimap_offset(scene, target); }
+            if (ui) { update_minimap_fov(scene, target); }
         }
         _minimap_widened = ui;
+    }
+
+    private SetCamAspectFn? _set_cam_fov_next;
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    private void h_set_camera_fov(nint scene, float radians) {
+        _last_fov_scene = scene;
+        _last_fov_input = radians;
+        _last_fov_camera = 0;
+        (_set_cam_fov_next ??= at<SetCamAspectFn>(OFF_SET_CAM_FOV).chain_from(h_set_camera_fov).fnptr!)(scene, radians);
+        if (scene == 0 || !expands_scene || *FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) == 0
+            || *(int*)(scene + SCENE_SPLIT_SCREEN) == 1) { return; }
+        SizeI target = new(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
+        byte* main = *(byte**)(scene + SCENE_CAMERA_MAIN);
+        if (main != null) {
+            // The original can override the incoming FOV by level. Scale its final main value, never the minimap's.
+            float* fov = (float*)(main + CAMERA_FOV_OR_HALF_HEIGHT);
+            float want = Wide3DMath.VerticalFov(*fov, Wide3DMath.TallScale(target));
+            if (want != *fov) {
+                _last_fov_sample = new(*fov, want);
+                _last_fov_camera = (nint)main;
+                *fov = want;
+                rebuild_projection(main);
+            }
+        }
+        if (_minimap_widened) { update_minimap_fov((byte*)scene, target); }
+    }
+
+    // MagicFile_Load saves a FOV for the stock setter to replay later. Only its snapshot needs stock units;
+    // other callers of the getter (e.g. wave effects) still see the actual camera projection.
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private int h_magic_load() {
+        _magic_load_depth++;
+        try { return (_magic_load_next ??= at<MagicLoadFn>(OFF_MAGIC_LOAD).chain_from(h_magic_load).fnptr!)(); }
+        finally { _magic_load_depth--; }
+    }
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private float h_get_camera_fov() {
+        float live = (_get_cam_fov_next ??= at<GetCamFovFn>(OFF_GET_CAM_FOV).chain_from(h_get_camera_fov).fnptr!)();
+        if (_magic_load_depth == 0 || _last_fov_camera == 0) { return live; }
+        byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
+        return _last_fov_sample.ForMagicSave(live, (nint)scene == _last_fov_scene
+            && *(nint*)(scene + SCENE_CAMERA_MAIN) == _last_fov_camera);
+    }
+
+    private void update_minimap_fov(byte* scene, SizeI target) {
+        byte* mm = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
+        if (mm == null) { return; }
+        // Leave the game's room-specific FOV field alone. Scale the rebuilt matrix, not the stored FOV.
+        float* proj = (float*)(mm + CAMERA_PROJ);
+        double ky = Wide3DMath.TallScale(target);
+        proj[5] = (float)(proj[5] / ky);
+        proj[0] = (float)(proj[0] / ky);
+        apply_minimap_offset(scene, target);
     }
 
     /// <summary>Sets the cameras again through the game's own function (and so through the hook above) with the last
@@ -515,11 +588,18 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private void reapply_camera(byte* scene) {
         if (scene == null || float.IsNaN(_last_frustum_aspect)) { return; }
         at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).fnptr!((nint)scene, _last_frustum_aspect);
+        if ((nint)scene == _last_fov_scene && _wide3d_hooks) {
+            at<SetCamAspectFn>(OFF_SET_CAM_FOV).fnptr!((nint)scene, _last_fov_input);
+        }
     }
 
     private static void set_camera_aspect(byte* camera, float aspect) {
         if (camera == null) { return; }
         *(float*)(camera + CAMERA_ASPECT) = aspect;
+        rebuild_projection(camera);
+    }
+
+    private static void rebuild_projection(byte* camera) {
         nint update = (*(nint**)camera)[1];                 // PCameraPerspective_updateProjection 0x00456d10
         ((delegate* unmanaged[Thiscall]<byte*, void>)update)(camera);
     }
@@ -529,7 +609,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_iggy_viewport(nint iggy, int x, int y, int w, int h, int full_w, int full_h) {
         if (_slot_written) {
-            RectI r = Coordinates.OutputViewport(new SizeI(full_w, full_h));
+            RectI r = _policy_kind == PolicyKind.Tall
+                ? WsState.UiBox(_cfg, new SizeI(full_w, full_h), _policy_kind)
+                : Coordinates.OutputViewport(new SizeI(full_w, full_h));
             if (!r.Size.IsEmpty) { x = r.X; y = r.Y; w = r.W; h = r.H; }
         }
         at<IggyViewportFn>(OFF_IGGY_VIEWPORT).chain_from(h_iggy_viewport).fnptr!(iggy, x, y, w, h, full_w, full_h);
@@ -549,9 +631,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     /// <summary>Applies a policy change now, on the game thread: the render thread is synced, the scene re-fitted
     ///     (graphicResize: target, post-process and effect targets) and the cameras set again.</summary>
     private void refit(byte* scene, PolicyDecision applied) {
-        _wide = applied.Kind == PolicyKind.Wide;
+        _policy_kind = applied.Kind;
         if (scene == null || *(byte**)(scene + SCENE_POSTPROCESS) == null) {
-            if (!_wide) { restore_output_aspect(); }
+            if (!expands_scene) { restore_output_aspect(); }
             return;                                         // no scene yet: setResolutionScale applies it at init
         }
         at<VoidFn>(OFF_SYNC_RENDER).fnptr!();
@@ -570,6 +652,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         string missing =
             (at<SetResScaleFn>(OFF_SET_RES_SCALE).chain_from(h_set_resolution_scale).fnptr != null ? "" : " PhyreScene_setResolutionScale 0x00652910")
           + (at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).chain_from(h_set_camera_aspect).fnptr != null ? "" : " PhyreScene_setCameraAspectRatio 0x0066cbe0")
+          + (at<SetCamAspectFn>(OFF_SET_CAM_FOV).chain_from(h_set_camera_fov).fnptr != null ? "" : " PhyreScene_setCameraFOVy 0x0066cda0")
+          + (at<MagicLoadFn>(OFF_MAGIC_LOAD).chain_from(h_magic_load).fnptr != null ? "" : " MagicFile_Load 0x009da430")
+          + (at<GetCamFovFn>(OFF_GET_CAM_FOV).chain_from(h_get_camera_fov).fnptr != null ? "" : " graphicCameraGetFOVy 0x00639570")
           + (at<IggyViewportFn>(OFF_IGGY_VIEWPORT).chain_from(h_iggy_viewport).fnptr != null ? "" : " IggyMenuManager_setViewportRect 0x00a26bd0");
         if (missing.Length == 0) { return; }
         _wide3d_hooks = false;
@@ -604,14 +689,14 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             var inp = policy_inputs(app, scene);
             PolicyDecision desired = PolicyDecision.Decide(cfg, render, inp, _wide3d_hooks);
             _debounce.Step(desired, inp);
-            bool kind_changed = _wide != (_debounce.Applied.Kind == PolicyKind.Wide);
+            bool kind_changed = _policy_kind != _debounce.Applied.Kind;
             SizeI want = Wide3DMath.WideTarget(cfg, window);
             // review M2: still wide, but the aspect settings now ask for another target (window <-> custom, custom w:h)
             if (kind_changed || WideRefit.Needed(_debounce.Applied.Kind, want, target, _refit_want)) {
-                _refit_want = _debounce.Applied.Kind == PolicyKind.Wide ? want : SizeI.Zero;
+                _refit_want = Wide3DMath.Expands(_debounce.Applied.Kind) ? want : SizeI.Zero;
                 refit(scene, _debounce.Applied);
                 target = scene == null ? SizeI.Zero : new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
-            } else if (_wide && target != _camera_target && !target.IsEmpty && inp.Scene == SceneKind.Scene3D) {
+            } else if (expands_scene && target != _camera_target && !target.IsEmpty && inp.Scene == SceneKind.Scene3D) {
                 // the game re-fitted by itself (a window resize: WM_SIZE -> FFXApplication_resize -> graphicResize ->
                 // the hook above): the cameras still have the old aspect until the game next sets them
                 reapply_camera(scene);

@@ -71,16 +71,20 @@ internal static class MenuBg {
     ///     clipped to x -960 - side .. -960 (left) and 960 .. 960 + side (right), y -540 .. 540, as convex polygons whose
     ///     vertices carry PS2 positions and art texels (the art inset by <paramref name="inset"/> texels each side, so
     ///     blur taps never read outside it).</summary>
-    public static List<BgVertex[]> Pieces(double fill, MenuBgTransform t, float side_ui, float art_u, float art_v, float inset) {
+    public static List<BgVertex[]> Pieces(double fill, MenuBgTransform t, float side_ui, float art_u, float art_v, float inset, float vertical_ui = 0f) {
         var pieces = new List<BgVertex[]>();
-        if (!(side_ui > 0f)) { return pieces; }
+        if (!(side_ui > 0f) && !(vertical_ui > 0f)) { return pieces; }
         (float X, float Y)[] quad = Corners(fill, t);
         var m = Matrix(fill, t);
         double det = m.A * m.D - m.B * m.C;
         if (Math.Abs(det) < 1e-12) { return pieces; }
         float u0 = inset, u1 = art_u - inset, v0 = inset, v1 = art_v - inset;
-        foreach ((float x0, float x1) in new[] { (-UI_W / 2 - side_ui, -UI_W / 2), (UI_W / 2, UI_W / 2 + side_ui) }) {
-            List<(float X, float Y)> poly = ClipRect(quad, x0, -UI_H / 2, x1, UI_H / 2);
+        float x = UI_W / 2, y = UI_H / 2;
+        (float X0, float Y0, float X1, float Y1)[] strips = vertical_ui > 0f
+            ? [(-x, -y - vertical_ui, x, -y), (-x, y, x, y + vertical_ui)]
+            : [(-x - side_ui, -y, -x, y), (x, -y, x + side_ui, y)];
+        foreach (var r in strips) {
+            List<(float X, float Y)> poly = ClipRect(quad, r.X0, r.Y0, r.X1, r.Y1);
             if (poly.Count < 3) { continue; }
             var vs = new BgVertex[poly.Count];
             for (int i = 0; i < poly.Count; i++) {

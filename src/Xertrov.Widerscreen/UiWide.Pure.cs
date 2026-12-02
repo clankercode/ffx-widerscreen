@@ -33,7 +33,7 @@ internal static class UiMath {
     /// <summary>Whether the UI fix applies: mode full, fix.ui on, the applied policy wide and the scene target wider
     ///     than 16:9. Otherwise every UI change is undone (stock).</summary>
     public static bool Active(WsConfig cfg, bool wide, SizeI target) =>
-        cfg.Mode == WiderscreenMode.Full && cfg.FixUi && wide && Coordinates.WiderThan16x9(target);
+        cfg.Mode == WiderscreenMode.Full && cfg.FixUi && wide && !target.IsEmpty && Wide3DMath.Ratio(target) != Wide3DMath.SIXTEEN_BY_NINE_F32;
 
     /// <summary>The UI cameras' aspect: the target's (f32 W / H) while active, else the game's own f32 16/9.</summary>
     public static float CameraAspect(bool active, SizeI target) =>
@@ -41,7 +41,7 @@ internal static class UiMath {
 
     /// <summary>How much wider than the 16:9 box the target is (target aspect / 16:9); 1 when not active.</summary>
     public static double Widen(bool active, SizeI target) =>
-        active ? (double)Wide3DMath.Ratio(target) / Coordinates.GameSixteenByNine : 1.0;
+        active ? Math.Max(1.0, (double)Wide3DMath.Ratio(target) / Coordinates.GameSixteenByNine) : 1.0;
 
     /// <summary>The extra width at each side of the centred box, in PS2 units: 256 (k - 1). 80 at 21:9 (2560x1080),
     ///     256 at 32:9.</summary>
@@ -49,6 +49,12 @@ internal static class UiMath {
 
     /// <summary>The same in whole PS2 units, rounded up so a widened fill always reaches the window edge.</summary>
     public static int SideExtentPs2Ceil(double k) => (int)Math.Ceiling(SideExtentPs2(k) - 1e-4);
+
+    public const float STOCK_HALF_HEIGHT = 540f;
+
+    public static float HalfHeight(double ky) => (float)(STOCK_HALF_HEIGHT * ky);
+    public static int VerticalExtentPs2Ceil(double ky) => (int)Math.Ceiling(208.0 * (ky - 1.0) - 1e-4);
+    public static int ProjectY(int y, double ky) => ProjectX(y, ky);
 
     /// <summary>Project3DPointOntoScreen's x (1920x1080 units about the centre) for a Hor+ camera with the UI box
     ///     centred: the game maps NDC x to 960 units, the wide view needs 960 k.</summary>
@@ -70,6 +76,13 @@ internal static class MinimapScissor {
         if (blitz) { return (int)((double)(uint)w * 120.25 * 0.0625 * 9.0 / 416.0); }
         float f = (float)(w * 0x68);
         return (int)((double)f * 0.0625 * 9.0 / 416.0);
+    }
+
+    /// <summary>Stock minimap top recomputed in the centred band, including the offset where tall.</summary>
+    public static int Top(SizeI target, int type, bool blitz) {
+        RectI band = Coordinates.Box16x9(target);
+        double base_y = type switch { 1 or 2 or 3 or 4 when blitz => 316.125, 1 or 3 => 136, 2 or 4 => 384, _ => 0 };
+        return band.Y + band.H - (int)(band.H - base_y * band.H / 416.0) - Size(band.W, blitz);
     }
 
     /// <summary>The base x (PS2 units) for a minimap type (scene +0x74).</summary>
@@ -129,6 +142,10 @@ internal static class NumberCull {
     public static int Bias(double k) => UiMath.SideExtentPs2Ceil(k);
 
     public static int CounterImm(int bias) => COUNTER_IMM + 2 * bias;
+    public static int CounterYImm(int bias) => 0x1b1 + 2 * bias;
+    public static int PopupYImm(int bias) => 0x1a0 + 2 * bias;
+    public static int ClampY(int raw_y, int bias) => Math.Clamp(raw_y, 0x22 - bias, 0x187 + bias);
+
     public static int PopupImm(int bias) => POPUP_IMM + 2 * bias;
 
     /// <summary>The clamped popup base x for a wider screen: the game's clamp moved out by the bias each side.</summary>
@@ -162,6 +179,12 @@ internal static class LimitBarCull {
     ///     ftol truncates).</summary>
     public static int Ps2X(int ui_x) => (int)(ui_x / 3.75f + 256.0);
 
+    public static int Ps2Y(int ui_y) => (int)(ui_y / (1080f / 416f) + 208f);
+
+    /// <summary>Let stock X/behind checks run with a proxy Y only where the stock Y guard would reject a visible bar.</summary>
+    public static bool NeedsTallProxy(int y, int extent) => extent > 0 &&
+        (y < 10 || y > 406) && y >= 10 - extent && y <= 406 + extent;
+
     /// <summary>The game's test: drawn when x is 0..imm (unsigned compare).</summary>
     public static bool Drawn(int ps2_x, int imm) => (uint)ps2_x <= (uint)imm;
 
@@ -191,6 +214,9 @@ internal static class Fills {
     /// <summary>The two side strips of a full-width quad: left (-e .. 0) and right (512 .. 512 + e).</summary>
     public static (Ps2Rect Left, Ps2Rect Right) Sides(float e, float y0, float y1) =>
         (new Ps2Rect(-e, y0, 0f, y1), new Ps2Rect(UiMath.PS2_W, y0, UiMath.PS2_W + e, y1));
+
+    public static (Ps2Rect Top, Ps2Rect Bottom) VerticalStrips(float extent) =>
+        (new(0f, -extent, UiMath.PS2_W, 0f), new(0f, UiMath.PS2_H, UiMath.PS2_W, UiMath.PS2_H + extent));
 
     // ---- the menu background beside the page (MenuBg.Pure.cs): the art sheet, taps, darkening ----
 
@@ -232,11 +258,21 @@ internal static class Fills {
     ///     black at alpha 0.75.</summary>
     public const float ESC_DIM_ALPHA = 0.75f;
 
-    /// <summary>The window strips beside the Iggy rect (window pixels): left and right; empty when the rect fills the
-    ///     window.</summary>
-    public static (RectI Left, RectI Right) EscStrips(SizeI window, RectI iggy) {
-        if (window.IsEmpty || iggy.W <= 0 || iggy.W >= window.W) { return (RectI.Empty, RectI.Empty); }
-        return (new RectI(0, 0, iggy.X, window.H), new RectI(iggy.Right, 0, window.W - iggy.Right, window.H));
+    /// <summary>The scene output minus the Iggy band (window pixels), never including the black bars.</summary>
+    public static (RectI Top, RectI Bottom, RectI Left, RectI Right) EscStrips(RectI output, RectI iggy) {
+        int x0 = Math.Max(output.X, iggy.X), x1 = Math.Min(output.Right, iggy.Right);
+        int y0 = Math.Max(output.Y, iggy.Y), y1 = Math.Min(output.Bottom, iggy.Bottom);
+        if (x0 >= x1 || y0 >= y1) { return (RectI.Empty, RectI.Empty, RectI.Empty, RectI.Empty); }
+        // With an odd band height the centred Iggy dim raster starts and ends one row below the integer rect.
+        if ((iggy.H & 1) != 0) {
+            if (y0 > output.Y) { y0++; }
+            if (y1 < output.Bottom) { y1++; }
+        }
+        return (rect(output.X, output.Y, output.Right, y0), rect(output.X, y1, output.Right, output.Bottom),
+                rect(output.X, y0, x0, y1), rect(x1, y0, output.Right, y1));
+
+        static RectI rect(int left, int top, int right, int bottom) => right > left && bottom > top
+            ? new RectI(left, top, right - left, bottom - top) : RectI.Empty;
     }
 }
 
@@ -271,6 +307,8 @@ internal static class Dream {
 
     /// <summary>A PS2 x widened about the screen centre (256) by k.</summary>
     public static float WideX(float x, double k) => (float)(256.0 + (x - 256.0) * k);
+
+    public static float TallY(float y, double ky) => (float)(208.0 + (y - 208.0) * ky);
 
     /// <summary>A tiled texture's u range scaled about its centre by k (the texel size on screen is kept).</summary>
     public static (float U0, float U1) WideU(float u0, float u1, double k) {

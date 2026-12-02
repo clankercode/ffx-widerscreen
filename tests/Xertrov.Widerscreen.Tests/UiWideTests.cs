@@ -9,6 +9,35 @@ public class UiMathTests {
 
     private static readonly SizeI W21 = new(2560, 1080), W32 = new(5120, 1440), S169 = new(1920, 1080);
 
+    [Theory]
+    [InlineData(-100, 162, true)]
+    [InlineData(450, 162, true)]
+    [InlineData(680, 162, false)]
+    [InlineData(312, 162, false)]
+    public void tall_limit_bars_proxy_only_newly_visible_rows(int y, int extent, bool proxy) =>
+        Assert.Equal(proxy, LimitBarCull.NeedsTallProxy(y, extent));
+
+    [Fact]
+    public void tall_popup_keeps_its_base_in_the_new_strip() {
+        Assert.Equal(-65, NumberCull.ClampY(-65, 162));
+        Assert.Equal(740, NumberCull.PopupYImm(162));
+        Assert.Equal(757, NumberCull.CounterYImm(162));
+    }
+
+    [Theory]
+    [InlineData(1440, 1080, 720f, 810, 70)]
+    [InlineData(1080, 1080, 960f, 607, 162)]
+    [InlineData(1080, 1920, 1706.6667f, 607, 450)]
+    public void tall_ui_preserves_size_and_projects_ndc_edge_to_full_target(int w, int h, float hh, int band, int bias) {
+        SizeI target = new(w, h);
+        double k = Wide3DMath.TallScale(target);
+        Assert.Equal(band, Coordinates.Box16x9(target).H);
+        Assert.Equal(hh, UiMath.HalfHeight(k), 3);
+        Assert.Equal(bias, UiMath.VerticalExtentPs2Ceil(k));
+        Assert.Equal((int)Math.Round(hh), UiMath.ProjectY(540, k));
+        Assert.True(UiMath.Active(WsConfig.Default, true, target));
+    }
+
     [Fact]
     public void active_only_when_full_fix_on_wide_and_wider_than_16x9() {
         Assert.True(UiMath.Active(cfg(), true, W21));
@@ -134,7 +163,50 @@ public class NumberCullTests {
     }
 }
 
+public class BlitzTallMinimapTests {
+    [Theory]
+    [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)]
+    public void blitz_minimap_stays_with_bottom_score_for_every_panel_type(int type) {
+        Assert.Equal(509, MinimapScissor.Top(new SizeI(1920, 1080), type, true));
+        Assert.Equal(517, MinimapScissor.Top(new SizeI(1440, 1080), type, true));
+        Assert.Equal(VerticalAnchor.Bottom, UiAnchors.MinimapVertical(type, true));
+        Assert.Equal(0f, MinimapAnchor.TallProjM21(new SizeI(1920, 1080), type, true, 1, 0));
+        Assert.Equal(0.04197531f, MinimapAnchor.TallProjM21(new SizeI(1440, 1080), type, true, 4.0 / 3, 72), 6);
+        Assert.Equal(27.733333f, MinimapAnchor.GuideDy(72), 5);
+    }
+}
+
 public class FillsTests {
+    [Fact]
+    public void vertical_strips_cover_only_the_added_scene() {
+        var (top, bottom) = Fills.VerticalStrips(72);
+        Assert.Equal(new Ps2Rect(0, -72, 512, 0), top);
+        Assert.Equal(new Ps2Rect(0, 416, 512, 488), bottom);
+    }
+
+    [Fact]
+    public void esc_dim_meets_odd_iggy_band_without_a_double_dim() {
+        var (top, bottom, left, right) = Fills.EscStrips(new RectI(0, 0, 1080, 1080), new RectI(0, 236, 1080, 607));
+        Assert.Equal(new RectI(0, 0, 1080, 237), top);
+        Assert.Equal(new RectI(0, 844, 1080, 236), bottom);
+        Assert.True(left.Size.IsEmpty && right.Size.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData(2560, 1080, 560, 1440, 135, 810)]
+    [InlineData(2560, 1440, 320, 1920, 180, 1080)]
+    public void esc_dim_stays_in_custom_tall_output(int w, int h, int x, int width, int y, int bandHeight) {
+        SizeI window = new(w, h);
+        WsConfig cfg = WsConfig.Default with { Aspect = AspectSetting.Custom, AspectW = 4, AspectH = 3 };
+        RectI output = WsState.OutputViewport(cfg, window, PolicyKind.Tall);
+        RectI band = WsState.UiBox(cfg, window, PolicyKind.Tall);
+        Assert.Equal(new RectI(x, y, width, bandHeight), band);
+        var (top, bottom, left, right) = Fills.EscStrips(output, band);
+        Assert.Equal(new RectI(x, 0, width, y), top);
+        Assert.Equal(new RectI(x, y + bandHeight, width, y), bottom);
+        Assert.True(left.Size.IsEmpty && right.Size.IsEmpty);
+    }
+
     [Fact]
     public void side_strips_cover_the_extent_each_side() {
         (Ps2Rect l, Ps2Rect r) = Fills.Sides(86f, 0f, 416f);
@@ -214,10 +286,10 @@ public class FillsTests {
     [Fact]
     public void esc_strips_beside_the_iggy_rect() {
         var win = new SizeI(2560, 1080);
-        (RectI l, RectI r) = Fills.EscStrips(win, Coordinates.OutputViewport(win));
+        var (_, _, l, r) = Fills.EscStrips(new RectI(0, 0, win.W, win.H), Coordinates.OutputViewport(win));
         Assert.Equal(new RectI(0, 0, 320, 1080), l);
         Assert.Equal(new RectI(2240, 0, 320, 1080), r);
-        (RectI l2, RectI r2) = Fills.EscStrips(new SizeI(1920, 1080), new RectI(0, 0, 1920, 1080));
+        var (_, _, l2, r2) = Fills.EscStrips(new RectI(0, 0, 1920, 1080), new RectI(0, 0, 1920, 1080));
         Assert.Equal(RectI.Empty, l2); Assert.Equal(RectI.Empty, r2);
     }
 }
@@ -345,6 +417,13 @@ public class GameSideAddressTests {
 }
 
 public class DreamTests {
+    [Fact]
+    public void dream_covers_both_ends_of_a_square_target() {
+        Assert.Equal(-161.77778f, Dream.TallY(0, 16.0 / 9), 4);
+        Assert.Equal(208f, Dream.TallY(208, 16.0 / 9));
+        Assert.Equal(577.77778f, Dream.TallY(416, 16.0 / 9), 4);
+    }
+
     [Fact]
     public void draws_follows_the_game_gate() {
         Assert.True(Dream.Draws(0xa5, 0, 0, 1, 0.5f));                // Zanarkand flashback, fading in

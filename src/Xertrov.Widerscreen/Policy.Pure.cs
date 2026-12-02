@@ -97,24 +97,26 @@ internal readonly record struct PolicyInputs(SceneKind Scene, bool Movie, bool S
 
 /// <summary>The wide/pillarbox decision.</summary>
 internal readonly record struct PolicyDecision(PolicyKind Kind, PolicyReason Reason) {
-    /// <summary>The policy rule: wide iff mode full, fix.wide3d on, the aspect setting asks for wider than 16:9, no
-    ///     loading screen, no movie, no sphere grid and a real-time 3D scene. <paramref name="wide3d_available"/> is
-    ///     false when the wide-3D hooks could not be installed; a wide decision then comes out as pillarbox /
-    ///     WideNotAvailable.</summary>
+    /// <summary>Use Hor+ or Vert+ for a non-16:9 real-time 3D target, unless a setting, scene, or missing hook
+    ///     requires the stock fit.</summary>
     public static PolicyDecision Decide(WsConfig cfg, SizeI render, PolicyInputs inp, bool wide3d_available) {
         if (cfg.Mode == WiderscreenMode.DependencyOnly) { return new(PolicyKind.Pillarbox16x9, PolicyReason.DependencyOnly); }
         if (!cfg.FixWide3D) { return new(PolicyKind.Pillarbox16x9, PolicyReason.Wide3DFixOff); }
         if (cfg.Aspect == AspectSetting.SixteenByNine) { return new(PolicyKind.Pillarbox16x9, PolicyReason.AspectSetting16x9); }
-        bool wider = cfg.Aspect == AspectSetting.Custom
-            ? cfg.CustomAspect > Coordinates.GameSixteenByNine && Coordinates.WiderThan16x9(render)
-            : Coordinates.WiderThan16x9(render);
-        if (!wider) { return new(PolicyKind.Pillarbox16x9, PolicyReason.NotWiderThan16x9); }
+        if (render.IsEmpty || (cfg.Aspect == AspectSetting.Custom && (long)cfg.AspectW * 9 == (long)cfg.AspectH * 16)) {
+            return new(PolicyKind.Pillarbox16x9, PolicyReason.NotWiderThan16x9);
+        }
+        float target_aspect = Wide3DMath.Ratio(Wide3DMath.WideTarget(cfg, render));
+        if (target_aspect == Wide3DMath.SIXTEEN_BY_NINE_F32) {
+            return new(PolicyKind.Pillarbox16x9, PolicyReason.NotWiderThan16x9);
+        }
         if (inp.Loading) { return new(PolicyKind.Pillarbox16x9, PolicyReason.LoadingScreen); }
         if (inp.Movie) { return new(PolicyKind.Pillarbox16x9, PolicyReason.Movie); }
         if (inp.SphereGrid) { return new(PolicyKind.Pillarbox16x9, PolicyReason.SphereGrid); }
         if (inp.Scene != SceneKind.Scene3D) { return new(PolicyKind.Pillarbox16x9, PolicyReason.PreRenderedRoom); }
         if (!wide3d_available) { return new(PolicyKind.Pillarbox16x9, PolicyReason.WideNotAvailable); }
-        return new(PolicyKind.Wide, PolicyReason.Wide3D);
+        return target_aspect > Wide3DMath.SIXTEEN_BY_NINE_F32
+            ? new(PolicyKind.Wide, PolicyReason.Wide3D) : new(PolicyKind.Tall, PolicyReason.Tall3D);
     }
 }
 
@@ -124,8 +126,16 @@ internal static class WsState {
     ///     the whole render size (window aspect) or the custom-aspect box, placed with the game's own float maths
     ///     (<see cref="Coordinates.OutputViewport(SizeI, float)"/> with the slot the hook writes), not a rounded fit.</summary>
     public static RectI UiRegion(WsConfig cfg, SizeI render, PolicyKind kind) {
-        if (kind != PolicyKind.Wide) { return Coordinates.Box16x9(render); }
+        if (!Wide3DMath.Expands(kind)) { return Coordinates.Box16x9(render); }
         return Coordinates.OutputViewport(render, Wide3DMath.SlotAspect(cfg, render, kind));
+    }
+
+    public static RectI UiBox(WsConfig cfg, SizeI render, PolicyKind kind) {
+        // Wide targets keep the stock box (including stock centring when the copy truncates by one pixel).
+        if (kind != PolicyKind.Tall) { return Coordinates.Box16x9(render); }
+        RectI output = UiRegion(cfg, render, kind);
+        RectI band = Coordinates.Box16x9(output.Size);
+        return new RectI(output.X + band.X, output.Y + band.Y, band.W, band.H);
     }
 
     /// <summary>The output copy's rectangle in the window under the applied policy (review M1): the stock 16:9 copy
@@ -145,7 +155,7 @@ internal static class WsState {
         return new WiderscreenState {
             Sequence = seq, Mode = cfg.Mode, Aspect = cfg.Aspect, AnchorMode = cfg.AnchorMode,
             Window = window, Render = render, SceneTarget = target,
-            Box16x9 = Coordinates.Box16x9(render), OutputViewport = OutputViewport(cfg, window, d.Kind),
+            Box16x9 = UiBox(cfg, render, d.Kind), OutputViewport = OutputViewport(cfg, window, d.Kind),
             UiRegion = UiRegion(cfg, render, d.Kind), Policy = d.Kind, Reason = d.Reason, Scene = inp.Scene,
             ResolutionSource = source,
         };
@@ -173,12 +183,13 @@ internal static class WsState {
         PolicyReason.LoadingScreen => "loading_screen",
         PolicyReason.WideNotAvailable => "wide_not_available",
         PolicyReason.ForcedByConsumer => "forced_by_consumer",
+        PolicyReason.Tall3D => "tall_3d",
         PolicyReason.Wide3D => "wide_3d",
         PolicyReason.Wide3DFixOff => "fix_wide3d_off",
         _ => r.ToString(),
     };
 
-    public static string Name(PolicyKind k) => k == PolicyKind.Wide ? "wide" : "pillarbox16x9";
+    public static string Name(PolicyKind k) => k switch { PolicyKind.Wide => "wide", PolicyKind.Tall => "tall", _ => "pillarbox16x9" };
 
     public static string Name(SceneKind s) => s switch { SceneKind.Scene3D => "3d", SceneKind.PreRendered => "prerendered", _ => "unknown" };
 

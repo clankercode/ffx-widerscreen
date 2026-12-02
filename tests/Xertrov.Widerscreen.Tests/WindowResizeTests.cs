@@ -55,8 +55,10 @@ public sealed class WindowResizeTests {
         var scene = new PolicyInputs(SceneKind.Scene3D, false, false, false);
         var old = new SizeI(2560, 1080);
         var next = new SizeI(1600, 1200);
-        Assert.Equal(PolicyKind.Pillarbox16x9, PolicyDecision.Decide(WsConfig.Default,
+        Assert.Equal(PolicyKind.Tall, PolicyDecision.Decide(WsConfig.Default,
             WindowResizePolicy.PolicySize(old, next), scene, true).Kind);
+        Assert.Equal(PolicyKind.Wide, PolicyDecision.Decide(WsConfig.Default,
+            WindowResizePolicy.PolicySize(next, old), scene, true).Kind);
         Assert.Equal(PolicyKind.Wide, PolicyDecision.Decide(WsConfig.Default,
             WindowResizePolicy.PolicySize(old, SizeI.Zero), scene, true).Kind);
     }

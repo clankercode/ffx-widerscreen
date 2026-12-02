@@ -11,8 +11,8 @@ namespace Xertrov.Widerscreen.Api;
 ///     at runtime (the constants here are baked into the consumer at compile time).</summary>
 public static class ApiVersion {
     public const int Major = 1;
-    public const int Minor = 2;
-    public const string Text = "1.2";
+    public const int Minor = 3;
+    public const string Text = "1.3";
 }
 
 /// <summary>A size in pixels (or units of a UI space).</summary>
@@ -85,6 +85,8 @@ public enum PolicyKind {
     Pillarbox16x9 = 0,
     /// <summary>The scene fills the window Hor+.</summary>
     Wide = 1,
+    /// <summary>The real-time 3D scene fills its target Vert+, with the stock horizontal field of view.</summary>
+    Tall = 2,
 }
 
 /// <summary>Why the policy is what it is. New reasons may be added in later minor versions.</summary>
@@ -95,7 +97,7 @@ public enum PolicyReason {
     DependencyOnly = 1,
     /// <summary>The render.aspect setting is 16:9.</summary>
     AspectSetting16x9 = 2,
-    /// <summary>The window (or the custom aspect) is 16:9 or narrower: nothing to widen.</summary>
+    /// <summary>The effective target is already 16:9 or the render size is unavailable. The enum name is retained for compatibility.</summary>
     NotWiderThan16x9 = 3,
     /// <summary>A pre-rendered room (<c>g_PhyreScene3D</c> == 0).</summary>
     PreRenderedRoom = 4,
@@ -113,6 +115,8 @@ public enum PolicyReason {
     Wide3D = 10,
     /// <summary>The fix.wide3d switch is off (API 1.1).</summary>
     Wide3DFixOff = 11,
+    /// <summary>Tall: a real-time 3D scene using a taller-than-16:9 target.</summary>
+    Tall3D = 12,
 }
 
 /// <summary>The kind of scene on screen.</summary>
