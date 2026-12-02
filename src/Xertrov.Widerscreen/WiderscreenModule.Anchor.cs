@@ -321,7 +321,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         for (int i = 0; i < n; i++) {
             string id = UiGroups.All[i];
             (Anchor ax, VerticalAnchor ay) = id == UiGroups.FieldMinimap
-                ? (UiAnchors.Minimap(mm_type), VerticalAnchor.Centre)
+                ? (UiAnchors.Minimap(mm_type, blitz), VerticalAnchor.Centre)
                 : UiAnchors.Natural(id);
             UiPlacement p = new() { Anchor = ax, VerticalAnchor = ay, Spread = spread };
             if (callbacks && active) {

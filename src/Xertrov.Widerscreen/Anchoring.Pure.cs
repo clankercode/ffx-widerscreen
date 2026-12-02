@@ -36,8 +36,14 @@ internal static class UiAnchors {
     };
 
     /// <summary>The field minimap's anchor from the game's own minimap type (scene +0x74: 1, 2 left; 3, 4 right). In
-    ///     blitzball it is type 3/4 (right) and moves with the TIME/score box (blitz.score, right).</summary>
-    public static Anchor Minimap(int type) => type switch {
+    ///     blitzball (scene +0x0 set) always right, with the TIME/score box (blitz.score): the blitz minimap only has a
+    ///     right-hand place (getMinimapViewportX 0x0065e3f0 has a blitz x base for types 3/4 only), and its type is not a
+    ///     safe guide there. rcPrimDraw2D 0x00925f80 sets the type from where the panel quad is drawn (a quad >= 100
+    ///     wide starting left of x 256: 1/2, else 3/4), so the type can still say 1 from the field when the match
+    ///     starts. Anchoring by it then shifts the panel left, the shifted draw keeps the type at 1, and the panel stays
+    ///     on the wrong side with its content scissored away (live, fix round 1: TIME 00:01 at 21:9 and 32:9).
+    ///     Anchored right, the panel is drawn right of the centre and the game sets type 3 on the next frame.</summary>
+    public static Anchor Minimap(int type, bool blitz = false) => blitz ? Anchor.Right : type switch {
         1 or 2 => Anchor.Left,
         3 or 4 => Anchor.Right,
         _ => Anchor.Centre,

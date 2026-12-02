@@ -107,6 +107,16 @@ public class UiAnchorsTests {
     [InlineData(7, Anchor.Centre)]
     public void minimap_anchor_follows_its_type(int type, Anchor want) => Assert.Equal(want, UiAnchors.Minimap(type));
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(0)]
+    public void blitz_minimap_is_right_whatever_its_stale_type(int type) =>
+        // the type can still say 1 (left) from the field when a match starts; anchoring by it would keep the panel left
+        Assert.Equal(Anchor.Right, UiAnchors.Minimap(type, blitz: true));
+
 
     [Fact]
     public void every_group_id_is_known_and_indexed() {
