@@ -92,8 +92,11 @@ public class PolicyTests {
     }
 
     [Fact]
-    public void custom_aspect_not_wider_than_16x9_pillarboxes() {
-        Assert.Equal(PolicyReason.NotWiderThan16x9, PolicyDecision.Decide(cfg(aspect: 2, aw: 4, ah: 3), WIDE, FIELD3D, true).Reason);
+    public void custom_4x3_in_a_wide_window_uses_full_height_without_stretching() {
+        WsConfig custom = cfg(aspect: 2, aw: 4, ah: 3);
+        PolicyDecision d = PolicyDecision.Decide(custom, WIDE, FIELD3D, true);
+        Assert.Equal("tall", WsState.Name(d.Kind));
+        Assert.Equal(new RectI(560, 0, 1440, 1080), WsState.OutputViewport(custom, WIDE, d.Kind));
         Assert.Equal(PolicyKind.Wide, PolicyDecision.Decide(cfg(aspect: 2, aw: 21, ah: 9), WIDE, FIELD3D, true).Kind);
     }
 
@@ -120,6 +123,20 @@ public class PolicyTests {
     [Fact]
     public void wide_3d_when_allowed() {
         Assert.Equal(new PolicyDecision(PolicyKind.Wide, PolicyReason.Wide3D), PolicyDecision.Decide(cfg(), WIDE, FIELD3D, true));
+    }
+
+    [Theory]
+    [InlineData(1440, 1080, 1.3333333333333333, 1.259071)]
+    [InlineData(1080, 1080, 1.7777777777777778, 1.541582)]
+    [InlineData(1080, 1920, 3.1604938271604937, 2.091656)]
+    public void tall_window_fills_the_output_and_retains_horizontal_framing(int w, int h, double k, double fovy) {
+        SizeI size = new(w, h);
+        PolicyDecision decision = PolicyDecision.Decide(cfg(), size, FIELD3D, true);
+        Assert.Equal("tall", WsState.Name(decision.Kind));
+        Assert.Equal(size, Wide3DMath.WideTarget(cfg(), size));
+        Assert.Equal(new RectI(0, 0, w, h), WsState.OutputViewport(cfg(), size, decision.Kind));
+        Assert.Equal(k, Wide3DMath.TallScale(size), 6);
+        Assert.Equal(fovy, Wide3DMath.VerticalFov(1f, Wide3DMath.TallScale(size)), 6);
     }
 
     [Fact]

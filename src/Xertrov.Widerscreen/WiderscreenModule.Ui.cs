@@ -176,7 +176,7 @@ public sealed unsafe partial class WiderscreenModule {
     /// <summary>Applies the UI state for this update: whether the fix is active, the cameras' aspect, the cull patch
     ///     and the Esc strips. Called from on_update after the policy step.</summary>
     private void update_ui(byte* scene, WsConfig cfg, SizeI target, ScreenLayout layout) {
-        bool active = _ui_hooks && scene != null && UiMath.Active(cfg, _wide, target);
+        bool active = _ui_hooks && scene != null && UiMath.Active(cfg, expands_scene, target);
         double k = UiMath.Widen(active, target);
         _ui_k = k;
         _ui_target = target;
@@ -216,7 +216,7 @@ public sealed unsafe partial class WiderscreenModule {
     /// <summary>Whether the UI fix applies for this scene target now (the same inputs update_ui uses; callable from
     ///     the camera hook, which can run before update_ui in the same update).</summary>
     private bool ui_active_now(byte* scene, SizeI target) =>
-        _ui_hooks && scene != null && UiMath.Active(_cfg, _wide, target);
+        _ui_hooks && scene != null && UiMath.Active(_cfg, expands_scene, target);
 
     /// <summary>The minimap content's clip translation (UiWide.Pure.cs MinimapContent; step 5 adds the anchored
     ///     shift, Anchoring.Pure.cs MinimapAnchor): projection entry [2][0] of the minimap camera, written right after

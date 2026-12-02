@@ -17,6 +17,8 @@ using Xertrov.Widerscreen.Api;
 namespace Xertrov.Widerscreen;
 
 internal static class Wide3DMath {
+    public static bool Expands(PolicyKind kind) => kind is PolicyKind.Wide or PolicyKind.Tall;
+
     /// <summary>f32 16/9 as the game stores it (0x00c34154, 0x00b41cf0).</summary>
     public const float SIXTEEN_BY_NINE_F32 = 1.7777778f;
 
@@ -37,7 +39,7 @@ internal static class Wide3DMath {
     /// <summary>The f32 in the output copy's aspect slot (0x00c34154) under a policy kind: the wide target's
     ///     <see cref="Ratio"/> when wide (h_set_resolution_scale writes it), the stock 16/9 otherwise.</summary>
     public static float SlotAspect(WsConfig cfg, SizeI window, PolicyKind kind) {
-        if (kind != PolicyKind.Wide) { return SIXTEEN_BY_NINE_F32; }
+        if (!Expands(kind)) { return SIXTEEN_BY_NINE_F32; }
         SizeI t = WideTarget(cfg, window);
         return t.IsEmpty ? SIXTEEN_BY_NINE_F32 : Ratio(t);
     }
@@ -46,6 +48,13 @@ internal static class Wide3DMath {
     ///     scene) and the target aspect: the stock formula with the target aspect in place of 16/9. Hor+: only the
     ///     aspect changes, the vertical field of view (+0x154) stays.</summary>
     public static float CameraAspect(float a, float target_aspect) => (float)((double)a * 3.0 * 0.25 * target_aspect);
+
+    /// <summary>Vertical span in units of the stock 16:9 band. Wide and empty targets leave it unchanged.</summary>
+    public static double TallScale(SizeI target) => target.IsEmpty ? 1.0 : Math.Max(1.0, (16.0 / 9) * target.H / target.W);
+
+    /// <summary>Keep the horizontal tangent of half the FOV fixed using the reciprocal aspect change.</summary>
+    public static float VerticalFov(float stock, double k) => k <= 1.0 || !(stock > 0) || stock >= Math.PI
+        ? stock : (float)(2 * Math.Atan(k * Math.Tan(stock / 2.0)));
 }
 
 /// <summary>Review M2: a re-fit while the applied kind stays wide. A live change of render.aspect (window to custom or back)
@@ -57,7 +66,7 @@ internal static class WideRefit {
     ///     <paramref name="last_want"/> is the target the last re-fit asked for: one re-fit per wanted size, so a
     ///     re-fit that does not take (no scene yet, a hook bypassed) is not retried every update.</summary>
     public static bool Needed(PolicyKind applied, SizeI want, SizeI target, SizeI last_want) =>
-        applied == PolicyKind.Wide && !want.IsEmpty && want != target && want != last_want;
+        Wide3DMath.Expands(applied) && !want.IsEmpty && want != target && want != last_want;
 }
 
 /// <summary>Decides when a policy change is applied. The one change it delays is a switch to "pre-rendered room"
