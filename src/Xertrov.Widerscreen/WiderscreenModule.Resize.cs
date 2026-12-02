@@ -53,6 +53,7 @@ public sealed unsafe partial class WiderscreenModule {
     // The resize path threw once (review L2): no more commits or staging this session, and the game's own WM_SIZE
     // resize does the work. Nothing is thrown into the game.
     private bool _resize_failed;
+    private bool _limits_logged;                             // the track limits were logged once (review L5)
     private PendingWindowSize _pending_size;
     private SizeI _session_size;
     private SizeI _failed_resize;
@@ -173,25 +174,35 @@ public sealed unsafe partial class WiderscreenModule {
                 app[APP_RESIZE_PENDING] = old_pending;
                 _pending_size.Offer(size);
             }
-            if (msg == WM_GETMINMAXINFO && lparam != 0) {
-                if (windowed && (style & WindowResizePolicy.ResizeStyle) == WindowResizePolicy.ResizeStyle) {
-                    WinRect chrome = default;
-                    if (adjust_rect(hwnd, style, ref chrome)) {
-                        var info = (MinMaxInfo*)lparam;
-                        SizeI min = WindowResizePolicy.TrackSize(WindowResizePolicy.MinClient, chrome.Size);
-                        SizeI max = WindowResizePolicy.TrackSize(WindowResizePolicy.MaxClient, chrome.Size);
-                        info->MinTrackX = Math.Max(info->MinTrackX, min.W);
-                        info->MinTrackY = Math.Max(info->MinTrackY, min.H);
-                        info->MaxTrackX = Math.Min(info->MaxTrackX, max.W);
-                        info->MaxTrackY = Math.Min(info->MaxTrackY, max.H);
-                        info->MaxSizeX = Math.Min(info->MaxSizeX, max.W);
-                        info->MaxSizeY = Math.Min(info->MaxSizeY, max.H);
-                    }
-                }
-            }
+            if (msg == WM_GETMINMAXINFO && lparam != 0) { apply_track_limits(hwnd, style, windowed, lparam); }
         }
         catch (Exception e) { resize_failed($"window message {msg}, after the game's handler: {e.Message}"); }
         return result;
+    }
+
+    /// <summary>WM_GETMINMAXINFO, after the game's handler (DefWindowProc, then both maximum track axes set to
+    ///     0x10000): while windowed with the resizable style, the window cannot be dragged below a 640x360 client
+    ///     size or above 8192x8192, frame included. The limits are logged once per session (review L5), so a live
+    ///     check can read them from the log.</summary>
+    private void apply_track_limits(nint hwnd, uint style, bool windowed, nint lparam) {
+        if (!windowed || (style & WindowResizePolicy.ResizeStyle) != WindowResizePolicy.ResizeStyle) { return; }
+        WinRect chrome = default;
+        if (!adjust_rect(hwnd, style, ref chrome)) { return; }
+        var info = (MinMaxInfo*)lparam;
+        SizeI min = WindowResizePolicy.TrackSize(WindowResizePolicy.MinClient, chrome.Size);
+        SizeI max = WindowResizePolicy.TrackSize(WindowResizePolicy.MaxClient, chrome.Size);
+        if (!_limits_logged) {
+            _limits_logged = true;
+            _logger.Info($"resize: track limits {info->MinTrackX}x{info->MinTrackY} to {info->MaxTrackX}x{info->MaxTrackY} " +
+                         $"become {min.W}x{min.H} to {max.W}x{max.H} (client {WindowResizePolicy.MinClient} to " +
+                         $"{WindowResizePolicy.MaxClient}, frame {chrome.Size.W}x{chrome.Size.H})");
+        }
+        info->MinTrackX = Math.Max(info->MinTrackX, min.W);
+        info->MinTrackY = Math.Max(info->MinTrackY, min.H);
+        info->MaxTrackX = Math.Min(info->MaxTrackX, max.W);
+        info->MaxTrackY = Math.Min(info->MaxTrackY, max.H);
+        info->MaxSizeX = Math.Min(info->MaxSizeX, max.W);
+        info->MaxSizeY = Math.Min(info->MaxSizeY, max.H);
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
