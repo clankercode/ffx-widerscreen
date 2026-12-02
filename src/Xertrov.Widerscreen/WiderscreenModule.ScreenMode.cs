@@ -70,10 +70,14 @@ public sealed unsafe partial class WiderscreenModule {
         else if (target == AltEnterPolicy.Windowed && _windowed_placement != default) {
             WindowedPlacement restore = _windowed_placement;
             _windowed_placement = default;
-            if (!restore.Outer.Size.IsEmpty && monitor_info(restore.Monitor, out _)
-                && !SetWindowPos(hwnd, 0, restore.Outer.Left, restore.Outer.Top, 0, 0,
-                                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)) {
-                _logger.Warning("resolution: Windows could not restore the old window position");
+            if (!restore.Outer.Size.IsEmpty && monitor_info(restore.Monitor, out MonitorInfoEx savedMonitor)
+                && GetWindowRect(hwnd, out WinRect actual)) {
+                WinRect work = savedMonitor.Info.Work;
+                (int x, int y) = WindowResizePolicy.ClampOrigin(restore.Outer.Left, restore.Outer.Top,
+                    new(work.Left, work.Top, work.Size.W, work.Size.H), actual.Size);
+                if (!SetWindowPos(hwnd, 0, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)) {
+                    _logger.Warning("resolution: Windows could not restore the old window position");
+                }
             }
             if (restore.Maximized) { ShowWindow(hwnd, 3); } // SW_MAXIMIZE after restoring normal geometry
         }

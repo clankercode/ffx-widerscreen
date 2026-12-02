@@ -18,6 +18,11 @@ internal static class WindowResizePolicy {
 
     public static SizeI TrackSize(SizeI client, SizeI chrome) => new(client.W + chrome.W, client.H + chrome.H);
 
+    // If the frame is bigger than the work area, keep its top-left (including the title bar) visible.
+    public static (int X, int Y) ClampOrigin(int x, int y, RectI work, SizeI frame) => (
+        Math.Clamp(x, work.X, Math.Max(work.X, work.Right - frame.W)),
+        Math.Clamp(y, work.Y, Math.Max(work.Y, work.Bottom - frame.H)));
+
     public static bool Valid(SizeI size) => !size.IsEmpty && size.W <= MaxClient.W && size.H <= MaxClient.H;
 
     public static SizeI PolicySize(SizeI render, SizeI next) => Valid(next) ? next : render;

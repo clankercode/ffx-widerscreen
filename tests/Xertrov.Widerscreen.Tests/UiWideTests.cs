@@ -511,7 +511,7 @@ public class GameSideAddressTests {
     public void borderless_uses_the_window_monitor_and_its_captured_fallback() {
         string module = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.cs"));
         string modes = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.ScreenMode.cs"));
-        Assert.Matches(@"(?s)private void h_apply_screen_mode\(\).*?WindowResizePolicy\.IsWindowed\([^\n]+\s*\{\s*"
+        Assert.Matches(@"(?s)private void h_apply_screen_mode\(\).*?bool wasWindowed = owned && WindowResizePolicy\.IsWindowed\([^\n]+;\s*if \(wasWindowed && AltEnterPolicy\.IsNonwindowed\(target\)\) \{\s*"
             + @"capture_windowed_placement\(hwnd\);.*?screen_monitor\(target, hwnd, _windowed_placement\.Monitor, out monitor\)", module);
         Assert.Matches(@"(?s)private static bool screen_monitor\([^\n]+\s*\{(?:(?!\n    \}).)*?"
             + @"\? MonitorFromWindow\(hwnd, MonitorDefaultToNearest\) : 0;", modes);
@@ -521,9 +521,17 @@ public class GameSideAddressTests {
     public void windowed_mode_restores_the_saved_origin_without_resizing_before_remaximizing() {
         string modes = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.ScreenMode.cs"));
         Assert.Matches(@"(?s)else if \(target == AltEnterPolicy\.Windowed && _windowed_placement != default\) \{"
-            + @"(?:(?!\n        \}).)*?monitor_info\(restore\.Monitor, out _\).*?"
-            + @"SetWindowPos\(hwnd, 0, restore\.Outer\.Left, restore\.Outer\.Top, 0, 0,\s*SWP_NOSIZE\b.*?"
+            + @"(?:(?!\n        \}).)*?monitor_info\(restore\.Monitor, out MonitorInfoEx savedMonitor\).*?"
+            + @"WindowResizePolicy\.ClampOrigin\(.*?SetWindowPos\(hwnd, 0, x, y, 0, 0,\s*SWP_NOSIZE\b.*?"
             + @"if \(restore\.Maximized\) \{ ShowWindow\(hwnd, 3\); \}", modes);
+    }
+
+    [Fact]
+    public void first_windowed_return_reuses_startup_memory_unless_a_video_pick_or_session_size_wins() {
+        string module = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.cs"));
+        Assert.Matches(@"(?s)private void h_apply_screen_mode\(\).*?if \(owned && target == AltEnterPolicy\.Windowed && !wasWindowed\s*"
+            + @"&& !pendingPick && restore\.IsEmpty && _windowed_placement == default\).*?chain_from\(h_apply_screen_mode\).*?"
+            + @"if \(restoreRemembered\) \{ restore_window_size\(\); \}.*?place_mode_window\(hwnd, target", module);
     }
 
     [Fact]

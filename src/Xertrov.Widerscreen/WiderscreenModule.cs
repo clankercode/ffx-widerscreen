@@ -344,8 +344,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         int target = settings == null ? -1 : *(int*)(settings + SettingsScreenMode);
         nint hwnd = _resize_window;
         bool owned = hwnd != 0 && _start_cfg.Mode == WiderscreenMode.Full;
-        if (owned && AltEnterPolicy.IsNonwindowed(target)
-            && WindowResizePolicy.IsWindowed(unchecked((uint)GetWindowLongA(hwnd, GWL_STYLE)))) {
+        bool wasWindowed = owned && WindowResizePolicy.IsWindowed(unchecked((uint)GetWindowLongA(hwnd, GWL_STYLE)));
+        if (wasWindowed && AltEnterPolicy.IsNonwindowed(target)) {
             capture_windowed_placement(hwnd);
         }
         MonitorInfoEx monitor = default;
@@ -357,6 +357,12 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         bool pendingPick = app != null && app[AppDisplayModePending] != 0;
         SizeI nativeSize = haveMonitor && !pendingPick ? monitor_size(target, &monitor) : default;
         SizeI restore = _windowed_placement.Client.IsEmpty ? _session_size : _windowed_placement.Client;
+        bool restoreRemembered = false;
+        if (owned && target == AltEnterPolicy.Windowed && !wasWindowed
+            && !pendingPick && restore.IsEmpty && _windowed_placement == default) {
+            // No windowed leg in this session: use the same saved-size/work-area checks as windowed startup.
+            restoreRemembered = true;
+        }
         short* res = settings == null ? null : (short*)(settings + SETTINGS_RES_H);
         short old_h = res == null ? (short)0 : res[0], old_w = res == null ? (short)0 : res[1];
         SizeI game = new(old_w, old_h);
@@ -370,6 +376,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             if (substitute) { res[0] = old_h; res[1] = old_w; }
         }
         if (_window_hooks) { make_window_resizable(); }
+        if (restoreRemembered) { restore_window_size(); }
         if (owned) { place_mode_window(hwnd, target, haveMonitor, monitor.Info.Bounds, want); }
         if (settings != null && _start_cfg.Mode == WiderscreenMode.Full) { remember_nonwindowed_mode(target); }
         // A native mode change is not a manual resize and must not become the session size.

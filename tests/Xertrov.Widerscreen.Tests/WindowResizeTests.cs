@@ -140,6 +140,13 @@ public sealed class WindowResizeTests {
 }
 
 public sealed class RememberedWindowTests {
+    [Theory]
+    [InlineData(-1800, 90, 800, 600, -1800, 90)] // a visible negative-origin window stays put
+    [InlineData(-100, 740, 800, 600, -800, 440)] // bring a partially off-screen window fully back
+    [InlineData(-100, 740, 2000, 1200, -1920, 40)] // oversized: keep the title bar accessible
+    public void restore_clamps_the_outer_origin_to_the_monitor_work_area(int x, int y, int w, int h, int expectedX, int expectedY) =>
+        Assert.Equal((expectedX, expectedY), WindowResizePolicy.ClampOrigin(x, y, new(-1920, 40, 1920, 1000), new(w, h)));
+
     [Fact]
     public void a_resolution_pick_or_changed_render_settings_clear_saved_size() {
         var saved = new RememberedWindow(new(2000, 1000), true);
