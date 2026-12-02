@@ -5,6 +5,8 @@ keeps the UI at its 16:9 proportions, anchored to the screen edges instead of st
 
 Work in progress: not yet usable.
 
+See [Fahrenheit load order](docs/load-order.md) for using Widerscreen with `ff33.control` and the FPS-unlock fork.
+
 ## UI anchoring (step 5)
 
 In a wide 3D scene the HUD keeps its 16:9 size and moves toward the screen edges: battle commands and help left,
