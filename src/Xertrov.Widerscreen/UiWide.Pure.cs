@@ -49,7 +49,7 @@ internal static class UiMath {
     public static double Widen(bool active, SizeI target) =>
         active ? Math.Max(1.0, (double)Wide3DMath.Ratio(target) / Coordinates.GameSixteenByNine) : 1.0;
 
-    /// <summary>The extra width at each side of the centred box, in PS2 units: 256 (k - 1). 80 at 21:9 (2560x1080),
+    /// <summary>The extra width at each side of the centred box, in PS2 units: 256 (k - 1). 85⅓ at 2560×1080,
     ///     256 at 32:9.</summary>
     public static float SideExtentPs2(double k) => k <= 1.0 ? 0f : (float)(256.0 * (k - 1.0));
 

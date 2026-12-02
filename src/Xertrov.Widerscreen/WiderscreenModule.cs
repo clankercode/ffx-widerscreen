@@ -356,7 +356,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         finally {
             if (res != null) {
                 res[0] = old_h; res[1] = old_w;
-                _logger.Info($"resolution: screen-mode change kept {want} ({(manual ? "the manual window size" : "the override")}); " +
+                string source = !_alt_enter_size.IsEmpty ? "Alt+Enter" : manual ? "the manual window size" : "the override";
+                _logger.Info($"resolution: screen-mode change kept {want} ({source}); " +
                              $"the game's Resolution stays {old_w}x{old_h}");
             }
         }
