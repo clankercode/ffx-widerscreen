@@ -95,13 +95,32 @@ internal static class BlitzHud {
     public const float CHOICE_LEFT_MAX = 200f;
 }
 
-/// <summary>The group a nested draw is marked with (innermost wins), with the one exception: TODrawMovieMessage 0x008abf30
-///     draws its subtitle through TODrawWindow(0) and TODrawMessage(0), whose hooks would mark it msg.window; inside
-///     msg.movie_text they keep msg.movie_text, so that group's placement reaches the subtitle (fix round 1 re-review M2).</summary>
+/// <summary>The group a nested draw is marked with. A window draw (the TODrawWindow / TODrawMessage hooks) takes its own
+///     group even inside another pushed group, so the Tk quads it draws are tagged with it; inside msg.movie_text it keeps
+///     that group (fix round 1 re-review M2); and a top-level message window while a movie plays is the FMV subtitle
+///     (step 6c), unless a Tk menu is open (<see cref="Subtitle"/>).</summary>
 internal static class GroupStack {
-    /// <summary>The group for a TO window draw whose own group is <paramref name="own"/>, while
-    ///     <paramref name="current"/> is the innermost pushed group (-1 for none).</summary>
-    public static int Window(int current, int own, int movie_text) => current == movie_text ? movie_text : own;
+    public const int NO_GROUP = -1;
+
+    /// <summary>The group for a TO window draw (the TODrawWindow / TODrawMessage hooks) whose own group is
+    ///     <paramref name="own"/>, while <paramref name="current"/> is the innermost pushed group (<see cref="NO_GROUP"/>
+    ///     for none). Inside the movie subtitle's draw (<paramref name="current"/> is <paramref name="movie_text"/>) it
+    ///     stays there. Step 6c: TODrawMessageWindow draws the message windows at top level (nothing pushed), and while a
+    ///     movie plays that window is the FMV subtitle, so with <paramref name="movie_subtitle"/> it takes
+    ///     <paramref name="movie_text"/>; everything else keeps its own group.</summary>
+    public static int Window(int current, int own, int msg_window, int movie_text, bool movie_subtitle) =>
+        current == movie_text ? movie_text
+        : current == NO_GROUP && own == msg_window && movie_subtitle ? movie_text
+        : own;
+
+    /// <summary>Whether a top-level message window is the FMV subtitle now: the player's playing byte is set and the
+    ///     Tk menu loop is not running (step 6c follow-up, re-review L1). A Tk menu opened over a movie pauses the
+    ///     video without clearing that byte (TkMenuMainLoop 0x008a9ca0, PhyFMVPlayerManager_pauseMovie 0x006da4b0) and
+    ///     draws its own message windows at top level (TODrawMessageWindowForMenu 0x008abe40): they would take the
+    ///     subtitle's placement. g_MovieFading (0x01340824) is set from the menu's open frame to its closing frame, by
+    ///     that function only; while it is set Sg_MainLoop skips its TODrawMessageWindow call (jump 0x00820cc2 to
+    ///     0x008216bf), so no subtitle is drawn then.</summary>
+    public static bool Subtitle(bool fmv_playing, bool tk_menu_open) => fmv_playing && !tk_menu_open;
 }
 
 /// <summary>Which groups widerscreen places, and what each can do (review M2).</summary>
@@ -117,9 +136,11 @@ internal static class UiGroupSupport {
             or UiGroups.BattleHelp or UiGroups.BattleInfo or UiGroups.BattleSimpleHelp or UiGroups.BattleLimit
             or UiGroups.BattleScan or UiGroups.MsgWindow or UiGroups.MsgChoice
             or UiGroups.MenuMain => Caps.All,
-        // msg.movie_text is marked (TODrawMovieMessage, GroupStack.Window) but not placed: live (fix round 2, 5120x1440,
-        // dev.probe.movie_text_dy 200) the movie subtitle did not move, so its quads do not reach the captured Tk record
-        // path; reported not placed until a hook that moves it is shown live (re-review M2)
+        // msg.movie_text (the FMV subtitle): step 6c found the draw that reaches the Tk record path (TODrawWindow /
+        // TODrawMessage at top level while a movie plays; the old TODrawMovieMessage hook never ran on PC) and hooks
+        // it. Shown live (lane 6d, step 6 fix round 1): a layout callback's offset moves the subtitle. The group is on
+        // only while a movie plays (update_anchor), inside the movie's 16:9 picture
+        UiGroups.MsgMovieText => Caps.All,
         UiGroups.BlitzNarration or UiGroups.BlitzChoices => Caps.All,
         // plates mix Tk names and event sprites (offset only), so the pair takes offsets only and stays together
         UiGroups.FieldMinimap or UiGroups.SystemAutosaveIcon or UiGroups.BlitzPlates or UiGroups.BlitzScore => Caps.Offset,

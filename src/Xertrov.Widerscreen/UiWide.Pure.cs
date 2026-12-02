@@ -22,6 +22,7 @@
 // - Menu backgrounds: TODrawMenuBG 0x008f5c10 = TOMkpShapeXYWHUV(-2, 0, 0, 512, 416, 0, 0, 1920, 1024) (sheet 0x3e82,
 //   u /2048, v /1024); TODrawMenuBGC2 0x008f5c60 the same through TOMkpShapeXYWHUVC2 with colours c0, c1 & 0xff000000.
 
+using System.Runtime.InteropServices;
 using Xertrov.Widerscreen.Api;
 
 namespace Xertrov.Widerscreen;
@@ -34,6 +35,11 @@ internal static class UiMath {
     ///     than 16:9. Otherwise every UI change is undone (stock).</summary>
     public static bool Active(WsConfig cfg, bool wide, SizeI target) =>
         cfg.Mode == WiderscreenMode.Full && cfg.FixUi && wide && !target.IsEmpty && Wide3DMath.Ratio(target) != Wide3DMath.SIXTEEN_BY_NINE_F32;
+
+    /// <summary>Whether the UI fix is switched on in full mode, whatever the picture (step 6c). The FMV subtitle's
+    ///     group is placed by it while a movie plays, when <see cref="Active"/> is false because movies are
+    ///     pillarboxed; only what a consumer asks for applies then (the extents are 0).</summary>
+    public static bool UiFixOn(WsConfig cfg) => cfg.Mode == WiderscreenMode.Full && cfg.FixUi;
 
     /// <summary>The UI cameras' aspect: the target's (f32 W / H) while active, else the game's own f32 16/9.</summary>
     public static float CameraAspect(bool active, SizeI target) =>
@@ -204,12 +210,18 @@ internal readonly record struct DimBand(float Y0, float Y1, int Alpha0, int Alph
 internal static class Fills {
     /// <summary>TODrawAlphaBG's four bands for alpha <paramref name="a"/>, in its draw order (colour 0 / colour 1
     ///     alpha: a / 0, 0 / a, a / a, a / a; drawn with kind 2, a vertical gradient).</summary>
-    public static DimBand[] AlphaBgBands(int a) => [
-        new(40f, 120f, a, 0),
-        new(296f, 376f, 0, a),
-        new(0f, 40f, a, a),
-        new(376f, 416f, a, a),
-    ];
+    ///     <remarks>Step 6c: one array per thread, rewritten for the alpha asked (the dim draws on the game thread
+    ///     and reads it before the next call), so a draw allocates nothing. Read-only for that reason (fix round 1,
+    ///     L5): a caller that kept the array would see it change under it.</remarks>
+    public static ReadOnlySpan<DimBand> AlphaBgBands(int a) {
+        DimBand[] bands = s_alpha_bands ??= new DimBand[4];
+        bands[0] = new(40f, 120f, a, 0);
+        bands[1] = new(296f, 376f, 0, a);
+        bands[2] = new(0f, 40f, a, a);
+        bands[3] = new(376f, 416f, a, a);
+        return bands;
+    }
+    [ThreadStatic] private static DimBand[]? s_alpha_bands;
 
     /// <summary>The two side strips of a full-width quad: left (-e .. 0) and right (512 .. 512 + e).</summary>
     public static (Ps2Rect Left, Ps2Rect Right) Sides(float e, float y0, float y1) =>
@@ -321,4 +333,93 @@ internal static class Dream {
 
     /// <summary>A spark's left x for a uniform r in 0..1: the game's r x 512, spread over the window (size kept).</summary>
     public static float SparkX(double r, double k) => WideX((float)(r * UiMath.PS2_W), k);
+
+    // ---- the layer records (step 6c) ----
+
+    /// <summary>One 0x98-byte element record as floats: x0, y0, u0, v0 at +0, colour 0 at +0x10, x1, y1, u1, v1 at +0x20,
+    ///     colour 1 at +0x30.</summary>
+    public const int REC_FLOATS = 0x98 / 4;
+    /// <summary>grain, vignette, sepia, spark.</summary>
+    public const int REC_COUNT = 4;
+
+    /// <summary>A widened layer's x range (PS2 units): the window's edges, and never inside the flat fills' side
+    ///     strips, which reach the side extent rounded up (step 6c, bd4a024 review L4: a fractional extent left an
+    ///     unfiltered sliver at each window edge).</summary>
+    public static (float X0, float X1) LayerX(double k) {
+        int e = UiMath.SideExtentPs2Ceil(k);
+        return (Math.Min(WideX(0f, k), -e), Math.Max(WideX(UiMath.PS2_W, k), UiMath.PS2_W + e));
+    }
+
+    /// <summary>The same above and below the box in a taller window.</summary>
+    public static (float Y0, float Y1) LayerY(double ky) {
+        int e = UiMath.VerticalExtentPs2Ceil(ky);
+        return (Math.Min(TallY(0f, ky), -e), Math.Max(TallY(UiMath.PS2_H, ky), UiMath.PS2_H + e));
+    }
+
+    /// <summary>One layer record widened in place: the window edges (<see cref="LayerX"/>, <see cref="LayerY"/>), the two
+    ///     colour alphas, and for the tiled grain its u and v spans scaled by k / ky (a 0..1 texture stretches with
+    ///     the quad).</summary>
+    public static void Widen(Span<float> rec, int alpha, double k, double ky, bool tiled) {
+        (rec[0], rec[8]) = LayerX(k);
+        (rec[1], rec[9]) = LayerY(ky);
+        if (tiled) {
+            (rec[2], rec[10]) = WideU(rec[2], rec[10], k);
+            (rec[3], rec[11]) = WideU(rec[3], rec[11], ky);
+        }
+        Span<int> words = MemoryMarshal.Cast<float, int>(rec);
+        words[7] = alpha;
+        words[15] = alpha;
+    }
+}
+
+/// <summary>The layer records as the game last wrote them (step 6c, bd4a024 review L2). The game's pause branch draws
+///     the saved records as they are, so when the fills stop while the game is paused (fix.fills or fix.ui off, or a
+///     fill error) the stock records are put back and the filter is the game's own box-sized one again. The game writes
+///     those records while this mod has the layer alphas' imm32 at 0 (so its box-sized draws are invisible), so their
+///     colour alphas read 0: the kept copy carries the alphas the game would have used (<see cref="Dream.Alpha"/>; fix
+///     round 1, M1), or the put-back records would draw nothing.</summary>
+internal sealed class DreamStock {
+    private readonly float[] _recs = new float[Dream.REC_FLOATS * Dream.REC_COUNT];
+    private bool _saved, _spark_saved;
+
+    public bool Saved => _saved;
+
+    /// <summary>Keeps the three layer records (grain, vignette, sepia) as they are now, with the colour alphas the game
+    ///     would have used this frame (<paramref name="grain_alpha"/>, <paramref name="vignette_alpha"/>,
+    ///     <paramref name="sepia_alpha"/>). The game rewrites them every frame it draws, so right after a call that drew
+    ///     their positions are its own; their alphas are not (class remarks). The records themselves are not touched.</summary>
+    public void Save(ReadOnlySpan<float> grain, ReadOnlySpan<float> vignette, ReadOnlySpan<float> sepia,
+                     int grain_alpha, int vignette_alpha, int sepia_alpha) {
+        Keep(grain, 0, grain_alpha);
+        Keep(vignette, 1, vignette_alpha);
+        Keep(sepia, 2, sepia_alpha);
+        _saved = true;
+    }
+
+    /// <summary>Keeps the spark record as it is now, with the alpha the game would have used. The game rewrites it only
+    ///     on its spark frames, so the caller does this right after one, before it moves the sparks.</summary>
+    public void SaveSpark(ReadOnlySpan<float> spark, int alpha) {
+        Keep(spark, 3, alpha);
+        _spark_saved = true;
+    }
+
+    private void Keep(ReadOnlySpan<float> rec, int slot, int alpha) {
+        Span<float> dst = _recs.AsSpan(slot * Dream.REC_FLOATS, Dream.REC_FLOATS);
+        rec.CopyTo(dst);
+        Span<int> words = MemoryMarshal.Cast<float, int>(dst);
+        words[7] = alpha;                                         // colour 0's alpha at +0x1c
+        words[15] = alpha;                                        // colour 1's alpha at +0x3c
+    }
+
+    /// <summary>Puts the kept records back (the spark record only if one was kept). False (and nothing written) when
+    ///     no layer was kept.</summary>
+    public bool Restore(Span<float> grain, Span<float> vignette, Span<float> sepia, Span<float> spark) {
+        if (!_saved) { return false; }
+        _recs.AsSpan(0 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(grain);
+        _recs.AsSpan(1 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(vignette);
+        _recs.AsSpan(2 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(sepia);
+        if (_spark_saved) { _recs.AsSpan(3 * Dream.REC_FLOATS, Dream.REC_FLOATS).CopyTo(spark); }
+        _saved = false;
+        return true;
+    }
 }

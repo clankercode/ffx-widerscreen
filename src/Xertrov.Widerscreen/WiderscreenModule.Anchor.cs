@@ -13,8 +13,12 @@
 //   call 0x0089b48c: TODrawWaitBtlWinMain/Left/Right/Sub/Prepare/Summon/Weapon/Change/InputGil; battle.command), and
 //   TOSeqDraw 0x008ae2f0 inside TODrawBtlWindow (the command menu's TOSeq layers: battle.command; while a limit
 //   window is up, the four state words the dispatcher tests at 0x0089b38d, battle.limit). Messages: TODrawWindow
-//   0x00906bf0 and TODrawMessage 0x008b5dc0 (msg.window), TODrawSelectCursor 0x008b5fb0 (msg.choice). Menus:
-//   TkMenuDrawAll 0x008aa290 (menu.main). Fills: step 4's dim and menu-background hooks (menu.backdrop).
+//   0x00906bf0 and TODrawMessage 0x008b5dc0 (msg.window), TODrawSelectCursor 0x008b5fb0 (msg.choice); while a movie
+//   plays (g_FMVPlayerManager 0x00cded3c +0x6d0) the message window TODrawMessageWindow 0x008abd30 draws at top level is
+//   the FMV subtitle: msg.movie_text (step 6c; TODrawMovieMessage 0x008abf30 is PS2-only: movie_csc's GS packets), unless
+//   a Tk menu is open (g_MovieFading 0x01340824): TkMenuMainLoop 0x008a9ca0 pauses the movie, keeps that byte, and draws
+//   its own message windows at top level (TODrawMessageWindowForMenu 0x008abe40). Menus: TkMenuDrawAll 0x008aa290
+//   (menu.main). Fills: step 4's dim and menu-background hooks (menu.backdrop).
 // Shift: graphicDrawUIElement 0x0063eee0 and graphicFontDraw 0x00640660 are hooked; while their group has a
 //   non-identity placement, MenuManager_GetMenuVertexInfo 0x0067ba50 (thiscall; the record the quad goes into) notes
 //   the record header (+0x94) and its vertex count (+4) at the call, and after the writer returns the 4 vertices it
@@ -75,7 +79,11 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private bool _anchor_hooks;
     private readonly List<GroupHook> _group_hooks = [];
     private readonly LayoutPipeline _layout = new();
-    private string _shift_key = "";
+    /// <summary>What update_anchor's result depends on (step 6c: compared as values, no string built per update;
+    ///     null while layout callbacks are registered, when every update recomputes).</summary>
+    private readonly record struct AnchorKey(bool Active, float Spread, float Ex, float Ey, float Ppu, int MmType, bool Blitz,
+                                             UiAnchorMode AnchorMode, bool Hooks, bool MovieText);
+    private AnchorKey? _shift_key;
     private volatile float _spread_in_force;
     private float _minimap_dy, _minimap_dy_applied;
     private float _minimap_dx;                              // UI units, field.minimap's x shift now
@@ -90,7 +98,13 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private DrawUiElementFn? _hd_ui_element, _nx_ui_element;
     private FontDrawFn? _hd_font_draw, _nx_font_draw;
     private VertexInfoFn? _hd_vertex_info, _nx_vertex_info;
-    // dev.hook_timing: 1 = per-second counters in the log, 2 = the same with step 5's per-call chain resolve (A/B)
+    // step 6c: every other hook's next link, resolved the same way (on first use, then kept)
+    private Int0Fn? _btl_window_next, _draw_cursors_next;
+    private Int3Fn? _seq_draw_next, _set_cur_pos_next, _shape_cursor_next;
+    private IggyMenuViewportFn? _iggy_menu_viewport_next;
+    private GuideScreenFn? _guide_screen_next;
+    private int _gid_command = -1, _gid_limit = -1;                // UiGroups.IndexOf results (init_anchor)
+    // dev.hook_timing: 1 = frame-time windows in the log, 2 = the same plus one line per frame (see update_hook_timing)
     private int _hook_timing;
     private long _n_ui_element, _n_font_draw, _n_vertex_info;
 
@@ -114,6 +128,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         _hd_ui_element = h_ui_element;
         _hd_font_draw = h_font_draw;
         _hd_vertex_info = h_vertex_info;
+        _gid_command = gid(UiGroups.BattleCommand);
+        _gid_limit = gid(UiGroups.BattleLimit);
         bool ok = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).hook(this, _hd_ui_element)
                && at<FontDrawFn>(OFF_FONT_DRAW).hook(this, _hd_font_draw)
                && at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).hook(this, _hd_vertex_info)
@@ -150,7 +166,6 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         add_window(0x506BF0, "0x00906bf0", "TODrawWindow", UiGroups.MsgWindow);
         add_window(0x4B5DC0, "0x008b5dc0", "TODrawMessage", UiGroups.MsgWindow);
         add_window(0x4B5FB0, "0x008b5fb0", "TODrawSelectCursor", UiGroups.MsgChoice);
-        add0(0x4ABF30, "0x008abf30", "TODrawMovieMessage", UiGroups.MsgMovieText);   // movie_csc's subtitles (window 0)
         add0(0x4AA290, "0x008aa290", "TkMenuDrawAll", UiGroups.MenuMain);
         foreach (GroupHook g in _group_hooks) {
             ok &= g.Hook switch {
@@ -178,12 +193,17 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     }
 
     /// <summary>A TO window draw (cdecl(window index)): its own group, or in blitzball the window's blitz group
-    ///     (BlitzHud.WindowGroup: plate names, narration, top-left lists); inside the movie subtitle draw it keeps
-    ///     msg.movie_text (GroupStack.Window).</summary>
+    ///     (BlitzHud.WindowGroup: plate names, narration, top-left lists). Step 6c: the message window drawn at top level
+    ///     while a movie plays is the FMV subtitle (msg.movie_text; GroupStack.Window, GroupStack.Subtitle,
+    ///     _movie_text_on), never under a Tk menu.</summary>
     private void add_window(nint off, string va, string name, string group) {
-        int g = gid(group), movie = gid(UiGroups.MsgMovieText); Int1Fn? self = null, next = null;
+        int g = gid(group), msg_window = gid(UiGroups.MsgWindow), movie = gid(UiGroups.MsgMovieText); Int1Fn? self = null, next = null;
         self = a => {
-            push(GroupStack.Window(current_group(), blitz_window_group(a, g), movie));
+            // fmv_playing() and the menu flag again here: _movie_text_on is this update's value, and a window drawn after
+            // the movie ended in the same update must not take the subtitle's placement (step 6c review L2). Under a Tk
+            // menu no window is the subtitle: the menu's own message windows stay msg.window (re-review L1)
+            push(GroupStack.Window(current_group(), blitz_window_group(a, g), msg_window, movie,
+                                   _movie_text_on && GroupStack.Subtitle(fmv_playing(), tk_menu_open())));
             try { return (next ??= at<Int1Fn>(off).chain_from(self!).fnptr!)(a); } finally { pop(); }
         };
         _group_hooks.Add(new GroupHook(off, va, name, group, self));
@@ -247,10 +267,26 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
 
     private IDisposable? _probe_reg;
     private float _probe_dy;
+    // step 6c: fix.ui is on, a movie plays and no Tk menu is open, as of this update (update_anchor writes it, the window
+    // hooks read it)
+    private volatile bool _movie_text_on;
 
-    /// <summary>Dev: while non-zero, one layout callback (through RegisterLayout, as a consumer would) asks for
-    ///     msg.movie_text down by this many UI units. Live (fix round 2) the subtitle did not move, so the group is
-    ///     reported not placed and the request now resolves to the identity; kept to re-test a future movie hook.</summary>
+    /// <summary>The FMV player is playing (graphicIsVideoPlaying's byte, g_FMVPlayerManager +0x6d0): the event script's
+    ///     message window is the movie's subtitle then.</summary>
+    private static bool fmv_playing() {
+        byte* fmv = *(byte**)FhUtil.ptr_at<nint>(OFF_G_FMV_MANAGER);
+        return fmv != null && *(fmv + FMV_PLAYING) != 0;
+    }
+
+    /// <summary>The Tk menu loop is running (g_MovieFading, a dword that TkMenuMainLoop 0x008a9ca0 sets at its open frame
+    ///     and clears after its closing frame's draws; nothing else writes it): the movie is paused under the menu, the
+    ///     playing byte stays set, and the message windows drawn at top level are the menu's own
+    ///     (TODrawMessageWindowForMenu 0x008abe40).</summary>
+    private static bool tk_menu_open() => *FhUtil.ptr_at<int>(OFF_G_MOVIE_FADING) != 0;
+
+    /// <summary>Dev (step 6c): while non-zero, one layout callback (through RegisterLayout, as a consumer would) asks
+    ///     for the FMV subtitle down by this many UI units. The group is placed whenever a movie plays and no Tk menu
+    ///     is open, whatever this is set to; at 0 the callback is unregistered and nothing moves it.</summary>
     private void update_probe(float dy) {
         if (dy == _probe_dy) { return; }
         _probe_dy = dy;
@@ -259,49 +295,61 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         if (dy != 0f) {
             _probe_reg = RegisterLayout((ctx, cur) => ctx.GroupId == UiGroups.MsgMovieText ? cur with { OffsetY = cur.OffsetY + _probe_dy } : cur);
         }
-        _logger.Info($"dev probe: msg.movie_text offset y {dy:0.#} UI units ({(dy == 0f ? "off" : "callback registered")})");
+        _logger.Info($"dev probe: msg.movie_text {(dy == 0f ? "probe off" : $"offset y {dy:0.#} UI units")} (the FMV subtitle is a placed group while a movie plays; positive moves down)");
     }
 
-    // ---- dev.hook_timing ----
+    // ---- dev.hook_timing: frame-time measurement (step 6c; replaces step 5's chain-lookup microbenchmark) ----
 
-    private long _ht_last_ts, _ht_last_alloc;
-    private int _ht_last_gc0, _ht_frames;
+    private const double FT_WINDOW_S = 5.0;
+    private FrameStats? _ft_stats;
+    private long _ft_last_ts, _ft_last_alloc;
+    private int _ft_last_gc0;
+    private FtContext _ft_ctx;
+    private long _n_project, _n_scissor, _n_menu_bg;
 
-    /// <summary>Once a second while dev.hook_timing is on: the per-quad hooks' call counts, the game thread's managed
-    ///     allocations and gen-0 collections, and a 2000-iteration microbenchmark of the chain lookup the hooks do per
-    ///     call (cached field vs step 5's per-call FhCallHandle + chain_from).</summary>
-    private void update_hook_timing(int mode) {
+    /// <summary>dev.hook_timing, from on_update (once per game update, game thread). 1 = the game's frame intervals (one
+    ///     update to the next) summarised per window of FT_WINDOW_S seconds (FrameSummary): count, fps, mean, median,
+    ///     p95, p99, max, frames over 20 and 33 ms, with the UI hooks' calls per frame and the game thread's managed
+    ///     allocations. 2 = the same plus one line per frame. The window restarts when the policy, the scene kind or a
+    ///     size changes (FtContext), so each line describes one steady state. The interval is the frame's pacing as the
+    ///     player sees it, wait for the frame limit or vsync included: a hook's own cost shows only when the frame does
+    ///     not wait for either, so an A/B runs uncapped at the same spot and camera (notes/widerscreen/step6c/impl.md).</summary>
+    private void update_hook_timing(int mode, PolicyInputs inp, SizeI render, SizeI window) {
         _hook_timing = mode;
-        if (mode == 0) { _ht_last_ts = 0; return; }
-        _ht_frames++;
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        long alloc = GC.GetAllocatedBytesForCurrentThread();
-        int gc0 = GC.CollectionCount(0);
-        if (_ht_last_ts == 0) {
-            _ht_last_ts = now; _ht_last_alloc = alloc; _ht_last_gc0 = gc0; _ht_frames = 0;
-            _n_ui_element = _n_font_draw = _n_vertex_info = 0;
+        if (mode == 0) { _ft_stats = null; return; }
+        var ctx = new FtContext(_policy_kind, inp.Scene == SceneKind.Scene3D, render, window);
+        if (_ft_stats == null) {
+            _ft_stats = new FrameStats(FT_WINDOW_S);
+            _ft_ctx = ctx;
+            _ft_last_ts = now; _ft_last_alloc = GC.GetAllocatedBytesForCurrentThread(); _ft_last_gc0 = GC.CollectionCount(0);
+            zero_hook_counters();
+            _logger.Info($"frame time: measuring, window {FT_WINDOW_S:0.#} s [{_ft_ctx}]{(mode == 2 ? "; one line per frame" : "")}");
             return;
         }
-        double sec = (now - _ht_last_ts) / (double)System.Diagnostics.Stopwatch.Frequency;
-        if (sec < 1.0) { return; }
-        const int N = 2000;
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        DrawUiElementFn? sink = null;
-        for (int i = 0; i < N; i++) { sink = _nx_ui_element ?? sink; }
-        long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
-        for (int i = 0; i < N; i++) { sink = at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(h_ui_element).fnptr; }
-        long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
-        GC.KeepAlive(sink);
-        double ns_cached = (t1 - t0) * 1e9 / System.Diagnostics.Stopwatch.Frequency / N, ns_legacy = (t2 - t1) * 1e9 / System.Diagnostics.Stopwatch.Frequency / N;
-        long calls = _n_ui_element + _n_font_draw + _n_vertex_info;
-        double per_frame = _ht_frames == 0 ? 0 : calls / (double)_ht_frames;
-        _logger.Info($"hook timing ({(mode == 2 ? "per-call resolve, step 5" : "cached")}): {_ht_frames / sec:0.#} updates/s; " +
-                     $"per update {per_frame:0} calls (ui_element {_n_ui_element / Math.Max(_ht_frames, 1)}, font_draw {_n_font_draw / Math.Max(_ht_frames, 1)}, " +
-                     $"vertex_info {_n_vertex_info / Math.Max(_ht_frames, 1)}); game thread alloc {(alloc - _ht_last_alloc) / sec / 1024:0.#} KB/s, " +
-                     $"gen0 GCs {(gc0 - _ht_last_gc0) / sec:0.##}/s; chain lookup {ns_cached:0.#} ns cached vs {ns_legacy:0.#} ns per call " +
-                     $"(-> {per_frame * ns_cached / 1000:0.#} vs {per_frame * ns_legacy / 1000:0.#} us per update)");
-        _ht_last_ts = System.Diagnostics.Stopwatch.GetTimestamp(); _ht_last_alloc = GC.GetAllocatedBytesForCurrentThread(); _ht_last_gc0 = GC.CollectionCount(0);
-        _ht_frames = 0; _n_ui_element = _n_font_draw = _n_vertex_info = 0;
+        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(_ft_last_ts, now).TotalMilliseconds;
+        _ft_last_ts = now;
+        if (ctx != _ft_ctx) {                    // another steady state: start over (the first interval holds the change's work)
+            _ft_ctx = ctx; _ft_stats.Reset(); zero_hook_counters();
+            _ft_last_alloc = GC.GetAllocatedBytesForCurrentThread(); _ft_last_gc0 = GC.CollectionCount(0);
+            return;
+        }
+        if (mode == 2) { _logger.Info($"frame {_ft_stats.Frames + 1}: {ms:0.00} ms"); }
+        if (!_ft_stats.Add(ms)) { return; }
+        long alloc = GC.GetAllocatedBytesForCurrentThread();
+        int gc0 = GC.CollectionCount(0);
+        FrameSummary s = _ft_stats.Summary();
+        int frames = Math.Max(s.Frames, 1);
+        _logger.Info($"frame time [{_ft_ctx}]: {s.Text}; per frame ui_element {_n_ui_element / frames}, font_draw {_n_font_draw / frames}, " +
+                     $"vertex_info {_n_vertex_info / frames}, project {_n_project / frames}, scissor {_n_scissor / frames}, " +
+                     $"menu_bg {_n_menu_bg / frames}; game thread {(alloc - _ft_last_alloc) / (double)frames / 1024:0.#} KB/frame, " +
+                     $"gen0 GCs {(gc0 - _ft_last_gc0) / Math.Max(s.Seconds, 0.001):0.##}/s");
+        _ft_stats.Reset(); zero_hook_counters();
+        _ft_last_alloc = alloc; _ft_last_gc0 = gc0;
+    }
+
+    private void zero_hook_counters() {
+        _n_ui_element = _n_font_draw = _n_vertex_info = _n_project = _n_scissor = _n_menu_bg = 0;
     }
 
     // ---- group stack ----
@@ -341,9 +389,13 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
         int mm_type = scene == null ? 0 : *(int*)(scene + SCENE_MINIMAP_TYPE);
         bool blitz = scene != null && *(byte*)(scene + SCENE_BLITZ) != 0;
         bool callbacks = _layout.Count > 0;
-        string key = $"{active}|{spread}|{ex}|{ey}|{ppu}|{mm_type}|{blitz}|{cfg.AnchorMode}|{_anchor_hooks}";
+        // step 6c: the FMV subtitle's group is placed while a movie plays, although the picture is pillarboxed then (the
+        // 3D UI fix is off): the group is "on" by itself, with zero extents, so only what a consumer asks for applies
+        // (the spread has nothing to move it against). _movie_text_on carries this to the window hooks
+        bool movie_text = _movie_text_on = UiMath.UiFixOn(cfg) && GroupStack.Subtitle(fmv_playing(), tk_menu_open());
+        var key = new AnchorKey(active, spread, ex, ey, ppu, mm_type, blitz, cfg.AnchorMode, _anchor_hooks, movie_text);
         if (!callbacks && key == _shift_key) { update_minimap_offset(scene, target); return; }
-        _shift_key = callbacks ? "" : key;
+        _shift_key = callbacks ? null : key;
 
         int n = UiGroups.All.Count;
         var shifts = new GroupShift[n];
@@ -354,8 +406,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
             (Anchor ax, VerticalAnchor ay) = id == UiGroups.FieldMinimap
                 ? (UiAnchors.Minimap(mm_type, blitz), UiAnchors.MinimapVertical(mm_type, blitz))
                 : UiAnchors.Natural(id);
+            bool on = active || (movie_text && id == UiGroups.MsgMovieText);
             UiPlacement p = new() { Anchor = ax, VerticalAnchor = ay, Spread = spread };
-            if (callbacks && active) {
+            if (callbacks && on) {
                 var ctx = new UiLayoutContext { GroupId = id, Layout = layout, ExtentX = ex, ExtentY = ey, Spread = spread };
                 p = _layout.Run(ctx, p, (seq, e) => {
                     if (_layout.FirstError(seq)) {
@@ -364,9 +417,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
                     }
                 });
             }
-            p = UiGroupSupport.Applied(id, p);              // review M2: what this group can be drawn with
+            p = UiGroupSupport.Applied(id, p);                // review M2: what this group can be drawn with
             placements[i] = p;
-            GroupShift s = active && _anchor_hooks ? GroupShift.Resolve(p, ex, ey, ppu) : GroupShift.Identity;
+            GroupShift s = on && _anchor_hooks ? GroupShift.Resolve(p, ex, ey, ppu) : GroupShift.Identity;
             shifts[i] = s;
             any |= !s.IsIdentity && id != UiGroups.FieldMinimap;
         }
@@ -383,12 +436,13 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
             _logged_anchor_key = key;
             _logger.Info($"ui anchoring: spread {spread:0.###} ({(cfg.UiSpreadAuto ? $"auto {cfg.UiSpread21x9:0.##} at 21:9 .. {cfg.UiSpread32x9:0.##} at 32:9" : $"setting {cfg.UiSpread:0.###}")}, anchor {cfg.AnchorMode}), extent {ex:0.#}×{ey:0.#} UI units; " +
                          $"command {shifts[gid(UiGroups.BattleCommand)].Dx:0.#}, party_hp {shifts[gid(UiGroups.BattlePartyHp)].Dx:0.#}, " +
-                         $"minimap (type {mm_type}{(blitz ? ", blitz" : "")}) {_minimap_dx:0.#}" + (callbacks ? $"; {_layout.Count} layout callback(s)" : ""));
+                         $"minimap (type {mm_type}{(blitz ? ", blitz" : "")}) {_minimap_dx:0.#}" + (callbacks ? $"; {_layout.Count} layout callback(s)" : "") +
+                         (movie_text ? $"; FMV subtitle group on (msg.movie_text dy {shifts[gid(UiGroups.MsgMovieText)].Dy:0.#})" : ""));
         }
         update_minimap_offset(scene, target);
     }
 
-    private string _logged_anchor_key = "";
+    private AnchorKey? _logged_anchor_key;                     // the last key logged (one "ui anchoring" line per change)
 
     /// <summary>Keeps the minimap content's clip translation in step with the minimap's x shift: rewritten at once when
     ///     the shift changed, but only while the minimap camera holds step 4's widened projection (review M3; the
@@ -424,9 +478,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_ui_element(float* quad, nint name, int ps2, int kind, int vkind) {
         if (_hook_timing != 0) { _n_ui_element++; }
-        DrawUiElementFn orig = _hook_timing == 2
-            ? at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(h_ui_element).fnptr!
-            : _nx_ui_element ??= at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(_hd_ui_element!).fnptr!;
+        DrawUiElementFn orig = _nx_ui_element ??= at<DrawUiElementFn>(OFF_DRAW_UI_ELEMENT).chain_from(_hd_ui_element!).fnptr!;
         if (!_any_shift) { orig(quad, name, ps2, kind, vkind); return; }
         int g = current_group();
         if (g == NO_GROUP || _shifts[g].IsIdentity) { orig(quad, name, ps2, kind, vkind); return; }
@@ -439,9 +491,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_font_draw(nint rec, nint name, float x, float y, int slot) {
         if (_hook_timing != 0) { _n_font_draw++; }
-        FontDrawFn orig = _hook_timing == 2
-            ? at<FontDrawFn>(OFF_FONT_DRAW).chain_from(h_font_draw).fnptr!
-            : _nx_font_draw ??= at<FontDrawFn>(OFF_FONT_DRAW).chain_from(_hd_font_draw!).fnptr!;
+        FontDrawFn orig = _nx_font_draw ??= at<FontDrawFn>(OFF_FONT_DRAW).chain_from(_hd_font_draw!).fnptr!;
         if (!_any_shift) { orig(rec, name, x, y, slot); return; }
         int g = current_group();
         if (g == NO_GROUP || _shifts[g].IsIdentity) { orig(rec, name, x, y, slot); return; }
@@ -469,9 +519,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private nint h_vertex_info(nint mgr, nint name, int kind) {
         if (_hook_timing != 0) { _n_vertex_info++; }
-        VertexInfoFn orig = _hook_timing == 2
-            ? at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(h_vertex_info).fnptr!
-            : _nx_vertex_info ??= at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(_hd_vertex_info!).fnptr!;
+        VertexInfoFn orig = _nx_vertex_info ??= at<VertexInfoFn>(OFF_MENU_VERTEX_INFO).chain_from(_hd_vertex_info!).fnptr!;
         nint rec = orig(mgr, name, kind);
         if (_cap.Armed && (nuint)rec > 0x10000) {
             int* hdr = *(int**)((byte*)rec + 0x94);
@@ -485,7 +533,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_btl_window() {
         _btl_window_depth++;
-        try { return at<Int0Fn>(OFF_BTL_WINDOW).chain_from(h_btl_window).fnptr!(); }
+        try { return (_btl_window_next ??= at<Int0Fn>(OFF_BTL_WINDOW).chain_from(h_btl_window).fnptr!)(); }
         finally { _btl_window_depth--; }
     }
 
@@ -498,9 +546,9 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     ///     limit window's own call, menus) it keeps the caller's group.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_seq_draw(int i, int a, int b) {
-        Int3Fn orig = at<Int3Fn>(OFF_SEQ_DRAW).chain_from(h_seq_draw).fnptr!;
+        Int3Fn orig = _seq_draw_next ??= at<Int3Fn>(OFF_SEQ_DRAW).chain_from(h_seq_draw).fnptr!;
         if (_btl_window_depth == 0 || _group_depth != 0) { return orig(i, a, b); }
-        push(gid(limit_window_up() ? UiGroups.BattleLimit : UiGroups.BattleCommand));
+        push(limit_window_up() ? _gid_limit : _gid_command);
         try { return orig(i, a, b); }
         finally { pop(); }
     }
@@ -509,7 +557,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     private int h_set_cur_pos(int kind, int x, int y) {
         short* count = FhUtil.ptr_at<short>(OFF_CUR_POS_COUNT);
         int before = *count;
-        int r = at<Int3Fn>(OFF_SET_CUR_POS).chain_from(h_set_cur_pos).fnptr!(kind, x, y);
+        int r = (_set_cur_pos_next ??= at<Int3Fn>(OFF_SET_CUR_POS).chain_from(h_set_cur_pos).fnptr!)(kind, x, y);
         _cursors.Queued(before, *count, current_group());
         return r;
     }
@@ -517,13 +565,13 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_draw_cursors() {
         int was = _cursors.BeginDraw();
-        try { return at<Int0Fn>(OFF_DRAW_CURSORS).chain_from(h_draw_cursors).fnptr!(); }
+        try { return (_draw_cursors_next ??= at<Int0Fn>(OFF_DRAW_CURSORS).chain_from(h_draw_cursors).fnptr!)(); }
         finally { _cursors.EndDraw(was); }
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_shape_cursor(int kind, int x, int y) {
-        Int3Fn orig = at<Int3Fn>(OFF_SHAPE_CURSOR).chain_from(h_shape_cursor).fnptr!;
+        Int3Fn orig = _shape_cursor_next ??= at<Int3Fn>(OFF_SHAPE_CURSOR).chain_from(h_shape_cursor).fnptr!;
         int g = _cursors.NextShape();
         if (g == CursorSlots.NONE) { return orig(kind, x, y); }
         push(g);
@@ -537,18 +585,19 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
                                                                 // player's rect (+0x14 x, +0x18 y, +0xc w, +0x10 h), as IggyMenu_setViewport's tail does (0x00a28fde)
 
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void IggySetFieldsFn(nint player, int x, int y, int w, int h);
+    private static IggySetFieldsFn? _iggy_set_fields;             // not hooked here: the function's entry (resolved once)
 
     private static void iggy_set_fields(nint menu, int x, int y, int w, int h) {
         nint player = *(nint*)(menu + 0x6C);
         if (player == 0) { return; }
-        at<IggySetFieldsFn>(OFF_IGGY_SET_FIELDS).fnptr!(player, x, y, w, h);
+        (_iggy_set_fields ??= at<IggySetFieldsFn>(OFF_IGGY_SET_FIELDS).fnptr!)(player, x, y, w, h);
     }
 
     /// <summary>IggyMenu_setViewport: every Iggy movie's rect from the manager's rect and its own fractions. For the
     ///     autosave chocobo (scene +0x10ddc) the result is moved by system.autosave_icon's shift.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_iggy_menu_viewport(nint menu, int x, int y, int w, int h) {
-        IggyMenuViewportFn orig = at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).chain_from(h_iggy_menu_viewport).fnptr!;
+        IggyMenuViewportFn orig = _iggy_menu_viewport_next ??= at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).chain_from(h_iggy_menu_viewport).fnptr!;
         int rv = orig(menu, x, y, w, h);
         try {
             byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
@@ -605,7 +654,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private void h_guide_screen(nint guide, float* scale, float* offset) {
-        at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr!(guide, scale, offset);
+        (_guide_screen_next ??= at<GuideScreenFn>(OFF_GUIDE_SCREEN).chain_from(h_guide_screen).fnptr!)(guide, scale, offset);
         float dx = _minimap_dx;
         if (offset != null) {
             if (dx != 0f) { offset[0] += MinimapAnchor.GuideDx(dx); }

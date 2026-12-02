@@ -13,6 +13,10 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 - Taller windows show more above and below in real-time 3D scenes without losing horizontal framing. The unstretched HUD can move toward the top and bottom, while pre-rendered rooms, movies, and the Sphere Grid keep their original framing.
 - Public API v1.3, additive: `PolicyKind.Tall`, `PolicyReason.Tall3D`, live layout `ExtentY`, and `Box16x9`
   reports the band within the output for tall targets, including custom ones.
+- Subtitles over movies are a placed UI group (`msg.movie_text`; `IsPlaced` is true for it): a layout callback can
+  move, scale or hide them while a movie plays and fix.ui is on, inside the movie's 16:9 picture. They are marked
+  where the subtitle is really drawn: the message-window draw while a movie plays. A Tk menu opened over a movie
+  pauses the movie and draws its own message windows; those are not subtitles and are left alone.
 - Resizable window (`fix.resize`, default on; windowed mode, full mode only): drag the window frame, or maximize.
   The game renders at the new size from the next frame after the drag ends; the picture does not follow the drag
   while the mouse button is held. With `fix.resize.remember` on (the default), the next start remembers the manual window size and maximized state,
@@ -62,7 +66,15 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   `battle.help`'s natural anchor is now left (with the command window; it was centre).
 - `settings.tiers.json` next to the manifest: each setting tagged standard, advanced or dev for settings UIs.
 
+### Changed
+
+- Dev: `dev.hook_timing` now logs frame-time windows (count, fps, mean, median, p95, p99, max, slow frames, hook calls
+  per frame, allocations) instead of a chain-lookup microbenchmark; 2 adds one line per frame.
+
 ### Fixed
+
+- Flashback / dream filter: the layers now reach at least as far as the full-screen fills (no unfiltered sliver at a
+  fractional side extent), and with the fills switched off while the game is paused the filter is the game's own again.
 
 - Video-page crash guard (`fix.videopage`, default on): at a resolution the game's Video page does not list (any size
   outside the display's modes, such as 5120x1440), the game itself could exit with 0xC0000409 as the title loaded. Its

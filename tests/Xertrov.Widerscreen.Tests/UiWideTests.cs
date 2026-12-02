@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using Xertrov.Widerscreen.Api;
 using Xunit;
 
@@ -229,14 +231,16 @@ public class FillsTests {
 
     [Fact]
     public void alpha_bg_bands_as_the_game_draws_them() {
-        DimBand[] b = Fills.AlphaBgBands(0x60);
+        ReadOnlySpan<DimBand> b = Fills.AlphaBgBands(0x60);
         Assert.Equal(4, b.Length);
         Assert.Equal(new DimBand(40f, 120f, 0x60, 0), b[0]);
         Assert.Equal(new DimBand(296f, 376f, 0, 0x60), b[1]);
         Assert.Equal(new DimBand(0f, 40f, 0x60, 0x60), b[2]);
         Assert.Equal(new DimBand(376f, 416f, 0x60, 0x60), b[3]);
         // together they cover 0..416 apart from the clear middle 120..296
-        Assert.Equal(416f - (296f - 120f), b.Sum(x => x.Y1 - x.Y0));
+        float covered = 0f;
+        foreach (DimBand d in b) { covered += d.Y1 - d.Y0; }
+        Assert.Equal(416f - (296f - 120f), covered);
     }
 
     [Fact]
@@ -414,6 +418,123 @@ public class GameSideAddressTests {
         Assert.Contains("OFF_CULL_COUNTER    = 0x39F7F8", s);   // 0x0079f7f7 3d 09 02 00 00
         Assert.Contains("OFF_CULL_POPUP      = 0x39F947", s);   // 0x0079f945 81 fb 00 02 00 00
     }
+
+    [Fact]
+    public void the_subtitle_tag_reads_the_menu_flag_on_both_sides() {
+        // 0x01340824 g_MovieFading, a dword: TkMenuMainLoop 0x008a9ca0 writes 1 at 0x008a9d8a (c7 05 24 08 34 01 01 00
+        // 00 00) and 0 at 0x008a9fcb (a3 24 08 34 01), and nothing else writes it. The rule must be used where the group
+        // is switched on (update_anchor) and where a window is tagged (the window hooks)
+        string mod = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.cs"));
+        Assert.Contains("OFF_G_MOVIE_FADING = 0xF40824;  // 0x01340824 g_MovieFading (dword;", mod);
+        string anchor = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.Anchor.cs"));
+        Assert.Contains("private static bool tk_menu_open() => *FhUtil.ptr_at<int>(OFF_G_MOVIE_FADING) != 0;", anchor);
+        Assert.Equal(2, Regex.Matches(anchor, @"GroupStack\.Subtitle\(fmv_playing\(\), tk_menu_open\(\)\)").Count);
+    }
+
+    [Fact]
+    public void the_dream_stock_is_kept_after_the_draws_gate() {
+        // fix round 1, M1: a gated frame (flag clear, fade 1.0) returns before the game rewrites the records; keeping
+        // them there would store the last widened records as "stock"
+        string[] lines = Ui().Split('\n');
+        int gate = Array.FindIndex(lines, l => l.Contains("if (!Dream.Draws(map, scen, level"));
+        int save = Array.FindIndex(lines, l => l.Contains("_dream_stock.Save(dream_rec(0)"));
+        Assert.True(gate >= 0 && save >= 0, "draw_dream's gate or save was not found");
+        Assert.True(save > gate, $"the save (line {save + 1}) must come after the gate (line {gate + 1})");
+        Assert.DoesNotContain("save_dream_stock", Ui());
+    }
+
+    [Fact]
+    public void dream_alpha_immediate_is_the_layer_alphas_mov() {
+        // 0x0063df83 c7 85 90 fd ff ff 6e 1e c8 5a: the imm32 sits 6 bytes after the opcode pair set_dream_alphas checks
+        string s = Ui();
+        Assert.Contains("OFF_DREAM_ALPHAS    = 0x23DF89", s);
+        Assert.Contains("OFF_DRAW_DREAM      = 0x23DF70", s);
+    }
+
+    private static string SrcDir() {
+        string dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Xertrov.Widerscreen.slnx"))) { dir = Path.GetDirectoryName(dir)!; }
+        return Path.Combine(dir, "src/Xertrov.Widerscreen");
+    }
+
+    [Fact]
+    public void every_hook_call_uses_a_cached_link() {
+        // step 6c: no FhCallHandle, chain_from, lock or dictionary lookup per hook call. Every call through fnptr
+        // goes through a field (a captured local inside a hook's lambda) resolved once (??=). The "was the hook
+        // installed" checks (fnptr != null, never called, run once from check_hooks) and the menu background's first
+        // build are left as they are.
+        // Fix round 1, L4: the scan reads statements, not lines (a call may wrap), and a "??=" inside a comment does
+        // not count. A chained link (chain_from(h_x)) must belong to its own hook: (1) the location and the hook are
+        // a pair this module registers (.hook(this, h_x) at that location), (2) its field is resolved in one place
+        // only, (3) that place is h_x itself, or the one helper listed for it in HELPER_OF.
+        var re_register = new Regex(@"(at<\w+>\(\w+\)|FhCall\.\w+)\.hook\(this,\s*(\w+)\)");
+        var re_call = new Regex(@"(at<\w+>\(\w+\)|FhCall\.\w+)\.chain_from\(([\w!]+)\)");
+        var re_field = new Regex(@"(\w+)\s*\?\?=");
+        var re_member = new Regex(@"^    (?:public|private|internal|protected)\b[^=;]*?\b(\w+)\s*\(");
+        var helper_of = new Dictionary<string, string> { ["black_bg"] = "h_black_bg", ["alpha_bg"] = "h_alpha_bg", ["draw_dream"] = "h_draw_dream" };
+        string[] files = Directory.GetFiles(SrcDir(), "WiderscreenModule*.cs").Order().ToArray();
+        string[][] src = files.Select(f => File.ReadAllLines(f)).ToArray();
+        var registered = new HashSet<(string, string)>();
+        foreach (string[] lines in src) {
+            foreach (string l in lines) {
+                foreach (Match m in re_register.Matches(Code(l))) { registered.Add((m.Groups[1].Value, m.Groups[2].Value)); }
+            }
+        }
+        int calls = 0, chained = 0, helper_hits = 0;
+        var resolved_in = new Dictionary<string, int>();
+        for (int f = 0; f < files.Length; f++) {
+            string[] lines = src[f];
+            string name = Path.GetFileName(files[f]);
+            for (int i = 0; i < lines.Length; i++) {
+                string code = Code(lines[i]);
+                if (!code.Contains(".fnptr!")) { continue; }
+                calls++;
+                // the statement: this line, plus the open lines before it (not ended by ; { or })
+                string stmt = code;
+                for (int k = i - 1; k >= 0 && k >= i - 5 && !IsClosed(Code(lines[k])); k--) { stmt = Code(lines[k]) + " " + stmt; }
+                Assert.True(stmt.Contains("??="), $"{name}:{i + 1} resolves per call: {lines[i].Trim()}");
+                Match c = re_call.Match(stmt);
+                if (!c.Success || c.Groups[2].Value == "self!") { continue; }    // a direct callee, or a hook lambda's own link
+                chained++;
+                string loc = c.Groups[1].Value, hook = c.Groups[2].Value.TrimEnd('!'), field = re_field.Match(stmt).Groups[1].Value;
+                Assert.True(registered.Contains((loc, hook)), $"{name}:{i + 1}: chain_from({hook}) at {loc}: not a hook this module registers there");
+                Assert.NotEqual("", field);
+                resolved_in[field] = resolved_in.GetValueOrDefault(field) + 1;
+                string member = "";
+                for (int k = i; k >= 0 && member == ""; k--) {
+                    Match m = re_member.Match(Code(lines[k]));
+                    if (m.Success) { member = m.Groups[1].Value; }
+                }
+                string owner = hook.StartsWith("_hd_") ? "h_" + hook[4..] : hook;
+                bool by_helper = helper_of.TryGetValue(member, out string? serves) && serves == owner;
+                Assert.True(member == owner || by_helper, $"{name}:{i + 1}: chain_from({hook}) is resolved in {member}, not in {owner}");
+                if (by_helper) { helper_hits++; }
+            }
+        }
+        Assert.True(calls >= 30 && chained >= 30, $"the scan found {calls} calls through fnptr, {chained} chained");
+        Assert.Equal(helper_of.Count, helper_hits);                // every listed helper holds a link, or the list is stale
+        foreach ((string field, int n) in resolved_in) { Assert.True(n == 1, $"{field} is resolved in {n} places"); }
+
+        // the code part of a source line: a // inside a string is not a comment
+        static string Code(string line) {
+            bool in_string = false;
+            for (int i = 0; i < line.Length; i++) {
+                char ch = line[i];
+                if (in_string) {
+                    if (ch == '\\') { i++; } else if (ch == '"') { in_string = false; }
+                } else if (ch == '"') {
+                    in_string = true;
+                } else if (ch == '/' && i + 1 < line.Length && line[i + 1] == '/') {
+                    return line[..i];
+                }
+            }
+            return line;
+        }
+        static bool IsClosed(string code) {
+            string t = code.TrimEnd();
+            return t.Length == 0 || t[^1] is ';' or '{' or '}';
+        }
+    }
 }
 
 public class DreamTests {
@@ -454,6 +575,125 @@ public class DreamTests {
         }
     }
 
+    // ---- step 6c: bd4a024 review L2, L4, L5 ----
+
+    private static float[] StockRecord() {
+        // a layer record as the game writes it: the box 0,0..512,416; uv 0..1.875 x 0..1 (the grain's tiling)
+        var r = new float[Dream.REC_FLOATS];
+        r[8] = 512f; r[9] = 416f; r[10] = 1.875f; r[11] = 1f;
+        return r;
+    }
+
+    [Fact]
+    public void layers_reach_at_least_the_flat_fills_strips() {
+        // the flat fills cover the side extent rounded up; a filter layer must never stop inside them (L4), and goes
+        // no further than one PS2 unit past them
+        foreach (double k in new[] { 1.0, (21.0 / 9.0) / (16.0 / 9.0), 4.0 / 3.0, (32.0 / 9.0) / (16.0 / 9.0), 2.0 }) {
+            int e = UiMath.SideExtentPs2Ceil(k);
+            (float x0, float x1) = Dream.LayerX(k);
+            Assert.True(x0 <= -e && x1 >= 512 + e, $"k {k:0.####}: {x0}..{x1}, strips to {-e}..{512 + e}");
+            Assert.True(x0 >= -e - 1 && x1 <= 512f + e + 1, $"k {k:0.####}: past the strips: {x0}..{x1}");
+        }
+        foreach (double ky in new[] { 1.0, 16.0 / 9.0, 2.0 }) {
+            int e = UiMath.VerticalExtentPs2Ceil(ky);
+            (float y0, float y1) = Dream.LayerY(ky);
+            Assert.True(y0 <= -e && y1 >= 416 + e, $"ky {ky:0.####}: {y0}..{y1}, strips to {-e}..{416 + e}");
+            Assert.True(y0 >= -e - 1 && y1 <= 416f + e + 1, $"ky {ky:0.####}: past the strips: {y0}..{y1}");
+        }
+        Assert.Equal((0f, 512f), Dream.LayerX(1.0));                  // 16:9: the game's own record, untouched
+        Assert.Equal((0f, 416f), Dream.LayerY(1.0));
+    }
+
+    [Fact]
+    public void widen_sets_the_edges_alphas_and_the_grain_span() {
+        float[] grain = StockRecord();
+        Dream.Widen(grain, 0x1e, 2.0, 1.0, tiled: true);
+        Assert.Equal(-256f, grain[0]);                                // 21:9..: the whole window
+        Assert.Equal(512f + 256f, grain[8]);
+        Assert.Equal(0f, grain[1]);
+        Assert.Equal(416f, grain[9]);
+        Assert.Equal(1.875f * 2f, grain[10] - grain[2], 4);           // the grain keeps its texel size
+        Assert.Equal(1f, grain[11] - grain[3], 4);
+        Assert.Equal(0x1e, MemoryMarshal.Cast<float, int>(grain)[7]);
+        Assert.Equal(0x1e, MemoryMarshal.Cast<float, int>(grain)[15]);
+
+        float[] vignette = StockRecord();                             // a 0..1 texture: the quad stretches, not the texels
+        vignette[10] = 1f;
+        Dream.Widen(vignette, 0xc8, 2.0, 1.0, tiled: false);
+        Assert.Equal((0f, 0f, 1f, 1f), (vignette[2], vignette[3], vignette[10], vignette[11]));
+        Assert.Equal(-256f, vignette[0]);
+        Assert.Equal(0xc8, MemoryMarshal.Cast<float, int>(vignette)[7]);
+    }
+
+    private static int Word(float[] rec, int i) => MemoryMarshal.Cast<float, int>(rec)[i];
+
+    /// <summary>Everything but the two colour alphas (index 7 and 15) is as the game wrote it.</summary>
+    private static void SameExceptAlphas(float[] want, float[] actual) {
+        for (int i = 0; i < 16; i++) {
+            if (i == 7 || i == 15) { continue; }
+            Assert.Equal(want[i], actual[i]);
+        }
+    }
+
+    [Fact]
+    public void the_stock_records_come_back_when_the_fills_stop() {
+        // L2: the pause branch draws the saved records as they are, so they must be the game's own once the fills are off
+        var stock = new DreamStock();
+        float[] grain = StockRecord(), vignette = StockRecord(), sepia = StockRecord(), spark = StockRecord();
+        sepia[5] = 1.5f; spark[0] = 100f;
+        Assert.False(stock.Restore(grain, vignette, sepia, spark));   // nothing kept yet: nothing is touched
+        Assert.Equal(StockRecord(), grain);
+        stock.Save(grain, vignette, sepia, 0x1e, 0xc8, 0x5a);
+        Dream.Widen(grain, 0, 2.0, 16.0 / 9.0, true);
+        Dream.Widen(vignette, 0, 2.0, 16.0 / 9.0, false);
+        Assert.True(stock.Saved);
+        Assert.True(stock.Restore(grain, vignette, sepia, spark));
+        SameExceptAlphas(StockRecord(), grain);
+        SameExceptAlphas(StockRecord(), vignette);
+        Assert.Equal(1.5f, sepia[5]);                                 // untouched fields are copied as they were
+        Assert.Equal(100f, spark[0]);                                 // no spark record kept: the spark is left alone
+        Assert.False(stock.Saved);
+        Assert.False(stock.Restore(grain, vignette, sepia, spark));   // once
+
+        // the spark record is kept on the game's spark frames only: back to the game's, not to an older frame's
+        stock.Save(grain, vignette, sepia, 0x1e, 0xc8, 0x5a);
+        stock.SaveSpark(spark, 0x6e);
+        spark[0] = 700f;
+        Assert.True(stock.Restore(grain, vignette, sepia, spark));
+        Assert.Equal(100f, spark[0]);
+        stock.Save(grain, vignette, sepia, 0x1e, 0xc8, 0x5a);         // a later frame, no spark: the last kept spark returns
+        spark[0] = 900f;
+        Assert.True(stock.Restore(grain, vignette, sepia, spark));
+        Assert.Equal(100f, spark[0]);
+    }
+
+    [Fact]
+    public void the_kept_records_carry_the_alphas_the_game_would_have_used() {
+        // fix round 1, M1: the game writes the records while the mod has the layer alphas' imm32 at 0 (its box-sized
+        // draws are then invisible), so their colour alphas read 0. The kept copy gets Dream.Alpha's values for the
+        // frame: put back as 0, the paused filter would vanish instead of returning to the game's own.
+        var stock = new DreamStock();
+        float[] grain = StockRecord(), vignette = StockRecord(), sepia = StockRecord(), spark = StockRecord();
+        int ga = Dream.Alpha(Dream.NOISE_BYTE, gated: false, 0f), va = Dream.Alpha(Dream.VIGNETTE_BYTE, false, 0f),
+            sa = Dream.Alpha(Dream.SEPIA_BYTE, false, 0f), pa = Dream.Alpha(Dream.SPARK_BYTE, false, 0f);
+        Assert.Equal((0x1e, 0xc8, 0x5a, 0x6e), (ga, va, sa, pa));      // the four bytes of 0x5ac81e6e
+        stock.Save(grain, vignette, sepia, ga, va, sa);
+        stock.SaveSpark(spark, pa);
+        Assert.Equal(0, Word(grain, 7));                             // the save does not touch the game's records
+        Assert.True(stock.Restore(grain, vignette, sepia, spark));
+        foreach ((float[] rec, int alpha) in new[] { (grain, ga), (vignette, va), (sepia, sa), (spark, pa) }) {
+            Assert.Equal(alpha, Word(rec, 7));
+            Assert.Equal(alpha, Word(rec, 15));
+            Assert.Equal(0f, rec[4]);                                // rgb stays what the game wrote
+        }
+        // a gated level fading in: the byte x (1 - fade), truncated, as the game computes it
+        stock.Save(grain, vignette, sepia, Dream.Alpha(Dream.NOISE_BYTE, true, 0.5f), Dream.Alpha(Dream.VIGNETTE_BYTE, true, 0.5f), sa);
+        Assert.True(stock.Restore(grain, vignette, sepia, spark));
+        Assert.Equal(0x0f, Word(grain, 7));
+        Assert.Equal(0x64, Word(vignette, 7));
+        Assert.Equal(sa, Word(sepia, 7));
+    }
+
     [Fact]
     public void grain_keeps_its_texel_size() {
         (float u0, float u1) = Dream.WideU(0.3f, 0.3f + 1.875f, 2.0);
@@ -466,5 +706,19 @@ public class DreamTests {
         Assert.Equal(-256f, Dream.SparkX(0.0, 2.0));
         Assert.Equal(256f, Dream.SparkX(0.5, 2.0));
         Assert.Equal(768f, Dream.SparkX(1.0, 2.0));
+    }
+}
+
+public class UiFixSwitchTests {
+    [Theory]
+    [InlineData(WiderscreenMode.Full, true, true)]
+    [InlineData(WiderscreenMode.Full, false, false)]
+    [InlineData(WiderscreenMode.DependencyOnly, true, false)]
+    [InlineData(WiderscreenMode.DependencyOnly, false, false)]
+    public void ui_fix_is_on_in_full_mode_with_fix_ui(WiderscreenMode mode, bool fix_ui, bool want) {
+        // step 6c: the FMV subtitle's group needs "fix.ui on" whatever the picture (movies are pillarboxed)
+        WsConfig cfg = WsConfig.Default with { Mode = mode, FixUi = fix_ui };
+        Assert.Equal(want, UiMath.UiFixOn(cfg));
+        Assert.False(UiMath.Active(cfg, true, new SizeI(2560, 1080)) && !want);   // active implies on
     }
 }

@@ -16,7 +16,7 @@ public sealed unsafe partial class WiderscreenModule {
     // there. Also check the renderer's pending Video-pick flag before applying a deferred shortcut.
     private bool alt_enter_busy(byte* app) => app == null || app[APP_QUITTING] != 0 || app[APP_LOADING] != 0
         || app[AppDisplayModePending] != 0 || movie_playing()
-        || at<IntFn>(OFF_IS_ESC_MENU).fnptr!() != 0 || IsIconic(_resize_window);
+        || (_is_esc_menu ??= at<IntFn>(OFF_IS_ESC_MENU).fnptr!)() != 0 || IsIconic(_resize_window);
 
     private bool try_queue_alt_enter(nint hwnd, uint flags) {
         if (!alt_enter_enabled || !_frame_ready || hwnd != GetForegroundWindow()) { return false; }
