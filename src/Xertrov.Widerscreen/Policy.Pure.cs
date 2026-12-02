@@ -29,6 +29,8 @@ internal sealed record WsConfig(
     public bool FixResize { get; init; } = true;
     public bool RememberResize { get; init; } = true;
     public float UiSpreadSweepSeconds { get; init; }
+    public float AspectSweepSeconds { get; init; }
+    public int UiSpreadCurve { get; init; }
 
     /// <summary>Render width/height limits. 0 means "the game's own Resolution setting". The upper limit keeps the
     ///     post-process glow targets (2W x 2H, PGlow_resizeTargets 0x00a233f0 via PostProcessManager_resizeTargets

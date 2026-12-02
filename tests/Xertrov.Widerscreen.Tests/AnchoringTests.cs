@@ -5,6 +5,32 @@ using Xertrov.Widerscreen.Api;
 namespace Xertrov.Widerscreen.Tests;
 
 public class SpreadMathTests {
+    [Theory]
+    [InlineData(0, 2560, 0.75f)]
+    [InlineData(1, 2560, 0.75f)]
+    [InlineData(2, 2560, 0.74242424f)]
+    [InlineData(1, 2880, 0.6875f)]
+    [InlineData(2, 2880, 0.68181818f)]
+    [InlineData(1, 3840, 0.5f)]
+    [InlineData(2, 3840, 0.5f)]
+    public void dev_curve_changes_only_wide_auto_spread(int curve, int width, float spread) {
+        var cfg = WsConfig.Default with { UiSpreadCurve = curve };
+        Assert.Equal(spread, SpreadMath.Effective(cfg, new SizeI(width, 1080)), 6);
+        var tall = new SizeI(1440, 1080);
+        Assert.Equal(SpreadMath.Effective(WsConfig.Default, tall), SpreadMath.Effective(cfg, tall));
+        Assert.Equal(0.3f, SpreadMath.Effective(cfg with { UiSpreadAuto = false, UiSpread = 0.3f }, tall));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(8, 0, 2560)]
+    [InlineData(8, 2, 3200)]
+    [InlineData(8, 4, 3840)]
+    [InlineData(8, 6, 3200)]
+    [InlineData(8, 8, 2560)]
+    public void aspect_sweep_eases_client_width_at_fixed_height(float period, double elapsed, int width) =>
+        Assert.Equal(width, AspectSweep.Width(1080, period, elapsed));
+
     [Fact]
     public void centre_anchoring_disables_the_dev_sweep() => Assert.Equal(0f,
         SpreadMath.Effective(WsConfig.Default with { AnchorMode = UiAnchorMode.Centre16x9, UiSpreadSweepSeconds = 6 }, W21, 3));
