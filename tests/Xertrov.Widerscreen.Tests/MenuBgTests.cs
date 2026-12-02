@@ -171,6 +171,9 @@ public class MenuBgTests {
         Assert.NotSame(c, d);
         MenuBgDraw[] e = cache.Get(36f, 2.4, moved, 400f, 0f);                                         // the fill scale
         Assert.NotSame(d, e);
+        MenuBgDraw[] v = cache.Get(36f, 2.4, moved, 400f, 540f);                                       // the vertical extent (review L3)
+        Assert.NotSame(e, v);
+        Assert.Same(v, cache.Get(36f, 2.4, moved, 400f, 540f));
         Assert.Empty(cache.Get(18f, 2.0, MenuBgTransform.Identity, 0f, 0f));                           // nothing to draw
         Assert.Same(cache.Get(18f, 2.0, MenuBgTransform.Identity, 0f, 0f), cache.Get(18f, 2.0, MenuBgTransform.Identity, 0f, 0f));
         // out-of-range inputs read as the sane ones (the game side clamps the blur; NaN never matches NaN)
