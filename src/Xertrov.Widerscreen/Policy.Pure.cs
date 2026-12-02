@@ -258,6 +258,11 @@ internal static class WsState {
     /// <summary>Whether two snapshots differ in anything but the sequence number.</summary>
     public static bool SameContent(WiderscreenState a, WiderscreenState b) => a with { Sequence = 0 } == b with { Sequence = 0 };
 
+    public static StateChange? Change(WiderscreenState old, WiderscreenState candidate) =>
+        SameContent(old, candidate) ? null : new StateChange {
+            Old = old, New = candidate with { Sequence = old.Sequence + 1 },
+        };
+
     public static string Name(PolicyReason r) => r switch {
         PolicyReason.Unknown => "unknown",
         PolicyReason.DependencyOnly => "dependency_only",

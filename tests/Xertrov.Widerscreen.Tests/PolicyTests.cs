@@ -151,6 +151,16 @@ public class StateTests {
     private static readonly PolicyInputs FIELD3D = new(SceneKind.Scene3D, false, false, false);
 
     [Fact]
+    public void a_frame_resize_and_the_next_game_update_publish_one_change() {
+        var old = WiderscreenState.Initial;
+        var resized = old with { Render = new SizeI(1920, 1080) };
+        StateChange change = Assert.IsType<StateChange>(WsState.Change(old, resized));
+        Assert.True(change.Resized);
+        Assert.Equal(old.Sequence + 1, change.New.Sequence);
+        Assert.Null(WsState.Change(change.New, resized));
+    }
+
+    [Fact]
     public void pillarboxed_state_has_the_box_as_ui_region() {
         WiderscreenState s = WsState.Build(1, CFG, new SizeI(2560, 1080), new SizeI(2560, 1080), new SizeI(1920, 1080),
                                            FIELD3D, false, ResolutionSource.Override);

@@ -209,7 +209,6 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private ResolutionSource _last_source = ResolutionSource.Game;
     private volatile WiderscreenState _state = WiderscreenState.Initial;
     private volatile string _readout = "";
-    private long _seq;
     private bool _update_failed;
     private string _pp_sizes = "";
     // wide 3D (game thread only, except expands_scene which the hooks read; all hooks run on the game thread)
@@ -749,22 +748,25 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                 _menubg = look;
                 _logger.Info($"menu background: blur {look.Blur:0.#} texels, transform {look.Transform}");
             }
-            if (WsState.SameContent(old, next)) { return; }
-            next = next with { Sequence = ++_seq };
-            _state = next;
-            var change = new StateChange { Old = old, New = next };
-            _readout = WsState.Readout(next, cfg);
-            _logger.Info(_readout);
-            if (change.Resized) { log_post_targets(scene); }
-            raise(StateChanged, change);
-            if (change.Resized) { raise(Resized, change); }
-            if (change.PolicyChanged) { raise(PolicyChanged, change); }
-            if (change.SceneChanged) { raise(SceneChanged, change); }
+            publish_state(next, scene);
         }
         catch (Exception e) {
             _update_failed = true;
             _logger.Error($"readout stopped: {e}");
         }
+    }
+
+    // Only on the game thread, after the update or the frame hook's resize. Both share the same snapshot.
+    private void publish_state(WiderscreenState next, byte* scene) {
+        if (WsState.Change(_state, next) is not { } change) { return; }
+        _state = change.New;
+        _readout = WsState.Readout(change.New, _cfg);
+        _logger.Info(_readout);
+        if (change.Resized) { log_post_targets(scene); }
+        raise(StateChanged, change);
+        if (change.Resized) { raise(Resized, change); }
+        if (change.PolicyChanged) { raise(PolicyChanged, change); }
+        if (change.SceneChanged) { raise(SceneChanged, change); }
     }
 
     /// <summary>Subscribers that have thrown: each is logged once (game thread only).</summary>

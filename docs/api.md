@@ -69,7 +69,7 @@ where each member belongs.
 | Member | From | Note |
 |---|---|---|
 | `ApiMajor`, `ApiMinor`, `State` | any thread | `State` is an immutable snapshot |
-| `StateChanged`, `Resized`, `PolicyChanged`, `SceneChanged` | raised on the game thread | subscribe from your `init`; a handler that throws is logged once and skipped |
+| `StateChanged`, `Resized`, `PolicyChanged`, `SceneChanged` | raised on the game thread | subscribe from your `init`; runs synchronously during a game update or just after a Widerscreen resize commits (even while Esc is open); unchanged snapshots are not republished; a handler that throws is logged once and skipped |
 | `RegisterLayout`, and the `IDisposable` it returns | any thread | takes effect at the next game update |
 | `UiSpread`, `GetPlacement`, `IsPlaced` | any thread | no allocation, no lock |
 | a `UiLayoutCallback` | game thread, once per game update per group | keep it cheap; one that throws is skipped and logged once |
