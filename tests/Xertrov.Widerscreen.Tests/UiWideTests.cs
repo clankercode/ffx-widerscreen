@@ -231,14 +231,16 @@ public class FillsTests {
 
     [Fact]
     public void alpha_bg_bands_as_the_game_draws_them() {
-        DimBand[] b = Fills.AlphaBgBands(0x60);
+        ReadOnlySpan<DimBand> b = Fills.AlphaBgBands(0x60);
         Assert.Equal(4, b.Length);
         Assert.Equal(new DimBand(40f, 120f, 0x60, 0), b[0]);
         Assert.Equal(new DimBand(296f, 376f, 0, 0x60), b[1]);
         Assert.Equal(new DimBand(0f, 40f, 0x60, 0x60), b[2]);
         Assert.Equal(new DimBand(376f, 416f, 0x60, 0x60), b[3]);
         // together they cover 0..416 apart from the clear middle 120..296
-        Assert.Equal(416f - (296f - 120f), b.Sum(x => x.Y1 - x.Y0));
+        float covered = 0f;
+        foreach (DimBand d in b) { covered += d.Y1 - d.Y0; }
+        Assert.Equal(416f - (296f - 120f), covered);
     }
 
     [Fact]

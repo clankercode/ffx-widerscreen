@@ -210,16 +210,18 @@ internal readonly record struct DimBand(float Y0, float Y1, int Alpha0, int Alph
 internal static class Fills {
     /// <summary>TODrawAlphaBG's four bands for alpha <paramref name="a"/>, in its draw order (colour 0 / colour 1
     ///     alpha: a / 0, 0 / a, a / a, a / a; drawn with kind 2, a vertical gradient).</summary>
-    ///     <remarks>Step 6c: one shared array, rewritten for the alpha asked (the dim draws on the game thread and
-    ///     reads it before the next call), so a draw allocates nothing.</remarks>
-    public static DimBand[] AlphaBgBands(int a) {
-        s_alpha_bands[0] = new(40f, 120f, a, 0);
-        s_alpha_bands[1] = new(296f, 376f, 0, a);
-        s_alpha_bands[2] = new(0f, 40f, a, a);
-        s_alpha_bands[3] = new(376f, 416f, a, a);
-        return s_alpha_bands;
+    ///     <remarks>Step 6c: one array per thread, rewritten for the alpha asked (the dim draws on the game thread
+    ///     and reads it before the next call), so a draw allocates nothing. Read-only for that reason (fix round 1,
+    ///     L5): a caller that kept the array would see it change under it.</remarks>
+    public static ReadOnlySpan<DimBand> AlphaBgBands(int a) {
+        DimBand[] bands = s_alpha_bands ??= new DimBand[4];
+        bands[0] = new(40f, 120f, a, 0);
+        bands[1] = new(296f, 376f, 0, a);
+        bands[2] = new(0f, 40f, a, a);
+        bands[3] = new(376f, 416f, a, a);
+        return bands;
     }
-    private static readonly DimBand[] s_alpha_bands = new DimBand[4];
+    [ThreadStatic] private static DimBand[]? s_alpha_bands;
 
     /// <summary>The two side strips of a full-width quad: left (-e .. 0) and right (512 .. 512 + e).</summary>
     public static (Ps2Rect Left, Ps2Rect Right) Sides(float e, float y0, float y1) =>
