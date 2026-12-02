@@ -508,6 +508,13 @@ public class GameSideAddressTests {
     }
 
     [Fact]
+    public void native_screen_mode_switch_leaves_the_game_resolution_when_a_video_pick_is_pending() {
+        string module = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.cs"));
+        Assert.Matches(@"(?s)private void h_apply_screen_mode\(\).*?bool pendingPick = app != null && app\[AppDisplayModePending\] != 0;\s*"
+            + @"SizeI nativeSize = haveMonitor && !pendingPick \? monitor_size\(target, &monitor\) : default;", module);
+    }
+
+    [Fact]
     public void monitor_sized_startup_sets_the_application_size_before_creating_the_window() {
         string module = File.ReadAllText(Path.Combine(SrcDir(), "WiderscreenModule.cs"));
         int begin = module.IndexOf("private int h_create_window(", StringComparison.Ordinal);

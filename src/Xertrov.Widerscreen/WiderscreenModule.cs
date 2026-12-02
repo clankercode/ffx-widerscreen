@@ -351,7 +351,11 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         MonitorInfoEx monitor = default;
         bool haveMonitor = owned && AltEnterPolicy.IsNonwindowed(target)
             && screen_monitor(target, hwnd, _windowed_placement.Monitor, out monitor);
-        SizeI nativeSize = haveMonitor ? monitor_size(target, &monitor) : default;
+        // The Video page sets +0x17 before applyScreenMode (0x006ff30a). Let a pending pick reach the native
+        // ChangeDisplaySettingsA call; the later DXGI ResizeTarget only resizes this windowed swap chain.
+        byte* app = app_ptr();
+        bool pendingPick = app != null && app[AppDisplayModePending] != 0;
+        SizeI nativeSize = haveMonitor && !pendingPick ? monitor_size(target, &monitor) : default;
         SizeI restore = _windowed_placement.Client.IsEmpty ? _session_size : _windowed_placement.Client;
         short* res = settings == null ? null : (short*)(settings + SETTINGS_RES_H);
         short old_h = res == null ? (short)0 : res[0], old_w = res == null ? (short)0 : res[1];
