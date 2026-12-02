@@ -28,4 +28,9 @@
         </ProjectReference>
     </ItemGroup>
     <!-- docs:csproj end -->
+
+    <ItemGroup>
+        <!-- setting tiers for the ff33 web settings UI, in the format of the mod's own settings.tiers.json -->
+        <None Include="settings.tiers.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
 </Project>

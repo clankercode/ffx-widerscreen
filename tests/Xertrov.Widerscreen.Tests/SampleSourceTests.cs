@@ -228,11 +228,15 @@ public class SampleSourceTests {
         return code.ToString();
     }
 
+    /// <summary>The setting ids the sample declares (FhSetting* fields: new("id", ...)), read from its source.</summary>
+    private static string[] SettingIds() =>
+        Regex.Matches(File.ReadAllText(Path.Combine(SampleDir, "SampleModule.cs")), @"FhSetting(?:Toggle|Number<int>) \w+ = new\(""([a-z_.]+)""")
+            .Select(m => m.Groups[1].Value).ToArray();
+
     [Fact]
     public void every_sample_setting_has_lang_text() {
         // Fahrenheit shows a setting by "{id}.name" and "{id}.desc" from lang/<module type>/en-US.json
-        string module = File.ReadAllText(Path.Combine(SampleDir, "SampleModule.cs"));
-        string[] ids = Regex.Matches(module, @"FhSetting(?:Toggle|Number<int>) \w+ = new\(""([a-z_.]+)""").Select(m => m.Groups[1].Value).ToArray();
+        string[] ids = SettingIds();
         Assert.Equal(5, ids.Length);
         using JsonDocument lang = JsonDocument.Parse(File.ReadAllText(Path.Combine(SampleDir, "lang", MODULE_TYPE, "en-US.json")));
         var keys = lang.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet();
@@ -245,12 +249,32 @@ public class SampleSourceTests {
     }
 
     [Fact]
+    public void every_sample_setting_has_a_tier() {
+        // settings.tiers.json (the format the mod's own file uses, for the ff33 web settings UI): every setting
+        // tagged, and the two that hook a hot draw function or write a byte are dev
+        string[] ids = SettingIds();
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(SampleDir, "settings.tiers.json")));
+        JsonElement root = doc.RootElement;
+        Assert.Equal(1, root.GetProperty("version").GetInt32());
+        Assert.Equal("standard", root.GetProperty("default").GetString());
+        JsonElement tiers = root.GetProperty("tiers");
+        Assert.Equal(ids.Select(id => MODULE_TYPE + "." + id).Order(), tiers.EnumerateObject().Select(p => p.Name).Order());
+        foreach (string id in ids) {
+            Assert.Contains(tiers.GetProperty(MODULE_TYPE + "." + id).GetString(), new[] { "standard", "advanced", "dev" });
+        }
+        Assert.Equal("dev", tiers.GetProperty(MODULE_TYPE + ".sample.quad_counter").GetString());
+        Assert.Equal("dev", tiers.GetProperty(MODULE_TYPE + ".sample.patch_demo").GetString());
+        Assert.Contains("<None Include=\"settings.tiers.json\" CopyToOutputDirectory=\"PreserveNewest\" CopyToPublishDirectory=\"PreserveNewest\" />",
+                        File.ReadAllText(Path.Combine(SampleDir, PROJECT + ".csproj")));
+    }
+
+    [Fact]
     public void the_sample_publishes_without_a_copy_of_widerscreen() {
         string mods = Path.Combine(Repo(), "artifacts", "deploy", "rel", "mods");
         if (!Directory.Exists(mods)) { return; }                                   // no Release build here; CI asserts it too
         string dir = Path.Combine(mods, SAMPLE);
         Assert.True(Directory.Exists(dir), "build -c Release first: the sample publishes next to the mod");
-        foreach (string f in new[] { SAMPLE + ".dll", SAMPLE + ".manifest.json", SAMPLE + ".deps.json", $"lang/{MODULE_TYPE}/en-US.json" }) {
+        foreach (string f in new[] { SAMPLE + ".dll", SAMPLE + ".manifest.json", SAMPLE + ".deps.json", "settings.tiers.json", $"lang/{MODULE_TYPE}/en-US.json" }) {
             Assert.True(File.Exists(Path.Combine(dir, f)), $"{f} is missing from the sample's publish folder");
         }
         Assert.Empty(Directory.GetFiles(dir, MOD + ".*"));                        // compile-only: never a second copy
@@ -272,5 +296,6 @@ public class SampleSourceTests {
         Assert.Contains("scripts/package-sample.sh \"$VERSION\"", release);      // its own zip, next to the mod's
         string package = File.ReadAllText(Path.Combine(Repo(), "scripts", "package.sh"));
         Assert.DoesNotContain(SAMPLE, package);                                   // the mod's zip stays the mod's
+        Assert.Contains("\"settings.tiers.json\"", File.ReadAllText(Path.Combine(Repo(), "scripts", "package-sample.sh")));
     }
 }
