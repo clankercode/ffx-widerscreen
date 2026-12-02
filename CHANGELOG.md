@@ -8,6 +8,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ### Added
 
+- Licence: Widerscreen is released into the public domain under the Unlicense (`LICENSE`, also shipped as
+  `LICENSE.txt` in the release zip).
 - Public API v1.4, additive (the member-by-member list is in docs/api.md): `WiderscreenState.IsWide`;
   `IWiderscreenPolicy.ForcePillarbox`; `IWiderscreenPatches` (`Patches`, `Find`, `Register`) with `PatchRequest`,
   `PatchInfo` (with `Owner`), `PatchStatus`, `PatchKind` and `WiderscreenPatchIds`; `IWiderscreenHooks.CurrentUiGroup`;

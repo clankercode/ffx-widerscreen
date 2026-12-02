@@ -23,6 +23,7 @@ trap 'rm -rf "$stage"' EXIT
 cp -a "$src" "$stage/$mod"
 # a player needs no NuGet package (alpha13's SDK packs every mod); the pdb stays for readable crash logs
 find "$stage/$mod" -name '*.nupkg' -delete
+cp "$root/LICENSE" "$stage/$mod/LICENSE.txt"
 (cd "$stage" && zip -qr "$zip" "$mod")
 echo "package: $zip"
 unzip -l "$zip"

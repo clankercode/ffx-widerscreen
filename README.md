@@ -221,8 +221,8 @@ sample mod in [samples/](samples/README.md), which uses only the API and also ru
 
 ## Licence
 
-A licence for Widerscreen's own code has not been chosen yet. Widerscreen is built on
-[Fahrenheit](https://github.com/fahrenheit-crew/fahrenheit), which is licensed under the
+Widerscreen's own code is released into the public domain under [the Unlicense](LICENSE): use it, copy it or
+change it for any purpose, without asking. Fahrenheit, which Widerscreen runs on, has its own licence: the
 [GNU Lesser General Public License, version 3.0 or later](https://github.com/fahrenheit-crew/fahrenheit/blob/main/COPYING.LESSER).
 
 ## Credits
