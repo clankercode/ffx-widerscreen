@@ -8,9 +8,9 @@ namespace Xertrov.Widerscreen.Api;
 
 /// <summary>What a patch writes into.</summary>
 public enum PatchKind {
-    /// <summary>Code: made writable with execute access and the instruction cache is flushed after the write.</summary>
+    /// <summary>Flush the instruction cache after writing. Page protection does not depend on the patch kind.</summary>
     Code = 0,
-    /// <summary>Data (no instruction-cache flush).</summary>
+    /// <summary>Do not flush the instruction cache after writing.</summary>
     Data = 1,
 }
 

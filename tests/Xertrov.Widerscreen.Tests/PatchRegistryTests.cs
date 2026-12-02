@@ -382,6 +382,14 @@ public class PatchRegistryTests {
         Assert.Equal(PatchStatus.Applied, again.Info.Status);                           // the id and the range are free again
     }
 
+    [Fact]
+    public void game_memory_writes_never_request_non_executable_protection_for_data() {
+        string writer = Assert.Single(GameSource(), s => s.Contains("class GamePatchMemory"));
+        Assert.Contains("VirtualProtect(at, first, PAGE_EXECUTE_READWRITE, out uint old)", writer);
+        Assert.DoesNotContain("PAGE_READWRITE", writer);
+        Assert.Contains("if (kind == PatchKind.Code) { FlushInstructionCache", writer);
+    }
+
     // ---- bad requests ----
 
     [Fact]

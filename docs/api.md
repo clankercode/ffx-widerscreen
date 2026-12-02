@@ -615,8 +615,8 @@ The rules:
   or an id that is registered already (Widerscreen's own included).
 - Addresses are virtual addresses of FFX.exe (image base 0x400000). `Expected` must be exactly what is at the
   address now: the game's own bytes (Steam build 25501027).
-- `PatchKind.Code`, the default, makes the range writable with execute access and flushes the instruction cache
-  after the write. `PatchKind.Data` does not flush.
+- `PatchKind.Code`, the default, flushes the instruction cache after writing. `PatchKind.Data` does not flush.
+  Both make image pages temporarily executable and writable, then restore each page’s previous protection.
 - `Id` is unique among all registered patches. Start it with your mod id, like `"mymod.skip_fade"`.
 - `Owner` is required. Set it to your mod id (including all dots); it cannot be empty or `xertrov.widerscreen`.
   `Purpose` is listed with the patch.

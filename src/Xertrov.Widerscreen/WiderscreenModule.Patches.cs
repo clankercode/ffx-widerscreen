@@ -71,10 +71,10 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenPatches, IPat
     private static extern bool VirtualProtect(nint address, nuint size, uint protect, out uint old_protect);
     [DllImport("kernel32.dll")] private static extern bool FlushInstructionCache(nint process, nint address, nuint size);
     [DllImport("kernel32.dll")] private static extern nint GetCurrentProcess();
-    private const uint PAGE_EXECUTE_READWRITE = 0x40, PAGE_READWRITE = 0x04;
+    private const uint PAGE_EXECUTE_READWRITE = 0x40;
 
     /// <summary>FFX.exe's image for the patch registry: reads and writes at virtual addresses (image base
-    ///     0x400000). A write makes its range writable for the moment (executable too for code), writes, puts the
+    ///     0x400000). A write makes its range writable for the moment without taking away execute access, writes, puts the
     ///     protection back and, for code, flushes the instruction cache.</summary>
     private sealed unsafe class GamePatchMemory : IPatchMemory {
         public uint ImageBase => WsPatches.IMAGE_BASE;
@@ -101,10 +101,21 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenPatches, IPat
 
         public bool Write(uint address, ReadOnlySpan<byte> bytes, PatchKind kind) {
             nint at = (nint)At(address);
-            uint protect = kind == PatchKind.Code ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
-            if (!VirtualProtect(at, (nuint)bytes.Length, protect, out uint old)) { return false; }
+            // VirtualProtect reports only the first page's protection. A patch is at most 4096 bytes;
+            // split at the OS page boundary so a second page with different protection gets its own restore.
+            int page = Environment.SystemPageSize;
+            nuint first = (nuint)Math.Min(bytes.Length, page - (int)((nuint)at % (uint)page));
+            nuint second = (nuint)bytes.Length - first;
+            nint boundary = at + (nint)first;
+            if (!VirtualProtect(at, first, PAGE_EXECUTE_READWRITE, out uint old)) { return false; }
+            uint old_second = 0;
+            if (second != 0 && !VirtualProtect(boundary, second, PAGE_EXECUTE_READWRITE, out old_second)) {
+                VirtualProtect(at, first, old, out _);
+                return false;
+            }
             bytes.CopyTo(new Span<byte>((void*)at, bytes.Length));
-            VirtualProtect(at, (nuint)bytes.Length, old, out _);
+            if (second != 0) { VirtualProtect(boundary, second, old_second, out _); }
+            VirtualProtect(at, first, old, out _);
             if (kind == PatchKind.Code) { FlushInstructionCache(GetCurrentProcess(), at, (nuint)bytes.Length); }
             return true;
         }
