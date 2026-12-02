@@ -19,4 +19,4 @@ The reverse order still draws the numbers, but on tall targets it can make an ac
 
 ## Switching display modes
 
-Use the game's **Esc → System setting → Video** screen-mode control. FFX disables DXGI's Alt+Enter shortcut; Widerscreen does not bind its own. The resize frame and maximize button are for windowed mode only. The fullscreen and borderless game modes use their own undecorated windows.
+Use the game's **Esc → System setting → Video** screen-mode control. Widerscreen's **Alt+Enter** (`fix.altenter`, on by default) uses the game's own mode switch to toggle between windowed and the last non-windowed mode (borderless by default). It is inactive during movies and while using the Esc settings menu. The resize frame and maximize button are for windowed mode only. The fullscreen and borderless game modes use their own undecorated windows.

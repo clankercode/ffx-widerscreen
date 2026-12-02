@@ -71,3 +71,48 @@ public static class DisplayModePolicy {
     public static SizeI SessionAfterCommit(SizeI session, SizeI size, SizeI previous_client, bool game_asked) =>
         game_asked ? session : size != previous_client ? size : session;
 }
+
+internal readonly record struct RememberedWindow(SizeI Normal, bool Maximized) {
+    public static bool Valid(SizeI size) => WindowResizePolicy.Valid(size)
+        && size.W >= WindowResizePolicy.MinClient.W && size.H >= WindowResizePolicy.MinClient.H;
+
+    public RememberedWindow ForRenderSettings(SizeI saved, SizeI current) => saved == current ? this : default;
+    public RememberedWindow AfterResolutionPick() => default;
+
+    public RememberedWindow Observe(SizeI client, bool maximized, bool gameAsked, SizeI previousNormal = default) {
+        if (gameAsked || !Valid(client)) { return this; }
+        if (!maximized) { return new(client, false); }
+        SizeI normal = Valid(Normal) ? Normal : previousNormal;
+        return Valid(normal) ? new(normal, true) : this;
+    }
+
+    public RememberedWindow Start(bool enabled, bool windowed, SizeI workArea, SizeI chrome) {
+        if (!enabled || !windowed || !Valid(Normal)) { return default; }
+        SizeI client = new(Math.Min(Normal.W, workArea.W - chrome.W), Math.Min(Normal.H, workArea.H - chrome.H));
+        return Valid(client) ? new(client, Maximized) : default;
+    }
+}
+
+internal static class AltEnterPolicy {
+    public const int Windowed = 0, Fullscreen = 1, Borderless = 2;
+    public static SizeI WindowedOverride(int target, SizeI previousWindow) => target == Windowed ? previousWindow : SizeI.Zero;
+    public static int Remember(int active, int saved) => IsNonwindowed(active) ? active : saved;
+    public static bool IsNonwindowed(int mode) => mode is Fullscreen or Borderless;
+    public static bool IsChord(uint message, uint key, uint flags) =>
+        message == 0x104 && key == 13 && (flags & 0x20000000) != 0; // WM_SYSKEYDOWN, VK_RETURN, Alt context bit
+    public static bool IsFirstPress(uint flags) => (flags & 0x40000000) == 0;
+    public static int? Next(int current, int last, bool enabled, bool busy) => !enabled || busy ? null : current switch {
+        Windowed => IsNonwindowed(last) ? last : Borderless,
+        Fullscreen or Borderless => Windowed,
+        _ => null,
+    };
+}
+
+internal struct AltEnterReturnMask {
+    private bool _latched;
+
+    public bool Update(bool returnDown, bool altDown, bool enabled) {
+        _latched = returnDown && (_latched || (enabled && altDown));
+        return _latched;
+    }
+}

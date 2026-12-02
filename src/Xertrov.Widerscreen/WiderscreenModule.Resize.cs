@@ -59,6 +59,8 @@ public sealed unsafe partial class WiderscreenModule {
     private SizeI _failed_resize;
     private long _last_frame_start, _window_frames;
     private bool _window_hooks;
+    private bool _window_start_pending = true, _last_zoomed;
+    private SizeI _normal_client;
     // step 6c: the window-procedure and frame hooks' next links and the commit path's callees, resolved once (every
     // window message, mouse moves included, goes through the first)
     private WndProcFn? _wnd_proc_next;
@@ -67,10 +69,11 @@ public sealed unsafe partial class WiderscreenModule {
     private AppResizeFn? _app_resize;
 
     private void init_resize() {
-        if (_start_cfg.Mode != WiderscreenMode.Full || !_start_cfg.FixResize) { return; }
+        if (_start_cfg.Mode != WiderscreenMode.Full) { return; }
         _window_hooks = FhCall.Phyre_PFramework_PApplication_frame.hook(this, h_window_frame)
                      && at<WndProcFn>(OFF_WND_PROC).hook(this, h_resize_wnd_proc);
         if (!_window_hooks) { _logger.Error("could not queue the window resize hooks; resize is off"); }
+        else { init_alt_enter_input(); }
     }
 
     private bool resize_windowed(nint hwnd, uint style) => _window_hooks && hwnd != 0 && hwnd == _resize_window
@@ -145,8 +148,9 @@ public sealed unsafe partial class WiderscreenModule {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvStdcall)])]
     private nint h_resize_wnd_proc(nint hwnd, uint msg, nuint wparam, nint lparam) {
         WndProcFn next = _wnd_proc_next ??= at<WndProcFn>(OFF_WND_PROC).chain_from(h_resize_wnd_proc).fnptr!;
-        // Only WM_SIZE and WM_GETMINMAXINFO need the window style. Every other message of the game window (mouse
-        // move, keys, timers) goes straight to the game without a user32 call (review L1).
+        if (hwnd != 0 && hwnd == _resize_window && AltEnterPolicy.IsChord(msg, (uint)wparam, (uint)lparam)
+            && GetCurrentThreadId() == _window_thread && try_queue_alt_enter(hwnd, (uint)lparam)) { return 0; }
+        // Only resize messages need to query the window style.
         if (hwnd == 0 || hwnd != _resize_window || (msg != WM_SIZE && msg != WM_GETMINMAXINFO)
             || GetCurrentThreadId() != _window_thread) {
             return next(hwnd, msg, wparam, lparam);
@@ -227,7 +231,18 @@ public sealed unsafe partial class WiderscreenModule {
             int resize_result = 0;
             if (!_resize_failed && _frame_ready && app[APP_QUITTING] == 0) {
                 // review L2: an error is logged once and ends resizing for the session; the stock frame still runs
-                try { resize_result = commit_window_size(app, start, previous); }
+                try {
+                    if (_window_start_pending) {
+                        _window_start_pending = false;
+                        byte* settings = settings_ptr();
+                        if (settings != null) { remember_nonwindowed_mode(*(int*)(settings + SettingsScreenMode)); }
+                        restore_window_size();
+                    }
+                    bool mode_switched = apply_queued_alt_enter(app);
+                    if (_start_cfg.FixResize || mode_switched) {
+                        resize_result = commit_window_size(app, start, previous, mode_switched);
+                    }
+                }
                 catch (Exception e) { resize_failed($"frame {_window_frames}: {e.Message}"); settle_stock(app); }
             }
             if (resize_result != 0) { return unchecked((uint)resize_result); }
@@ -238,12 +253,12 @@ public sealed unsafe partial class WiderscreenModule {
         finally { _in_frame = false; }
     }
 
-    private int commit_window_size(byte* app, long frame_start, long previous_start) {
+    private int commit_window_size(byte* app, long frame_start, long previous_start, bool mode_switch = false) {
         // A size the game asked for since the last commit (a screen-mode change, a Video-page pick) is no manual
         // size. The flag lasts until here, whatever this commit then does.
         bool game_asked = _game_sized;
         _game_sized = false;
-        if (!resize_windowed(_resize_window, unchecked((uint)GetWindowLongA(_resize_window, GWL_STYLE)))) {
+        if (!mode_switch && !resize_windowed(_resize_window, unchecked((uint)GetWindowLongA(_resize_window, GWL_STYLE)))) {
             _pending_size = default;
             _failed_resize = SizeI.Zero;
             return 0;
@@ -254,8 +269,12 @@ public sealed unsafe partial class WiderscreenModule {
             || !WindowResizePolicy.Valid(rect.Size)) { return 0; }
         if (_pending_size.IsEmpty || rect.Size != app_client(app)) { _pending_size.Offer(rect.Size); }
         SizeI old = back_buffer();
+        bool zoomed = IsZoomed(_resize_window), zoom_changed = _last_zoomed != zoomed;
+        _last_zoomed = zoomed;
         if (!_pending_size.TryTake(old, out SizeI size)) {
             _failed_resize = SizeI.Zero;
+            if (zoom_changed) { remember_window_size(rect.Size, zoomed, game_asked); }
+            if (!zoomed) { _normal_client = rect.Size; }
             return 0;
         }
         if (size == _failed_resize) { return 0; }  // don't hammer D3D with the same failed size
@@ -288,6 +307,8 @@ public sealed unsafe partial class WiderscreenModule {
         }
         _failed_resize = SizeI.Zero;
         _session_size = DisplayModePolicy.SessionAfterCommit(_session_size, size, previous_client, game_asked);
+        if (!_session_size.IsEmpty || zoom_changed) { remember_window_size(size, zoomed, game_asked); }
+        if (!zoomed) { _normal_client = size; }
         SizeI target = new(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
         _refit_want = expands_scene ? Wide3DMath.WideTarget(_cfg, size) : SizeI.Zero;
         reapply_camera(scene);

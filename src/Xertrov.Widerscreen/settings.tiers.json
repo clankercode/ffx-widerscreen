@@ -27,6 +27,9 @@
         "Xertrov.Widerscreen.WiderscreenModule.fills.menubg.scale_y": "dev",
         "Xertrov.Widerscreen.WiderscreenModule.fills.menubg.rotate": "dev",
         "Xertrov.Widerscreen.WiderscreenModule.fills.menubg.offset_x": "dev",
-        "Xertrov.Widerscreen.WiderscreenModule.fills.menubg.offset_y": "dev"
+        "Xertrov.Widerscreen.WiderscreenModule.fills.menubg.offset_y": "dev",
+        "Xertrov.Widerscreen.WiderscreenModule.dev.spread_sweep": "dev",
+        "Xertrov.Widerscreen.WiderscreenModule.fix.resize.remember": "standard",
+        "Xertrov.Widerscreen.WiderscreenModule.fix.altenter": "standard"
     }
 }

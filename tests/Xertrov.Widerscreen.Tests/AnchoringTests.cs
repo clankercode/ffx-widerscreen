@@ -5,6 +5,25 @@ using Xertrov.Widerscreen.Api;
 namespace Xertrov.Widerscreen.Tests;
 
 public class SpreadMathTests {
+    [Fact]
+    public void centre_anchoring_disables_the_dev_sweep() => Assert.Equal(0f,
+        SpreadMath.Effective(WsConfig.Default with { AnchorMode = UiAnchorMode.Centre16x9, UiSpreadSweepSeconds = 6 }, W21, 3));
+
+    [Theory]
+    [InlineData(0, 0f)]
+    [InlineData(1.5, 0.5f)]
+    [InlineData(3, 1f)]
+    [InlineData(4.5, 0.5f)]
+    [InlineData(6, 0f)]
+    [InlineData(9, 1f)]
+    [InlineData(0.75, 0.14644661f)]
+    [InlineData(5.25, 0.14644661f)]
+    public void dev_sweep_repeats_an_eased_round_trip(double elapsed, float expected) {
+        var config = WsConfig.Default with { UiSpreadSweepSeconds = 6f };
+        Assert.Equal(expected, SpreadMath.Effective(config, W21, elapsed), 6);
+        Assert.Equal(expected, SpreadMath.Effective(config with { UiSpreadAuto = false, UiSpread = 0.2f }, W21, elapsed), 6);
+    }
+
     private static WsConfig cfg(float spread = 1f, int anchor = 0, bool auto = false, float a21 = 0.75f, float a32 = 0.5f) =>
         WsConfig.From(0, 0, 0, 1, 21, 9, anchor, true, false, ui_spread: spread, ui_spread_auto: auto,
                       ui_spread_21x9: a21, ui_spread_32x9: a32);
@@ -51,6 +70,8 @@ public class SpreadMathTests {
 
     [Theory]
     [InlineData(2520, 1080, 0.75)]            // exactly 21:9
+    [InlineData(2560, 1080, 0.75)]            // 64:27
+    [InlineData(3440, 1440, 0.75)]            // 43:18, the other common 21:9 mode
     [InlineData(5120, 1440, 0.5)]             // exactly 32:9
     [InlineData(2000, 1080, 0.75)]            // narrower than 21:9: held
     [InlineData(7680, 1440, 0.5)]             // wider than 32:9: held
@@ -59,10 +80,11 @@ public class SpreadMathTests {
         Assert.Equal(want, SpreadMath.Effective(cfg(1f, auto: true), new SizeI(w, h)), 5);
 
     [Fact]
-    public void auto_is_linear_in_the_aspect_and_uses_the_settings() {
-        double mid = (SpreadMath.ASPECT_21X9 + SpreadMath.ASPECT_32X9) / 2;
+    public void auto_eases_in_aspect_and_uses_the_settings() {
+        double start = 43.0 / 18;
+        double mid = (start + SpreadMath.ASPECT_32X9) / 2;
+        Assert.Equal(0.7109375f, SpreadMath.Auto((start + mid) / 2, 0.75f, 0.5f));
         Assert.Equal(0.625, SpreadMath.Auto(mid, 0.75f, 0.5f), 5);
-        Assert.Equal(0.742424, SpreadMath.Effective(cfg(auto: true), W21), 5);   // 2560x1080 is 64:27, a little past 21:9
         Assert.Equal(0.66f, SpreadMath.Effective(cfg(auto: true, a21: 0.66f, a32: 0.66f), new SizeI(3440, 1440)), 5);
         Assert.Equal(0.3f, SpreadMath.Effective(cfg(0.3f, auto: false), new SizeI(5120, 1440)), 5);
         Assert.Equal(0.75f, SpreadMath.Effective(cfg(auto: true), SizeI.Zero), 5);

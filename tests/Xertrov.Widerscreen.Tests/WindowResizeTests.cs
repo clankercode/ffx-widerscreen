@@ -111,3 +111,104 @@ public sealed class WindowResizeTests {
         Assert.Equal(session, DisplayModePolicy.SessionAfterCommit(session, session, session, game_asked: false));
     }
 }
+
+public sealed class RememberedWindowTests {
+    [Fact]
+    public void a_resolution_pick_or_changed_render_settings_clear_saved_size() {
+        var saved = new RememberedWindow(new(2000, 1000), true);
+        Assert.Equal(saved, saved.ForRenderSettings(new(0, 1080), new(0, 1080)));
+        Assert.Equal(default, saved.ForRenderSettings(new(0, 1080), new(2560, 1080)));
+        Assert.Equal(default, saved.AfterResolutionPick());
+    }
+
+    [Fact]
+    public void only_a_real_windowed_resize_changes_the_saved_size() {
+        var saved = new RememberedWindow(new(2000, 1000), false);
+        Assert.Equal(saved, saved.Observe(new(1920, 1080), maximized: false, gameAsked: true));
+        Assert.Equal(saved, saved.Observe(new(639, 359), maximized: false, gameAsked: false));
+        Assert.Equal(saved, saved.Observe(SizeI.Zero, maximized: false, gameAsked: false));
+        Assert.Equal(new RememberedWindow(new(2560, 1080), false), saved.Observe(new(2560, 1080), maximized: false, gameAsked: false));
+    }
+
+    [Fact]
+    public void maximizing_retains_the_normal_client_size() {
+        var saved = new RememberedWindow(new(2000, 1000), false);
+        Assert.Equal(saved with { Maximized = true }, saved.Observe(new(3200, 1400), maximized: true, gameAsked: false));
+        Assert.Equal(new RememberedWindow(new(1920, 1080), true), default(RememberedWindow)
+            .Observe(new(3200, 1400), maximized: true, gameAsked: false, previousNormal: new(1920, 1080)));
+    }
+
+    [Fact]
+    public void startup_prefers_saved_window_size_and_clamps_to_available_client_area() {
+        var saved = new RememberedWindow(new(3000, 1200), true);
+        Assert.Equal(new RememberedWindow(new(1984, 1161), true), saved.Start(true, true, new(2000, 1200), new(16, 39)));
+        Assert.Equal(default, saved.Start(false, true, new(2000, 1200), new(16, 39)));
+        Assert.Equal(default, saved.Start(true, false, new(2000, 1200), new(16, 39)));
+        Assert.Equal(default, saved.Start(true, true, new(500, 300), new(16, 39)));
+    }
+}
+
+public sealed class AltEnterTests {
+    [Theory]
+    [InlineData(0, 0, 2)]
+    [InlineData(0, 1, 1)]
+    [InlineData(0, 2, 2)]
+    [InlineData(1, 2, 0)]
+    [InlineData(2, 1, 0)]
+    [InlineData(3, 2, null)]
+    public void toggles_the_last_nonwindowed_mode(int current, int last, int? next) =>
+        Assert.Equal(next, AltEnterPolicy.Next(current, last, enabled: true, busy: false));
+
+    [Theory]
+    [InlineData(0, 1600)]
+    [InlineData(1, 0)]
+    [InlineData(2, 0)]
+    public void client_override_is_only_for_returning_to_windowed(int target, int expectedWidth) =>
+        Assert.Equal(expectedWidth, AltEnterPolicy.WindowedOverride(target, new(1600, 900)).W);
+
+    [Theory]
+    [InlineData(0, 1, 1)]
+    [InlineData(1, 2, 1)]
+    [InlineData(2, 1, 2)]
+    public void startup_or_departure_records_the_actual_nonwindowed_mode(int active, int saved, int expected) {
+        int learned = AltEnterPolicy.Remember(active, saved);
+        Assert.Equal(expected, learned);
+        Assert.Equal(expected, AltEnterPolicy.Next(0, learned, true, false));
+    }
+
+    [Fact]
+    public void disabled_and_busy_shortcuts_do_not_switch() {
+        Assert.Null(AltEnterPolicy.Next(0, 1, enabled: false, busy: false));
+        Assert.Null(AltEnterPolicy.Next(0, 1, enabled: true, busy: true));
+    }
+
+    [Theory]
+    [InlineData(0x104, 13, 0x20000000u, true, true)]
+    [InlineData(0x104, 13, 0x60000000u, true, false)]
+    [InlineData(0x104, 13, 0u, false, false)]
+    [InlineData(0x100, 13, 0x20000000u, false, false)]
+    [InlineData(0x104, 65, 0x20000000u, false, false)]
+    public void only_the_fresh_alt_return_message_queues(uint message, uint key, uint flags, bool chord, bool queues) {
+        Assert.Equal(chord, AltEnterPolicy.IsChord(message, key, flags));
+        Assert.Equal(queues, AltEnterPolicy.IsChord(message, key, flags) && AltEnterPolicy.IsFirstPress(flags));
+    }
+}
+
+public sealed class AltEnterReturnMaskTests {
+    [Fact]
+    public void a_chord_masks_return_until_return_not_alt_is_released() {
+        AltEnterReturnMask mask = default;
+        Assert.False(mask.Update(true, false, true));
+        Assert.True(mask.Update(true, true, true));
+        Assert.True(mask.Update(true, false, true));
+        Assert.False(mask.Update(false, false, true));
+        Assert.False(mask.Update(true, false, true));
+    }
+
+    [Fact]
+    public void a_disabled_shortcut_does_not_mask_plain_game_input() {
+        AltEnterReturnMask mask = default;
+        Assert.False(mask.Update(true, true, false));
+        Assert.False(mask.Update(true, false, true));
+    }
+}

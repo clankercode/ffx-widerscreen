@@ -5,6 +5,8 @@ keeps the UI at its 16:9 proportions, anchored to the screen edges instead of st
 
 Work in progress: not yet usable.
 
+Load Widerscreen early (before mods that change the UI).
+
 See [Fahrenheit load order](docs/load-order.md) for using Widerscreen with `ff33.control` and the FPS-unlock fork.
 
 ## UI anchoring (step 5)
@@ -12,7 +14,7 @@ See [Fahrenheit load order](docs/load-order.md) for using Widerscreen with `ff33
 In a wide 3D scene the HUD keeps its 16:9 size and moves toward the screen edges: battle commands and help left,
 party list and turn order right, the minimap to its own corner, the blitzball HUD to the sides, the autosave icon to
 the bottom right. Tall scenes keep a centred 16:9 band and move groups toward the top and bottom.
-`ui.spread.auto` (default on) eases from 0.75 at 21:9 to 0.5 at 32:9 and mirrors that curve for tall scenes
-(about 0.74 at 4:3, 0.58 at 1:1, 0.50 at 9:16). Turn it off to set `ui.spread` yourself (0 to 1).
+`ui.spread.auto` (default on) holds 0.75 through 43:18 (including 2560×1080 and 3440×1440), then eases to 0.5 at 32:9.
+Tall scenes use a separate reciprocal-aspect curve (about 0.74 at 4:3, 0.58 at 1:1, 0.50 at 9:16). Turn it off to set `ui.spread` yourself (0 to 1).
 Public API v1.3 adds `PolicyKind.Tall`, `PolicyReason.Tall3D` and live `ExtentY` in the layout API; `Box16x9`
 is the centred band inside the output when tall, including a custom tall output.

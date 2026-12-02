@@ -8,6 +8,7 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ### Added
 
+- Alt+Enter (`fix.altenter`, default on) toggles windowed and the last non-windowed mode through the game’s own display-mode path. Defaults to borderless.
 - Taller windows show more above and below in real-time 3D scenes without losing horizontal framing. The unstretched HUD can move toward the top and bottom, while pre-rendered rooms, movies, and the Sphere Grid keep their original framing.
 - Public API v1.3, additive: `PolicyKind.Tall`, `PolicyReason.Tall3D`, live layout `ExtentY`, and `Box16x9`
   reports the band within the output for tall targets, including custom ones.
@@ -17,8 +18,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   pauses the movie and draws its own message windows; those are not subtitles and are left alone.
 - Resizable window (`fix.resize`, default on; windowed mode, full mode only): drag the window frame, or maximize.
   The game renders at the new size from the next frame after the drag ends; the picture does not follow the drag
-  while the mouse button is held. The window starts at the configured render size and a manual size lasts until the
-  game exits; a Resolution picked on the game's own Video page replaces the manual size.
+  while the mouse button is held. With `fix.resize.remember` on (the default), the next start remembers the manual window size and maximized state,
+  fitted to the current monitor. A Resolution change on the game's Video page clears the remembered size.
 - Any render resolution: settings `render.width` and `render.height` (0 = the game's own Resolution setting) set
   the size the game starts at, including sizes the Video page does not list (21:9, 32:9, odd sizes). The swap chain
   and the post-process targets take that size. The picture stays a correct 16:9 pillarbox for now; wide 3D comes
@@ -51,7 +52,7 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   plates, TIME/score box and minimap right (from the first frame of a match) and the narration and command lists left, and the autosave icon to the bottom
   right. Each group keeps its pixels (whole-pixel shifts). Everything else (message and choice windows, menus,
   subtitles, Overdrive timers, the Jecht Shot prompt) stays centred. How far they move: `ui.spread.auto` (default
-  on) uses 0.75 at 21:9 easing to 0.5 at 32:9 (`ui.spread.21x9`, `ui.spread.32x9`); with it off, `ui.spread` (0 =
+  on) holds 0.75 through 43:18 (including 2560×1080 and 3440×1440), then uses smoothstep to reach 0.5 at 32:9 (`ui.spread.21x9`, `ui.spread.32x9`); with it off, `ui.spread` (0 =
   everything in the centred 16:9 box, 1 = at the edges). `ui.anchor = centre16x9` keeps everything centred. Applies
   at once.
 - The menu background beside the centred menu page is now the art itself, scaled up uniformly to fill the width,
