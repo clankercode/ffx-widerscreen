@@ -13,7 +13,7 @@
 // Without Widerscreen it logs one line and does nothing.
 //
 // The reference to Widerscreen is compile-only: init and render_imgui run without xertrov.widerscreen.dll too, so
-// they name none of its types (a method that does fails to compile at run time when the assembly is missing).
+// they use none of its types (a method that does fails to compile at run time when the assembly is missing).
 //
 // A public example, not an automated-play mod: it carries no ff33 achievement block.
 
@@ -58,10 +58,11 @@ public sealed class SampleModule : FhModule {
 
     public override bool init(FhModContext mod_context, FileStream global_state_file) {
         // docs:absent begin
-        // The reference to Widerscreen is compile-only. A method that names one of its types anywhere (a local, a
-        // field it reads, the signature of a method it calls) fails to compile at run time when xertrov.widerscreen.dll
-        // is missing, whatever branch the code would have taken. init runs without Widerscreen too, so it names
-        // none: it looks the mod up by id, then calls start(), whose signature is type-free.
+        // The reference to Widerscreen is compile-only. A method that uses one of its types anywhere (an `is`, a
+        // field it reads, the signature of a method it calls: docs/api.md, section 2, has the list) fails to compile
+        // at run time when xertrov.widerscreen.dll is missing, whatever branch the code would have taken. init runs
+        // without Widerscreen too, so it uses none: it looks the mod up by id, then calls start(), whose signature
+        // is type-free.
         bool loaded = FhApi.Mods.get_mods().Any(m => m.Manifest.Id == "xertrov.widerscreen");
         if (!loaded) {
             _logger.Info("widerscreen absent: it is not loaded, so the sample does nothing; " +

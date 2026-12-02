@@ -30,8 +30,8 @@ Without Widerscreen it logs one line and does nothing.
 Edit `SampleModule.cs`, then run `python3 -I scripts/docs-snippets.py` to rewrite the page's snippets. The test
 suite fails while the page and the sample differ.
 
-`init` and `render_imgui` run with or without Widerscreen, so they may not name one of its types: the reference is
-compile-only, and a method that names a missing type fails to compile at run time ([docs/api.md, section 2]
+`init` and `render_imgui` run with or without Widerscreen, so they may not use one of its types: the reference is
+compile-only, and a method that uses a missing type fails to compile at run time ([docs/api.md, section 2]
 (../docs/api.md#2-referencing-widerscreen)). They read a `bool` and call a never-inlined method whose signature is
 type-free (`start()`, `draw_overlay()`); a test reads the source for that.
 

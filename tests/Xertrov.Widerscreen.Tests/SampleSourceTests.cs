@@ -84,12 +84,13 @@ public class SampleSourceTests {
     [Fact]
     public void the_entry_points_that_run_without_widerscreen_name_none_of_its_types() {
         // The reference to Widerscreen is compile-only. When xertrov.widerscreen.dll is missing, the runtime fails
-        // to compile a method that names one of its types anywhere: a local, a field it reads (a null check too), a
-        // method it calls whose signature has one, an `is`, a delegate, a generic argument, whatever branch the code
-        // would take (.NET 10, checked 2026-12-02 with a compile-only reference whose dll was deleted). The sample's
-        // dll is x86, so this x64 host cannot compile it: this reads the source of the methods that run without
-        // Widerscreen instead. They may read a plain field and call one of the sample's methods, never inlined, whose
-        // signature names no Widerscreen type. Nothing else.
+        // to compile a method that uses one of its types: an `is` or a cast, a field it reads (a null check too), a
+        // method it calls through its signature, `new` of a class or generic of the mod, two locals of its types,
+        // whatever branch the code would take (.NET 10, checked 2026-12-02 with a compile-only reference whose dll
+        // was left out). The sample's dll is x86, so this x64 host cannot compile it: this reads the source of the
+        // methods that run without Widerscreen instead, and is stricter than the runtime (any type of the mod
+        // mentioned fails it). They may read a plain field and call one of the sample's methods, never inlined,
+        // whose signature names no Widerscreen type. Nothing else.
         string module = File.ReadAllText(Path.Combine(SampleDir, "SampleModule.cs"));
         Assert.DoesNotContain("\"\"\"", module);                                   // raw strings: blank_literals does not read them
         string code = blank_literals(module);
@@ -103,7 +104,7 @@ public class SampleSourceTests {
                 Assert.False(names_one(declaration.Groups["type"].Value + " " + declaration.Groups["rest"].Value, mod_types),
                              $"{entry}: calls {callee}, whose signature names a Widerscreen type");
                 Assert.True(code[..(declaration.Index)].TrimEnd().EndsWith("[MethodImpl(MethodImplOptions.NoInlining)]"),
-                            $"{entry}: {callee} must be marked NoInlining, or the runtime may fold it into the caller");
+                            $"{entry}: {callee} must be marked NoInlining, so the runtime compiles it only when it is called");
             }
             foreach (string field in Regex.Matches(body, @"\b(_\w+)\b").Select(m => m.Groups[1].Value).Distinct()) {
                 Assert.False(names_one(declaration_of(code, FIELD_DECLARATION, field).Groups["type"].Value, mod_types),

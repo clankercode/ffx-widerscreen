@@ -145,29 +145,31 @@ constructs every module before any `init` runs), but the order decides how your 
 ### When Widerscreen is absent
 
 A compile-only reference is not in your mod's `deps.json`. When Widerscreen is not loaded, the runtime cannot compile
-a method that names a Widerscreen type: it throws `FileNotFoundException` the first time that method runs. The runtime
-compiles a whole method before its first line, so the type fails it wherever it sits:
+a method that uses a Widerscreen type: it throws `FileNotFoundException` the first time that method runs. The runtime
+compiles a whole method before its first line, so the use fails it wherever it sits, branch taken or not:
 
-- a local, also one that is only ever null there;
-- a field of yours whose type is a Widerscreen type, also for a null check;
-- the return or parameter type of a method you call from it;
 - an `is`, an `as` or a cast;
-- a delegate or a generic argument over its types.
+- a method you call, through its return type, or through its parameter type once it is called;
+- a field of yours whose type is a Widerscreen type, even for a null check;
+- `new` of a Widerscreen class, or of a generic over its types;
+- two or more locals of Widerscreen types in one method. (A single local that is only ever null got through in the
+  check below, and failed in one of its cases: do not build on that.)
 
 An `if` around the code changes nothing: the branch is not what fails, the compiling is. Your fields and methods
-may *have* Widerscreen types; only a method that *runs* without the assembly must not touch them.
+may *have* Widerscreen types; only a method that *runs* without the assembly must not use them.
 
 So each method of yours that runs without Widerscreen, which `init` and `render_imgui` do, keeps to two things: a
 plain flag (a `bool`, or an `object?` field) and a call to a method whose signature names no Widerscreen type.
-Everything typed goes into that method. Mark it `NoInlining`, so the runtime can never fold it back into the caller.
-The sample's `init`:
+Everything typed goes into that method. Mark it `NoInlining`, so it is compiled when it is called, never as part of
+the caller. The sample's `init`:
 
 ```csharp
 // docs:absent
-// The reference to Widerscreen is compile-only. A method that names one of its types anywhere (a local, a
-// field it reads, the signature of a method it calls) fails to compile at run time when xertrov.widerscreen.dll
-// is missing, whatever branch the code would have taken. init runs without Widerscreen too, so it names
-// none: it looks the mod up by id, then calls start(), whose signature is type-free.
+// The reference to Widerscreen is compile-only. A method that uses one of its types anywhere (an `is`, a
+// field it reads, the signature of a method it calls: docs/api.md, section 2, has the list) fails to compile
+// at run time when xertrov.widerscreen.dll is missing, whatever branch the code would have taken. init runs
+// without Widerscreen too, so it uses none: it looks the mod up by id, then calls start(), whose signature
+// is type-free.
 bool loaded = FhApi.Mods.get_mods().Any(m => m.Manifest.Id == "xertrov.widerscreen");
 if (!loaded) {
     _logger.Info("widerscreen absent: it is not loaded, so the sample does nothing; " +
@@ -200,9 +202,11 @@ Ask for the minor of the newest member you use (section 10). The sample uses mem
 Widerscreen with one line in the log. When `start()` has its Widerscreen, it sets `_loaded`, and that flag is all
 that `render_imgui` reads (section 4).
 
-Checked on 2026-12-02 with a small .NET 10 program (a compile-only reference whose dll was deleted, tiered
-compilation on and off): each of the five cases above threw `FileNotFoundException`, and the flag-plus-call shape ran
-without the assembly.
+Checked on 2026-12-02 with a small .NET 10 program (a compile-only reference whose dll was left out; tiered
+compilation on and off gave the same results): every case in the list above threw `FileNotFoundException`, and the
+flag-plus-call shape ran without the assembly, also after 200 000 calls (tier-1 compilation), with and without
+`NoInlining`. A typed method that is reached throws, and the type-free caller can catch it: that is what the `try`
+in the sample's `init` is for.
 
 ## 3. Reading the screen
 
