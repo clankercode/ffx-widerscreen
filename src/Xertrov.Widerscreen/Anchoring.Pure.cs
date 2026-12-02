@@ -145,8 +145,10 @@ internal static class UiGroupSupport {
 internal static class SpreadMath {
     public const float UI_W = 1920f, UI_H = 1080f;
 
-    /// <summary>21:9 and 32:9 as aspect ratios: the automatic spread's two ends.</summary>
-    public const double ASPECT_21X9 = 21.0 / 9.0, ASPECT_32X9 = 32.0 / 9.0;
+    // Both common 21:9 modes (64:27 and the slightly wider 43:18) receive the exact 21:9 preset.
+    private const double ASPECT_21X9 = 64.0 / 27.0, ASPECT_3440X1440 = 43.0 / 18.0;
+    private const double LEGACY_TALL_END = 21.0 / 9.0;
+    public const double ASPECT_32X9 = 32.0 / 9.0;
 
     /// <summary>The spread in force for <paramref name="target"/>: 0 with ui.anchor = centre16x9; with ui.spread.auto
     ///     (Max 2026-12-02) <see cref="Auto"/> of the target's aspect; else the manual ui.spread. Clamped to 0..1 (NaN:
@@ -163,12 +165,15 @@ internal static class SpreadMath {
         return !(t > 0f) ? 0f : Math.Min(t, 1f);
     }
 
-    /// <summary>The automatic spread: <paramref name="at21x9"/> at 21:9 (and narrower), <paramref name="at32x9"/> at
-    ///     32:9 (and wider), linear in the aspect between them.</summary>
+    /// <summary>Automatic spread eases from the common 21:9 modes to 32:9. Tall targets keep the former linear
+    ///     reciprocal-aspect curve with its exact 21:9 lower endpoint.</summary>
     public static float Auto(double aspect, float at21x9, float at32x9) {
         if (!double.IsFinite(aspect)) { return at21x9; }
-        if (aspect > 0.0 && aspect < 16.0 / 9) { aspect = (16.0 / 9) * (16.0 / 9) / aspect; }
-        double f = Math.Clamp((aspect - ASPECT_21X9) / (ASPECT_32X9 - ASPECT_21X9), 0.0, 1.0);
+        bool tall = aspect > 0.0 && aspect < 16.0 / 9;
+        if (tall) { aspect = (16.0 / 9) * (16.0 / 9) / aspect; }
+        double start = tall ? LEGACY_TALL_END : ASPECT_3440X1440;
+        double f = Math.Clamp((aspect - start) / (ASPECT_32X9 - start), 0.0, 1.0);
+        if (!tall) { f = f * f * (3.0 - 2.0 * f); }
         return (float)(at21x9 + (at32x9 - at21x9) * f);
     }
 
