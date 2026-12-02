@@ -50,6 +50,33 @@ public sealed class WindowResizeTests {
         Assert.False(pending.TryTake(new SizeI(1280, 720), out _));
     }
 
+    [Theory]
+    [InlineData(true, 3440, 1440)]
+    [InlineData(false, 1600, 900)]
+    public void Only_a_mode_switch_discards_the_staged_restore_size(bool switched, int w, int h) {
+        var pending = new PendingWindowSize();
+        pending.Offer(new(1600, 900)); // WM_SIZE from SW_RESTORE, before applyScreenMode
+        SizeI current = new(3440, 1440);
+        pending.Reconcile(switched, current, current); // game WndProc already updated the app size
+        Assert.True(pending.TryTake(new(3400, 1390), out SizeI size));
+        Assert.Equal(new SizeI(w, h), size);
+    }
+
+    [Fact]
+    public void Mode_switch_drops_the_staged_size_even_when_client_cannot_be_polled() {
+        var pending = new PendingWindowSize();
+        pending.Offer(new(1600, 900));
+        pending.Reconcile(true, SizeI.Zero, SizeI.Zero);
+        Assert.True(pending.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData(0x96000000u, false, 1600, 900)] // borderless
+    [InlineData(0x16cf0000u, true, 1600, 900)]  // maximized windowed
+    [InlineData(0x16cf0000u, false, 3440, 1440)]
+    public void Only_an_unmaximized_windowed_commit_updates_the_normal_size(uint style, bool zoomed, int w, int h) =>
+        Assert.Equal(new SizeI(w, h), WindowResizePolicy.NormalAfterCommit(new(1600, 900), new(3440, 1440), style, zoomed));
+
     [Fact]
     public void Policy_uses_next_size_when_crossing_aspect_threshold() {
         var scene = new PolicyInputs(SceneKind.Scene3D, false, false, false);

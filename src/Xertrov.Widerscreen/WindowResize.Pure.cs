@@ -8,8 +8,13 @@ internal static class WindowResizePolicy {
     public static readonly SizeI MinClient = new(640, 360);
     public static readonly SizeI MaxClient = new(WsConfig.SIZE_MAX, WsConfig.SIZE_MAX);
 
+    private static bool IsWindowed(uint style) => (style & (Caption | Child | Popup)) == Caption;
+
     public static bool Enabled(bool full, bool fix, bool hosted, uint style) =>
-        full && fix && !hosted && (style & (Caption | Child | Popup)) == Caption;
+        full && fix && !hosted && IsWindowed(style);
+
+    public static SizeI NormalAfterCommit(SizeI normal, SizeI client, uint style, bool zoomed) =>
+        !zoomed && IsWindowed(style) ? client : normal;
 
     public static SizeI TrackSize(SizeI client, SizeI chrome) => new(client.W + chrome.W, client.H + chrome.H);
 
@@ -25,6 +30,11 @@ internal struct PendingWindowSize {
 
     public void Offer(SizeI size) {
         if (WindowResizePolicy.Valid(size)) { _latest = size; }
+    }
+
+    public void Reconcile(bool modeSwitch, SizeI client, SizeI appClient) {
+        if (modeSwitch) { _latest = SizeI.Zero; }
+        if (IsEmpty || client != appClient) { Offer(client); }
     }
 
     public bool TryTake(SizeI render, out SizeI size) {
