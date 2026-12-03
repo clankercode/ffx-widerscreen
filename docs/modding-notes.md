@@ -80,6 +80,10 @@ Prefer a hook to a patch when a hook can do it: a hook chains with other mods; t
   Copy that order.
 - To pass data to the render thread (for example to an ImGui overlay or a D3D draw), publish one immutable object
   through a `volatile` field, and only when it changes. Never share mutable structs between the threads.
+- An ImGui overlay that only shows information should draw to a draw list (`GetBackgroundDrawList` /
+  `GetForegroundDrawList`, as Widerscreen does) or pass `ImGuiWindowFlags.NoInputs`. While ImGui wants the mouse or
+  keyboard, alpha12 skips the game's whole input update (`runtime/imgui.cs`, `h_pinput`), so a plain window under the
+  pointer stops the Esc menu and battle input (found by ffx-draw3d, 2026-12-04).
 - Read the camera, projection and scene-target size live each frame. Resizes, room changes, battle start, Alt+Enter
   and Widerscreen change them. The scene target is not the window size, and it is not 16:9 while Widerscreen is
   active.
