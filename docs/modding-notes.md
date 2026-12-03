@@ -86,8 +86,10 @@ Prefer a hook to a patch when a hook can do it: a hook chains with other mods; t
 - Facts so far: `g_PhyreScene` 0x00ccb9d8 (+0xdc main camera, +0x10dd0/+0x10dd4 scene target, +0x10cc
   PostProcessManager); camera +0x34 projection, +0x74 view-projection; `PostProcessManager_setNon16By9Viewport`
   0x00698750 copies the scene target to the window; swap-chain format 0x1c (`R8G8B8A8_UNORM`). Draw order within a
-  frame, depth-buffer format and direction, and matrix layout are not yet in a note; check `research/ffx/` before
-  assuming.
+  frame, the depth buffer (D24S8, standard Z cleared to 1.0) and the matrix layout are in ff33
+  `research/ffx/2026-12-03-d3d11-frame-depth-matrices.md`. To draw your own 3D into the scene, use or read the
+  `xertrov.draw3d` mod and its `docs/modding-notes.md` (render-thread callbacks, depth, MSAA, GPU timing); it
+  follows Widerscreen's wide and tall views (checked live 2026-12-03).
 
 ## 6. The window and Proton
 
