@@ -88,7 +88,7 @@ Prefer a hook to a patch when a hook can do it: a hook chains with other mods; t
   0x00698750 copies the scene target to the window; swap-chain format 0x1c (`R8G8B8A8_UNORM`). Draw order within a
   frame, the depth buffer (D24S8, standard Z cleared to 1.0) and the matrix layout are in ff33
   `research/ffx/2026-12-03-d3d11-frame-depth-matrices.md`. To draw your own 3D into the scene, use or read the
-  `xertrov.draw3d` mod and its `docs/modding-notes.md` (render-thread callbacks, depth, MSAA, GPU timing); it
+  [xertrov.draw3d](https://github.com/clankercode/ffx-draw3d) mod and its `docs/modding-notes.md` (render-thread callbacks, depth, MSAA, GPU timing); it
   follows Widerscreen's wide and tall views (checked live 2026-12-03).
 
 ## 6. The window and Proton
