@@ -148,3 +148,18 @@ Prefer a hook to a patch when a hook can do it: a hook chains with other mods; t
 - Every game fact goes in a research note with the address and a confidence: verified (seen in Ghidra or measured
   live), inferred, or web claim. Re-verify a web claim or an address from another mod before you hook it.
 - Name the build. An address is valid for Steam build 25501027 only; a patch's expected bytes catch a different one.
+
+## 12. A JIT crash under Fahrenheit alpha12 (found by ffx-draw3d, 2026-12-03)
+
+- Alpha12's Stage 0 debugger continues every first-chance exception with a code below 0xC0000000. On x86, clrjit
+  gives up on a hard full-opt compile by raising its own exception 0x02345678 and catching it, then recompiling
+  with MinOpts. Under Stage 0 that raise is continued instead, and the JIT loops into a 1 MB stack overflow on
+  whichever thread was compiling, often the render thread. Fixed upstream in eea6013 (#388, 2026-10-29), which is
+  in no release tag yet.
+- Seen with the game's x86 .NET 10.0.15 runtime: a method with two or more inlined CsWin32 COM wrapper calls
+  (`ctx->X()`, `p->Release()`) plus one in a branch, or three or more in a row, falls back to MinOpts and crashes
+  the game. Raw vtable calls through function pointers of the same shape compile fine. Widerscreen uses no
+  CsWin32 and calls through raw function pointers.
+- To check a DLL without the game: call `RuntimeHelpers.PrepareMethod` on each method with
+  `DOTNET_TieredCompilation=0`, `DOTNET_JitStdOutFile` and `DOTNET_JitDisasmSummary=1` set, then search the summary
+  for `MinOpts`. Pre-JIT the render-thread path at `init` too, so a fallback shows up at load, not mid-frame.
