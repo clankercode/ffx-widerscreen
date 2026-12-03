@@ -13,7 +13,8 @@ they go here, in `docs/api.md`, in `docs/load-order.md` or in the ff33 research 
 
 This repo holds the mod's code, its tests, the player docs (README, settings, load order, known limits), the API
 reference (`docs/api.md`), the sample mod it is written from (`samples/`) and the README's web-sized screenshots
-(`docs/images/`).
+(`docs/images/`). `docs/modding-notes.md` holds the lessons for other Fahrenheit mod authors (patches, rendering
+and threads, hook order and cost, testing, address provenance); update it when one of those rules changes here.
 Everything about the game itself lives in ff33 (`/data/projects/ff33`), which links back here as `mod/widerscreen`:
 
 - Game facts you find (addresses, which code reads which constant, per-scene results, culling, HUD placement) go in
