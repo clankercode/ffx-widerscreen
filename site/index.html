@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#121a18">
+  <meta name="theme-color" content="#101613">
   <title>Widerscreen — FINAL FANTASY X HD Remaster ultrawide mod</title>
   <meta name="description" content="See more of Spira in real-time 3D scenes, with an unstretched HUD. A fan-made mod for FINAL FANTASY X HD Remaster on Steam.">
   <link rel="canonical" href="https://widerscreen.ffx.xk.io/">
@@ -23,99 +23,163 @@
   <meta name="twitter:description" content="Ultrawide and tall-window support for FINAL FANTASY X HD Remaster on Steam, with an unstretched HUD.">
   <meta name="twitter:image" content="https://widerscreen.ffx.xk.io/img/og-image.png">
   <meta name="twitter:image:alt" content="Widerscreen: see more of Spira. A sunny view of Besaid Village in FINAL FANTASY X HD Remaster.">
+  <link rel="preload" as="image" type="image/webp" href="img/besaid.webp" fetchpriority="high">
+  <script src="journey.js" defer></script>
+  <script src="zoom.js" defer></script>
+  <script src="carousel.js" defer></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
-  <header class="mast shell">
-    <span class="brand">Widerscreen <span class="brand-note">/ FFX HD</span></span>
-    <nav aria-label="On this page">
-      <a href="#comparison">Comparison</a>
-      <a href="#features">Features</a>
-      <a href="#install">Install</a>
+  <a class="skip" href="#title">Skip to content</a>
+  <header class="mast">
+    <a class="brand" href="#besaid"><span class="aperture" aria-hidden="true"></span> Widerscreen</a>
+    <span class="mast-sub">FINAL FANTASY X HD REMASTER</span>
+    <nav aria-label="Quick links">
+      <a class="jump" href="#comparison">Compare</a>
+      <a class="jump" href="#features">Features</a>
+      <a class="mast-install" href="#install">Install <span aria-hidden="true">↗</span></a>
     </nav>
   </header>
+  <main id="main" class="journey">
+    <div class="stage">
+      <div class="track">
+        <section class="panel hero" id="besaid" aria-labelledby="title">
+          <picture><img src="img/besaid.webp" width="5120" height="1440" fetchpriority="high" alt="A sunlit path runs past the woven huts and green slopes of Besaid Village."></picture>
+          <div class="hero-copy">
+            <p class="kicker"><span>01 / Besaid Village</span></p>
+            <h1 id="title" tabindex="-1">See more<br>of Spira.</h1>
+            <p class="lead">Widerscreen opens up FINAL FANTASY X HD Remaster for ultrawide screens and tall windows, without stretching the interface.</p>
+            <div class="actions">
+              <a class="button" href="https://github.com/clankercode/ffx-widerscreen/releases/latest">Download latest <span aria-hidden="true">↗</span></a>
+              <a class="hero-next" href="#comparison">See the difference <span aria-hidden="true">↓</span></a>
+            </div>
+            <p class="platform">Steam · Fahrenheit alpha12</p>
+          </div>
+          <button class="hero-label" type="button" data-zoom-open="besaid" aria-label="Expand the Besaid screenshot">Besaid / field capture ⤢</button>
+        </section>
 
-  <main id="main" class="shell" tabindex="-1">
-    <section class="hero" aria-labelledby="title">
-      <div class="hero-copy">
-        <p class="kicker">A mod for FINAL FANTASY X HD Remaster</p>
-        <h1 id="title">Widerscreen</h1>
-        <p class="lead">See more of Spira on ultrawide screens or in tall windows, without stretching the interface.</p>
-        <a class="button" href="https://github.com/clankercode/ffx-widerscreen/releases/latest">Download latest release <span aria-hidden="true">↗</span></a>
-        <p class="hero-platform">Steam · Fahrenheit alpha12</p>
-      </div>
-      <figure>
-        <img src="img/besaid-3440x1440.jpg" width="1500" height="628" fetchpriority="high" alt="Widerscreen shows the paths, huts and green hills around Besaid Village in a single ultrawide view.">
-        <figcaption class="shot-label"><span>Besaid Village</span><span>3440 × 1440</span></figcaption>
-      </figure>
-    </section>
+        <section class="panel plate compare" id="comparison" aria-labelledby="comparison-title" style="--entry: 4%; --arrive: 16.6667%">
+          <header class="plate-copy">
+            <p class="kicker">02 / Before &amp; after</p>
+            <h2 id="comparison-title" tabindex="-1">Same spot.<br> More to see.</h2>
+            <p class="lead">Two shots from the same save on Djose Highroad. The camera keeps the same vertical view. The wide frame adds cliffs and water on either side.</p>
+            <p class="compare-key"><span class="key-stock">Stock 16:9</span><span class="key-wide">Widerscreen</span></p>
+          </header>
+          <div class="plate-media comparison-media">
+            <figure class="stock">
+              <picture data-zoom="djose-stock"><img src="img/djose-stock.webp" width="2560" height="1440" loading="lazy" decoding="async" alt="Without Widerscreen, the same cliff road and save sphere framed tightly at 16:9."></picture>
+              <figcaption><span>Djose Highroad</span><span>Stock · 2560 × 1440</span></figcaption>
+            </figure>
+            <figure class="wide">
+              <div class="compare-frame">
+                <picture data-zoom="djose"><img src="img/djose.webp" width="3440" height="1440" loading="lazy" decoding="async" alt="Widerscreen shows more of Djose Highroad’s cliff face and the water beyond the save sphere."></picture>
+                <div class="stock-window" aria-hidden="true"></div>
+              </div>
+              <figcaption><span>Djose Highroad</span><span>Widerscreen capture</span></figcaption>
+            </figure>
+          </div>
+        </section>
 
-    <section id="comparison" class="chapter" aria-labelledby="comparison-title">
-      <header class="chapter-head">
-        <div>
-          <p class="kicker">01 / Before &amp; after</p>
-          <h2 id="comparison-title">Same spot. More to see.</h2>
-        </div>
-        <p>Both shots are from the same save on Djose Highroad. The vertical framing stays the same; the wide view adds more cliff and water at the sides.</p>
-      </header>
-      <div class="comparison">
-        <figure>
-          <img src="img/djose-stock-1920x1080.jpg" width="1191" height="670" loading="lazy" decoding="async" alt="Stock view of Tidus and the save sphere, framed tightly by the cliffs on Djose Highroad.">
-          <figcaption class="shot-label"><span>Stock game</span><span>1920 × 1080</span></figcaption>
-        </figure>
-        <figure>
-          <img src="img/djose-3440x1440.jpg" width="1600" height="670" loading="lazy" decoding="async" alt="The same view with Widerscreen reveals more of the cliffs to the left and more water to the right.">
-          <figcaption class="shot-label"><span>Widerscreen</span><span>3440 × 1440</span></figcaption>
-        </figure>
-      </div>
-    </section>
+        <section class="panel plate battle" id="battle" aria-labelledby="battle-title" style="--entry: 22%; --arrive: 33.3333%">
+          <header class="plate-copy">
+            <p class="kicker">03 / Battle HUD</p>
+            <h2 id="battle-title" tabindex="-1">Room to fight.</h2>
+            <p class="lead">Commands move left; party status and turn order move right. Text and menus keep their original shape, and damage numbers stay on their targets.</p>
+          </header>
+          <figure class="plate-media">
+            <picture data-zoom="macalania"><img src="img/macalania.webp" width="3440" height="1440" loading="lazy" decoding="async" alt="A battle on Macalania Road with commands at lower left, party status at lower right and turn order at upper right."></picture>
+            <figcaption><span>Macalania Road</span><span>Unstretched HUD</span></figcaption>
+          </figure>
+        </section>
 
-    <section id="features" class="chapter" aria-labelledby="features-title">
-      <header class="chapter-head">
-        <div>
-          <p class="kicker">02 / In play</p>
-          <h2 id="features-title">Room for the game.</h2>
-        </div>
-        <p>Fields, battles and in-engine story scenes expand. Pre-rendered rooms, movies, the Sphere Grid and loading screens keep their original 16:9 framing.</p>
-      </header>
-      <ul class="features">
-        <li><h3>Wider or taller views</h3><p>Wide windows show more at the sides. Tall windows show more above and below.</p></li>
-        <li><h3>An unstretched HUD</h3><p>Text, menus and HUD keep their shape. HUD groups can move toward the edges.</p></li>
-        <li><h3>Flexible window size</h3><p>Resize in Windowed mode, or press Alt+Enter to toggle between Windowed and your last full-screen mode.</p></li>
-      </ul>
-      <div class="gallery">
-        <figure>
-          <img src="img/macalania-3440x1440.jpg" width="1600" height="670" loading="lazy" decoding="async" alt="A battle on Macalania Road with commands at the lower left, party status at the lower right and turn order at the upper right.">
-          <figcaption class="shot-label"><span>Macalania Road · Battle HUD</span><span>3440 × 1440</span></figcaption>
-        </figure>
-        <figure>
-          <img src="img/miihen-5120x1440.jpg" width="1600" height="450" loading="lazy" decoding="async" alt="Mi’ihen Highroad at 32:9, with the path and rolling hills visible far to either side of Tidus.">
-          <figcaption class="shot-label"><span>Mi’ihen Highroad · 32:9</span><span>5120 × 1440</span></figcaption>
-        </figure>
-      </div>
-    </section>
+        <section class="panel plate superwide" id="superwide" aria-labelledby="superwide-title" style="--entry: 39%; --arrive: 50%">
+          <header class="plate-copy">
+            <p class="kicker">04 / Super ultrawide</p>
+            <h2 id="superwide-title" tabindex="-1">Spira at <em>32:9.</em></h2>
+            <p class="lead">On Mi’ihen Highroad, the hills and road continue into the added view. The whole 32:9 shot is shown here, even if your screen is narrower.</p>
+          </header>
+          <figure class="plate-media">
+            <picture data-zoom="miihen"><img src="img/miihen.webp" width="5120" height="1440" loading="lazy" decoding="async" alt="Tidus stands on Mi’ihen Highroad with the open road and rolling hills extending far to either side."></picture>
+            <figcaption><span>Mi’ihen Highroad · South End</span><span>5120 × 1440 original</span></figcaption>
+          </figure>
+        </section>
 
-    <section id="install" class="chapter install" aria-labelledby="install-title">
-      <div>
-        <p class="kicker">03 / Setup</p>
-        <h2 id="install-title">Install Widerscreen.</h2>
-        <p>For FINAL FANTASY X HD Remaster on Steam, build <span class="numeral">25501027</span>. FFX-2 is not supported. Tested on Linux with Steam Proton; native Windows is untested.</p>
-        <p><a href="https://github.com/clankercode/ffx-widerscreen#settings">README settings</a> &nbsp;·&nbsp; <a href="https://github.com/clankercode/ffx-widerscreen#known-limits">Known limits</a></p>
+        <section class="panel plate story" id="story" aria-labelledby="story-title" style="--entry: 55%; --arrive: 66.6667%">
+          <header class="plate-copy">
+            <p class="kicker">05 / In-engine story</p>
+            <h2 id="story-title" tabindex="-1">The scene opens up.</h2>
+            <p class="lead">Real-time story scenes get the wider view, too. Subtitles stay centered. Pre-rendered movies keep their original framing.</p>
+          </header>
+          <figure class="plate-media">
+            <picture data-zoom="event"><img src="img/event.webp" width="3440" height="1440" loading="lazy" decoding="async" alt="Tidus sits on a bed in the dim Crusaders Lodge; the game subtitle sits near the center of the frame."></picture>
+            <figcaption><span>Crusaders Lodge · Besaid</span><span>In-engine event</span></figcaption>
+          </figure>
+        </section>
+
+        <section class="panel text-panel features" id="features" aria-labelledby="features-title" style="--entry: 72%; --arrive: 83.3333%">
+          <header class="text-intro panel-copy">
+            <p class="kicker">06 / What changes</p>
+            <h2 id="features-title" tabindex="-1">Your screen.<br>Your shape.</h2>
+            <p class="lead">Fields, battles and in-engine story scenes follow the shape of the window. Not everything should.</p>
+            <a class="text-link" href="https://github.com/clankercode/ffx-widerscreen#known-limits">Read the known limits <span aria-hidden="true">↗</span></a>
+          </header>
+          <div class="carousel" role="group" aria-roledescription="carousel" aria-label="Square-window screenshots" tabindex="0">
+            <div class="slides">
+              <figure class="slide" role="group" aria-roledescription="slide" aria-label="1 of 3">
+                <picture data-zoom="battle-1x1"><img src="img/battle-1x1.webp" width="1440" height="1440" loading="lazy" decoding="async" alt="A battle in a square 1440 by 1440 window: the scene shows more above and below, with the HUD kept at its normal size."></picture>
+                <figcaption><span>Battle · 1:1 window</span><span>1440 × 1440</span></figcaption>
+              </figure>
+              <figure class="slide" role="group" aria-roledescription="slide" aria-label="2 of 3">
+                <picture data-zoom="overworld-1x1"><img src="img/overworld-1x1.webp" width="1440" height="1440" loading="lazy" decoding="async" alt="A field in a square 1440 by 1440 window, showing more sky and ground than the stock view."></picture>
+                <figcaption><span>Overworld · 1:1 window</span><span>1440 × 1440</span></figcaption>
+              </figure>
+              <figure class="slide" role="group" aria-roledescription="slide" aria-label="3 of 3">
+                <picture data-zoom="blitz-1x1"><img src="img/blitz-1x1.webp" width="1440" height="1440" loading="lazy" decoding="async" alt="A blitzball match in a square 1440 by 1440 window."></picture>
+                <figcaption><span>Blitzball too. If that’s your thing</span><span>1440 × 1440</span></figcaption>
+              </figure>
+            </div>
+            <button class="car-btn car-prev" type="button" aria-label="Previous screenshot">‹</button>
+            <button class="car-btn car-next" type="button" aria-label="Next screenshot">›</button>
+          </div>
+          <ul class="feature-list">
+            <li><h3>Wider or taller views</h3><p>Wide windows reveal more on the sides; tall windows reveal more above and below. Borderless and fullscreen start at the monitor’s size.</p></li>
+            <li><h3>UI that holds its shape</h3><p>HUD groups can move toward the edges without stretching. Pre-rendered rooms, movies, the Sphere Grid and loading screens keep their original 16:9 framing.</p></li>
+            <li><h3>Full-width effects</h3><p>Menu dimming and flashback filters reach the edges. The mod also guards against the game’s Video page crash at unlisted resolutions.</p></li>
+            <li><h3>Resizable window</h3><p>Drag the window’s frame or maximize it. Press Alt+Enter to switch between windowed and your last full-screen mode.</p></li>
+          </ul>
+        </section>
+
+        <section class="panel text-panel install" id="install" aria-labelledby="install-title" style="--entry: 89%; --arrive: 100%">
+          <header class="text-intro panel-copy">
+            <p class="kicker">07 / Setup</p>
+            <h2 id="install-title" tabindex="-1">Install<br>Widerscreen.</h2>
+            <p class="lead">For FINAL FANTASY X HD Remaster on Steam, build <span class="platform">25501027</span>. FFX-2 is not supported. Tested on Linux with Steam Proton; native Windows is untested.</p>
+            <a class="button" href="https://github.com/clankercode/ffx-widerscreen/releases/latest">Download latest <span aria-hidden="true">↗</span></a>
+          </header>
+          <ol class="steps">
+            <li><h3>Install Fahrenheit alpha12</h3><p>Get <a href="https://github.com/fahrenheit-crew/fahrenheit/releases/tag/v1.0.0-alpha12">Fahrenheit v1.0.0-alpha12</a> and the .NET 10 runtime (x86 and x64). Follow the <a href="https://github.com/fahrenheit-crew/fahrenheit/blob/main/docs/guides/guide-install.md">installation guide</a>, using .NET 10 instead of the newer runtime it names.</p></li>
+            <li><h3>Add the mod</h3><p>Download <code>xertrov.widerscreen-&lt;version&gt;.zip</code>, not the sample zip. Extract the <code>xertrov.widerscreen</code> folder into Fahrenheit’s <code>mods/</code> folder.</p></li>
+            <li><h3>Set the load order and launch</h3><p>Add <code>xertrov.widerscreen</code> on its own line near the top of <code>mods/loadorder</code>, above other mods. Start FFX through Fahrenheit and pick Borderless or Fullscreen in Video settings, or press Alt+Enter during play.</p></li>
+          </ol>
+          <footer class="footer">
+            <nav aria-label="Project links"><a href="https://github.com/clankercode/ffx-widerscreen">GitHub repository</a><a href="https://github.com/clankercode/ffx-widerscreen#settings">README settings</a><a href="https://github.com/clankercode/ffx-widerscreen/issues">Report an issue</a></nav>
+            <p>Fan-made, not affiliated with Square Enix. Widerscreen’s own code is released under <a href="https://github.com/clankercode/ffx-widerscreen/blob/main/LICENSE">the Unlicense</a>.</p>
+          </footer>
+        </section>
       </div>
-      <ol class="steps">
-        <li><h3>Install Fahrenheit alpha12</h3><p>Get <a href="https://github.com/fahrenheit-crew/fahrenheit/releases/tag/v1.0.0-alpha12">Fahrenheit v1.0.0-alpha12</a> and the .NET 10 runtime (x86 and x64). Follow the <a href="https://github.com/fahrenheit-crew/fahrenheit/blob/main/docs/guides/guide-install.md">Fahrenheit installation guide</a>, using .NET 10 rather than the newer runtime named there.</p></li>
-        <li><h3>Add the mod</h3><p>From the <a href="https://github.com/clankercode/ffx-widerscreen/releases/latest">latest release</a>, download <code>xertrov.widerscreen-&lt;version&gt;.zip</code>, not the sample zip. Extract the <code>xertrov.widerscreen</code> folder into Fahrenheit’s <code>mods/</code> folder.</p></li>
-        <li><h3>Set the load order and launch</h3><p>Add <code>xertrov.widerscreen</code> on its own line near the top of <code>mods/loadorder</code>, above other mods. Start FFX through Fahrenheit and pick Borderless or Fullscreen in the game’s Video settings, or press Alt+Enter during play.</p></li>
-      </ol>
-    </section>
+      <nav class="chapter-rail" aria-label="Chapters">
+        <div class="progress" aria-hidden="true"><span></span></div>
+        <ol>
+          <li><a href="#besaid"><small>01</small> Besaid</a></li>
+          <li><a href="#comparison"><small>02</small> Compare</a></li>
+          <li><a href="#battle"><small>03</small> Battle HUD</a></li>
+          <li><a href="#superwide"><small>04</small> 32:9</a></li>
+          <li><a href="#story"><small>05</small> Story</a></li>
+          <li><a href="#features"><small>06</small> Features</a></li>
+          <li><a href="#install"><small>07</small> Install</a></li>
+        </ol>
+        <span class="scroll-hint" aria-hidden="true">Scroll to explore ↓</span>
+      </nav>
+    </div>
   </main>
-
-  <footer class="footer shell">
-    <p>Fan-made, not affiliated with Square Enix. Widerscreen’s own code is released under <a href="https://github.com/clankercode/ffx-widerscreen/blob/main/LICENSE">the Unlicense</a>.</p>
-    <nav aria-label="Project links">
-      <a href="https://github.com/clankercode/ffx-widerscreen">GitHub repository</a>
-      <a href="https://github.com/clankercode/ffx-widerscreen/issues">Report an issue</a>
-    </nav>
-  </footer>
 </body>
 </html>
