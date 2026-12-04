@@ -25,6 +25,7 @@
   <meta name="twitter:image:alt" content="Widerscreen: see more of Spira. A sunny view of Besaid Village in FINAL FANTASY X HD Remaster.">
   <link rel="preload" as="image" type="image/avif" imagesrcset="img/besaid-640.avif 640w, img/besaid-1280.avif 1280w, img/besaid-2560.avif 2560w, img/besaid-3440.avif 3440w, img/besaid-5120.avif 5120w" imagesizes="(min-width: 1100px) and (min-height: 700px) and (min-aspect-ratio: 3/2) max(100vw, 235vh), 100vw" fetchpriority="high">
   <script src="journey.js" defer></script>
+  <script src="zoom.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#title">Skip to content</a>
@@ -56,7 +57,7 @@
             </div>
             <p class="platform">Steam · Fahrenheit alpha12</p>
           </div>
-          <p class="hero-label" aria-hidden="true">BESAID / FIELD CAPTURE</p>
+          <button class="hero-label" type="button" data-zoom-open="besaid-3440" aria-label="Expand the Besaid screenshot">Besaid / field capture ⤢</button>
         </section>
 
         <section class="panel plate compare" id="comparison" aria-labelledby="comparison-title" style="--entry: 4%; --arrive: 16.6667%">
@@ -68,22 +69,19 @@
           </header>
           <div class="plate-media comparison-media">
             <figure class="stock">
-              <picture>
-          <source type="image/avif" srcset="img/djose-stock-640.avif 640w, img/djose-stock-1280.avif 1280w, img/djose-stock-1920.avif 1920w" sizes="(min-width: 1100px) 56vw, 100vw">
-          <source type="image/webp" srcset="img/djose-stock-640.webp 640w, img/djose-stock-1280.webp 1280w, img/djose-stock-1920.webp 1920w" sizes="(min-width: 1100px) 56vw, 100vw">
-          <img src="img/djose-stock-1920.jpg" srcset="img/djose-stock-640.jpg 640w, img/djose-stock-1280.jpg 1280w, img/djose-stock-1920.jpg 1920w" sizes="(min-width: 1100px) 56vw, 100vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Without Widerscreen, the same cliff road and save sphere framed tightly at 16:9.">
+              <picture data-zoom="djose-stock-1920">
+          <source type="image/avif" srcset="img/djose-stock-640.avif 640w, img/djose-stock-1280.avif 1280w, img/djose-stock-1920.avif 1920w" sizes="(min-aspect-ratio: 1/1) 48vw, 100vw">
+          <source type="image/webp" srcset="img/djose-stock-640.webp 640w, img/djose-stock-1280.webp 1280w, img/djose-stock-1920.webp 1920w" sizes="(min-aspect-ratio: 1/1) 48vw, 100vw">
+          <img src="img/djose-stock-1920.jpg" srcset="img/djose-stock-640.jpg 640w, img/djose-stock-1280.jpg 1280w, img/djose-stock-1920.jpg 1920w" sizes="(min-aspect-ratio: 1/1) 48vw, 100vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Without Widerscreen, the same cliff road and save sphere framed tightly at 16:9.">
         </picture>
               <figcaption><span>Djose Highroad</span><span>Stock · 1920 × 1080</span></figcaption>
             </figure>
             <figure class="wide">
               <div class="compare-frame">
-                <picture>
-          <source type="image/avif" media="(min-width: 4000px) and (min-aspect-ratio: 3/1)" srcset="img/djose-640.avif 640w, img/djose-1280.avif 1280w, img/djose-2560.avif 2560w, img/djose-3440.avif 3440w, img/djose-5120.avif 5120w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/avif" srcset="img/djose-640.avif 640w, img/djose-1280.avif 1280w, img/djose-2560.avif 2560w, img/djose-3440.avif 3440w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/webp" media="(min-width: 4000px) and (min-aspect-ratio: 3/1)" srcset="img/djose-640.webp 640w, img/djose-1280.webp 1280w, img/djose-2560.webp 2560w, img/djose-3440.webp 3440w, img/djose-5120.webp 5120w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/webp" srcset="img/djose-640.webp 640w, img/djose-1280.webp 1280w, img/djose-2560.webp 2560w, img/djose-3440.webp 3440w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/jpeg" media="(min-width: 4000px) and (min-aspect-ratio: 3/1)" srcset="img/djose-640.jpg 640w, img/djose-1280.jpg 1280w, img/djose-2560.jpg 2560w, img/djose-3440.jpg 3440w, img/djose-5120.jpg 5120w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <img src="img/djose-3440.jpg" srcset="img/djose-640.jpg 640w, img/djose-1280.jpg 1280w, img/djose-2560.jpg 2560w, img/djose-3440.jpg 3440w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw" width="3440" height="1440" loading="lazy" decoding="async" alt="Widerscreen shows more of Djose Highroad’s cliff face and the water beyond the save sphere.">
+                <picture data-zoom="djose-3440">
+          <source type="image/avif" srcset="img/djose-640.avif 640w, img/djose-1280.avif 1280w, img/djose-2560.avif 2560w, img/djose-3440.avif 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
+          <source type="image/webp" srcset="img/djose-640.webp 640w, img/djose-1280.webp 1280w, img/djose-2560.webp 2560w, img/djose-3440.webp 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
+          <img src="img/djose-3440.jpg" srcset="img/djose-640.jpg 640w, img/djose-1280.jpg 1280w, img/djose-2560.jpg 2560w, img/djose-3440.jpg 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw" width="3440" height="1440" loading="lazy" decoding="async" alt="Widerscreen shows more of Djose Highroad’s cliff face and the water beyond the save sphere.">
         </picture>
                 <div class="stock-window" aria-hidden="true"></div>
               </div>
@@ -99,13 +97,10 @@
             <p class="lead">Commands move left; party status and turn order move right. Text and menus keep their original shape, and damage numbers stay on their targets.</p>
           </header>
           <figure class="plate-media">
-            <picture>
-          <source type="image/avif" media="(min-width: 4000px) and (min-aspect-ratio: 3/1)" srcset="img/macalania-640.avif 640w, img/macalania-1280.avif 1280w, img/macalania-2560.avif 2560w, img/macalania-3440.avif 3440w, img/macalania-5120.avif 5120w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/avif" srcset="img/macalania-640.avif 640w, img/macalania-1280.avif 1280w, img/macalania-2560.avif 2560w, img/macalania-3440.avif 3440w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/webp" media="(min-width: 4000px) and (min-aspect-ratio: 3/1)" srcset="img/macalania-640.webp 640w, img/macalania-1280.webp 1280w, img/macalania-2560.webp 2560w, img/macalania-3440.webp 3440w, img/macalania-5120.webp 5120w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/webp" srcset="img/macalania-640.webp 640w, img/macalania-1280.webp 1280w, img/macalania-2560.webp 2560w, img/macalania-3440.webp 3440w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/jpeg" media="(min-width: 4000px) and (min-aspect-ratio: 3/1)" srcset="img/macalania-640.jpg 640w, img/macalania-1280.jpg 1280w, img/macalania-2560.jpg 2560w, img/macalania-3440.jpg 3440w, img/macalania-5120.jpg 5120w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <img src="img/macalania-3440.jpg" srcset="img/macalania-640.jpg 640w, img/macalania-1280.jpg 1280w, img/macalania-2560.jpg 2560w, img/macalania-3440.jpg 3440w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw" width="3440" height="1440" loading="lazy" decoding="async" alt="A battle on Macalania Road with commands at lower left, party status at lower right and turn order at upper right.">
+            <picture data-zoom="macalania-3440">
+          <source type="image/avif" srcset="img/macalania-640.avif 640w, img/macalania-1280.avif 1280w, img/macalania-2560.avif 2560w, img/macalania-3440.avif 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
+          <source type="image/webp" srcset="img/macalania-640.webp 640w, img/macalania-1280.webp 1280w, img/macalania-2560.webp 2560w, img/macalania-3440.webp 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
+          <img src="img/macalania-3440.jpg" srcset="img/macalania-640.jpg 640w, img/macalania-1280.jpg 1280w, img/macalania-2560.jpg 2560w, img/macalania-3440.jpg 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw" width="3440" height="1440" loading="lazy" decoding="async" alt="A battle on Macalania Road with commands at lower left, party status at lower right and turn order at upper right.">
         </picture>
             <figcaption><span>Macalania Road</span><span>Unstretched HUD</span></figcaption>
           </figure>
@@ -118,10 +113,10 @@
             <p class="lead">On Mi’ihen Highroad, the hills and road continue into the added view. The whole 32:9 shot is shown here, even if your screen is narrower.</p>
           </header>
           <figure class="plate-media">
-            <picture>
-          <source type="image/avif" srcset="img/miihen-640.avif 640w, img/miihen-1280.avif 1280w, img/miihen-2560.avif 2560w, img/miihen-3440.avif 3440w, img/miihen-5120.avif 5120w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/webp" srcset="img/miihen-640.webp 640w, img/miihen-1280.webp 1280w, img/miihen-2560.webp 2560w, img/miihen-3440.webp 3440w, img/miihen-5120.webp 5120w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <img src="img/miihen-5120.jpg" srcset="img/miihen-640.jpg 640w, img/miihen-1280.jpg 1280w, img/miihen-2560.jpg 2560w, img/miihen-3440.jpg 3440w, img/miihen-5120.jpg 5120w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw" width="5120" height="1440" loading="lazy" decoding="async" alt="Tidus stands on Mi’ihen Highroad with the open road and rolling hills extending far to either side.">
+            <picture data-zoom="miihen-5120">
+          <source type="image/avif" srcset="img/miihen-640.avif 640w, img/miihen-1280.avif 1280w, img/miihen-2560.avif 2560w, img/miihen-3440.avif 3440w, img/miihen-5120.avif 5120w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
+          <source type="image/webp" srcset="img/miihen-640.webp 640w, img/miihen-1280.webp 1280w, img/miihen-2560.webp 2560w, img/miihen-3440.webp 3440w, img/miihen-5120.webp 5120w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
+          <img src="img/miihen-5120.jpg" srcset="img/miihen-640.jpg 640w, img/miihen-1280.jpg 1280w, img/miihen-2560.jpg 2560w, img/miihen-3440.jpg 3440w, img/miihen-5120.jpg 5120w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw" width="5120" height="1440" loading="lazy" decoding="async" alt="Tidus stands on Mi’ihen Highroad with the open road and rolling hills extending far to either side.">
         </picture>
             <figcaption><span>Mi’ihen Highroad · South End</span><span>5120 × 1440 original</span></figcaption>
           </figure>
@@ -134,13 +129,10 @@
             <p class="lead">Real-time story scenes get the wider view, too. Subtitles stay centered. Pre-rendered movies keep their original framing.</p>
           </header>
           <figure class="plate-media">
-            <picture>
-          <source type="image/avif" media="(min-width: 4000px) and (min-aspect-ratio: 3/1)" srcset="img/event-640.avif 640w, img/event-1280.avif 1280w, img/event-2560.avif 2560w, img/event-3440.avif 3440w, img/event-5120.avif 5120w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/avif" srcset="img/event-640.avif 640w, img/event-1280.avif 1280w, img/event-2560.avif 2560w, img/event-3440.avif 3440w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/webp" media="(min-width: 4000px) and (min-aspect-ratio: 3/1)" srcset="img/event-640.webp 640w, img/event-1280.webp 1280w, img/event-2560.webp 2560w, img/event-3440.webp 3440w, img/event-5120.webp 5120w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/webp" srcset="img/event-640.webp 640w, img/event-1280.webp 1280w, img/event-2560.webp 2560w, img/event-3440.webp 3440w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <source type="image/jpeg" media="(min-width: 4000px) and (min-aspect-ratio: 3/1)" srcset="img/event-640.jpg 640w, img/event-1280.jpg 1280w, img/event-2560.jpg 2560w, img/event-3440.jpg 3440w, img/event-5120.jpg 5120w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw">
-          <img src="img/event-3440.jpg" srcset="img/event-640.jpg 640w, img/event-1280.jpg 1280w, img/event-2560.jpg 2560w, img/event-3440.jpg 3440w" sizes="(min-width: 1700px) and (min-aspect-ratio: 2/1) 78vw, 100vw" width="3440" height="1440" loading="lazy" decoding="async" alt="Tidus sits on a bed in the dim Crusaders Lodge; the game subtitle sits near the center of the frame.">
+            <picture data-zoom="event-3440">
+          <source type="image/avif" srcset="img/event-640.avif 640w, img/event-1280.avif 1280w, img/event-2560.avif 2560w, img/event-3440.avif 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
+          <source type="image/webp" srcset="img/event-640.webp 640w, img/event-1280.webp 1280w, img/event-2560.webp 2560w, img/event-3440.webp 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
+          <img src="img/event-3440.jpg" srcset="img/event-640.jpg 640w, img/event-1280.jpg 1280w, img/event-2560.jpg 2560w, img/event-3440.jpg 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw" width="3440" height="1440" loading="lazy" decoding="async" alt="Tidus sits on a bed in the dim Crusaders Lodge; the game subtitle sits near the center of the frame.">
         </picture>
             <figcaption><span>Crusaders Lodge · Besaid</span><span>In-engine event</span></figcaption>
           </figure>

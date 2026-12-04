@@ -4,7 +4,7 @@
   const stage = document.querySelector('.stage');
   const panels = [...track.children];
   const links = [...document.querySelectorAll('.chapter-rail a')];
-  const eligible = matchMedia('(prefers-reduced-motion: no-preference) and (min-aspect-ratio: 1/1)');
+  const eligible = matchMedia('(prefers-reduced-motion: no-preference) and (min-aspect-ratio: 1/1) and (min-height: 500px)');
   const nativeTimeline = CSS.supports('animation-timeline', 'scroll(root block)') && CSS.supports('animation-range', '4% 16%');
   const clamp = (value, max = 1) => Math.max(0, Math.min(value, max));
   let width = 0;
