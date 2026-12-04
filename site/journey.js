@@ -4,8 +4,7 @@
   const stage = document.querySelector('.stage');
   const panels = [...track.children];
   const links = [...document.querySelectorAll('.chapter-rail a')];
-  const eligible = matchMedia('(prefers-reduced-motion: no-preference) and (min-width: 1100px) and (min-height: 700px) and (min-aspect-ratio: 3/2)');
-  const shallow = matchMedia('(min-aspect-ratio: 2/1) and (max-height: 899px)');
+  const eligible = matchMedia('(prefers-reduced-motion: no-preference) and (min-aspect-ratio: 1/1)');
   const nativeTimeline = CSS.supports('animation-timeline', 'scroll(root block)') && CSS.supports('animation-range', '4% 16%');
   const clamp = (value, max = 1) => Math.max(0, Math.min(value, max));
   let width = 0;
@@ -61,7 +60,7 @@
     const oldWidth = width;
     const position = oldWidth ? clamp(window.scrollY / oldWidth, panels.length - 1) : null;
     const focused = document.activeElement.closest('.panel');
-    if (!eligible.matches || shallow.matches) {
+    if (!eligible.matches) {
       if (!oldWidth) return;
       root.removeAttribute('data-journey');
       width = travel = 0;
