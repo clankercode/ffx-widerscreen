@@ -23,9 +23,10 @@
   <meta name="twitter:description" content="Ultrawide and tall-window support for FINAL FANTASY X HD Remaster on Steam, with an unstretched HUD.">
   <meta name="twitter:image" content="https://widerscreen.ffx.xk.io/img/og-image.png">
   <meta name="twitter:image:alt" content="Widerscreen: see more of Spira. A sunny view of Besaid Village in FINAL FANTASY X HD Remaster.">
-  <link rel="preload" as="image" type="image/avif" imagesrcset="img/besaid-640.avif 640w, img/besaid-1280.avif 1280w, img/besaid-2560.avif 2560w, img/besaid-3440.avif 3440w, img/besaid-5120.avif 5120w" imagesizes="(min-width: 1100px) and (min-height: 700px) and (min-aspect-ratio: 3/2) max(100vw, 235vh), 100vw" fetchpriority="high">
+  <link rel="preload" as="image" type="image/webp" href="img/besaid.webp" fetchpriority="high">
   <script src="journey.js" defer></script>
   <script src="zoom.js" defer></script>
+  <script src="carousel.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#title">Skip to content</a>
@@ -42,11 +43,7 @@
     <div class="stage">
       <div class="track">
         <section class="panel hero" id="besaid" aria-labelledby="title">
-          <picture>
-          <source type="image/avif" srcset="img/besaid-640.avif 640w, img/besaid-1280.avif 1280w, img/besaid-2560.avif 2560w, img/besaid-3440.avif 3440w, img/besaid-5120.avif 5120w" sizes="(min-width: 1100px) and (min-height: 700px) and (min-aspect-ratio: 3/2) max(100vw, 235vh), 100vw">
-          <source type="image/webp" srcset="img/besaid-640.webp 640w, img/besaid-1280.webp 1280w, img/besaid-2560.webp 2560w, img/besaid-3440.webp 3440w, img/besaid-5120.webp 5120w" sizes="(min-width: 1100px) and (min-height: 700px) and (min-aspect-ratio: 3/2) max(100vw, 235vh), 100vw">
-          <img src="img/besaid-3440.jpg" srcset="img/besaid-640.jpg 640w, img/besaid-1280.jpg 1280w, img/besaid-2560.jpg 2560w, img/besaid-3440.jpg 3440w, img/besaid-5120.jpg 5120w" sizes="(min-width: 1100px) and (min-height: 700px) and (min-aspect-ratio: 3/2) max(100vw, 235vh), 100vw" width="3440" height="1440" fetchpriority="high" alt="A sunlit path runs past the woven huts and green slopes of Besaid Village.">
-        </picture>
+          <picture><img src="img/besaid.webp" width="5120" height="1440" fetchpriority="high" alt="A sunlit path runs past the woven huts and green slopes of Besaid Village."></picture>
           <div class="hero-copy">
             <p class="kicker"><span>01 / Besaid Village</span></p>
             <h1 id="title" tabindex="-1">See more<br>of Spira.</h1>
@@ -57,7 +54,7 @@
             </div>
             <p class="platform">Steam · Fahrenheit alpha12</p>
           </div>
-          <button class="hero-label" type="button" data-zoom-open="besaid-3440" aria-label="Expand the Besaid screenshot">Besaid / field capture ⤢</button>
+          <button class="hero-label" type="button" data-zoom-open="besaid" aria-label="Expand the Besaid screenshot">Besaid / field capture ⤢</button>
         </section>
 
         <section class="panel plate compare" id="comparison" aria-labelledby="comparison-title" style="--entry: 4%; --arrive: 16.6667%">
@@ -69,20 +66,12 @@
           </header>
           <div class="plate-media comparison-media">
             <figure class="stock">
-              <picture data-zoom="djose-stock-1920">
-          <source type="image/avif" srcset="img/djose-stock-640.avif 640w, img/djose-stock-1280.avif 1280w, img/djose-stock-1920.avif 1920w" sizes="(min-aspect-ratio: 1/1) 48vw, 100vw">
-          <source type="image/webp" srcset="img/djose-stock-640.webp 640w, img/djose-stock-1280.webp 1280w, img/djose-stock-1920.webp 1920w" sizes="(min-aspect-ratio: 1/1) 48vw, 100vw">
-          <img src="img/djose-stock-1920.jpg" srcset="img/djose-stock-640.jpg 640w, img/djose-stock-1280.jpg 1280w, img/djose-stock-1920.jpg 1920w" sizes="(min-aspect-ratio: 1/1) 48vw, 100vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Without Widerscreen, the same cliff road and save sphere framed tightly at 16:9.">
-        </picture>
+              <picture data-zoom="djose-stock"><img src="img/djose-stock.webp" width="1920" height="1080" loading="lazy" decoding="async" alt="Without Widerscreen, the same cliff road and save sphere framed tightly at 16:9."></picture>
               <figcaption><span>Djose Highroad</span><span>Stock · 1920 × 1080</span></figcaption>
             </figure>
             <figure class="wide">
               <div class="compare-frame">
-                <picture data-zoom="djose-3440">
-          <source type="image/avif" srcset="img/djose-640.avif 640w, img/djose-1280.avif 1280w, img/djose-2560.avif 2560w, img/djose-3440.avif 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
-          <source type="image/webp" srcset="img/djose-640.webp 640w, img/djose-1280.webp 1280w, img/djose-2560.webp 2560w, img/djose-3440.webp 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
-          <img src="img/djose-3440.jpg" srcset="img/djose-640.jpg 640w, img/djose-1280.jpg 1280w, img/djose-2560.jpg 2560w, img/djose-3440.jpg 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw" width="3440" height="1440" loading="lazy" decoding="async" alt="Widerscreen shows more of Djose Highroad’s cliff face and the water beyond the save sphere.">
-        </picture>
+                <picture data-zoom="djose"><img src="img/djose.webp" width="3440" height="1440" loading="lazy" decoding="async" alt="Widerscreen shows more of Djose Highroad’s cliff face and the water beyond the save sphere."></picture>
                 <div class="stock-window" aria-hidden="true"></div>
               </div>
               <figcaption><span>Djose Highroad</span><span>Widerscreen capture</span></figcaption>
@@ -97,11 +86,7 @@
             <p class="lead">Commands move left; party status and turn order move right. Text and menus keep their original shape, and damage numbers stay on their targets.</p>
           </header>
           <figure class="plate-media">
-            <picture data-zoom="macalania-3440">
-          <source type="image/avif" srcset="img/macalania-640.avif 640w, img/macalania-1280.avif 1280w, img/macalania-2560.avif 2560w, img/macalania-3440.avif 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
-          <source type="image/webp" srcset="img/macalania-640.webp 640w, img/macalania-1280.webp 1280w, img/macalania-2560.webp 2560w, img/macalania-3440.webp 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
-          <img src="img/macalania-3440.jpg" srcset="img/macalania-640.jpg 640w, img/macalania-1280.jpg 1280w, img/macalania-2560.jpg 2560w, img/macalania-3440.jpg 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw" width="3440" height="1440" loading="lazy" decoding="async" alt="A battle on Macalania Road with commands at lower left, party status at lower right and turn order at upper right.">
-        </picture>
+            <picture data-zoom="macalania"><img src="img/macalania.webp" width="3440" height="1440" loading="lazy" decoding="async" alt="A battle on Macalania Road with commands at lower left, party status at lower right and turn order at upper right."></picture>
             <figcaption><span>Macalania Road</span><span>Unstretched HUD</span></figcaption>
           </figure>
         </section>
@@ -113,11 +98,7 @@
             <p class="lead">On Mi’ihen Highroad, the hills and road continue into the added view. The whole 32:9 shot is shown here, even if your screen is narrower.</p>
           </header>
           <figure class="plate-media">
-            <picture data-zoom="miihen-5120">
-          <source type="image/avif" srcset="img/miihen-640.avif 640w, img/miihen-1280.avif 1280w, img/miihen-2560.avif 2560w, img/miihen-3440.avif 3440w, img/miihen-5120.avif 5120w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
-          <source type="image/webp" srcset="img/miihen-640.webp 640w, img/miihen-1280.webp 1280w, img/miihen-2560.webp 2560w, img/miihen-3440.webp 3440w, img/miihen-5120.webp 5120w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
-          <img src="img/miihen-5120.jpg" srcset="img/miihen-640.jpg 640w, img/miihen-1280.jpg 1280w, img/miihen-2560.jpg 2560w, img/miihen-3440.jpg 3440w, img/miihen-5120.jpg 5120w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw" width="5120" height="1440" loading="lazy" decoding="async" alt="Tidus stands on Mi’ihen Highroad with the open road and rolling hills extending far to either side.">
-        </picture>
+            <picture data-zoom="miihen"><img src="img/miihen.webp" width="5120" height="1440" loading="lazy" decoding="async" alt="Tidus stands on Mi’ihen Highroad with the open road and rolling hills extending far to either side."></picture>
             <figcaption><span>Mi’ihen Highroad · South End</span><span>5120 × 1440 original</span></figcaption>
           </figure>
         </section>
@@ -129,11 +110,7 @@
             <p class="lead">Real-time story scenes get the wider view, too. Subtitles stay centered. Pre-rendered movies keep their original framing.</p>
           </header>
           <figure class="plate-media">
-            <picture data-zoom="event-3440">
-          <source type="image/avif" srcset="img/event-640.avif 640w, img/event-1280.avif 1280w, img/event-2560.avif 2560w, img/event-3440.avif 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
-          <source type="image/webp" srcset="img/event-640.webp 640w, img/event-1280.webp 1280w, img/event-2560.webp 2560w, img/event-3440.webp 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw">
-          <img src="img/event-3440.jpg" srcset="img/event-640.jpg 640w, img/event-1280.jpg 1280w, img/event-2560.jpg 2560w, img/event-3440.jpg 3440w" sizes="(min-aspect-ratio: 1/1) 68vw, 100vw" width="3440" height="1440" loading="lazy" decoding="async" alt="Tidus sits on a bed in the dim Crusaders Lodge; the game subtitle sits near the center of the frame.">
-        </picture>
+            <picture data-zoom="event"><img src="img/event.webp" width="3440" height="1440" loading="lazy" decoding="async" alt="Tidus sits on a bed in the dim Crusaders Lodge; the game subtitle sits near the center of the frame."></picture>
             <figcaption><span>Crusaders Lodge · Besaid</span><span>In-engine event</span></figcaption>
           </figure>
         </section>
@@ -145,11 +122,29 @@
             <p class="lead">Fields, battles and in-engine story scenes follow the shape of the window. Not everything should.</p>
             <a class="text-link" href="https://github.com/clankercode/ffx-widerscreen#known-limits">Read the known limits <span aria-hidden="true">↗</span></a>
           </header>
+          <div class="carousel" role="group" aria-roledescription="carousel" aria-label="Square-window screenshots" tabindex="0">
+            <div class="slides">
+              <figure class="slide" role="group" aria-roledescription="slide" aria-label="1 of 3">
+                <picture data-zoom="battle-1x1"><img src="img/battle-1x1.webp" width="1440" height="1440" loading="lazy" decoding="async" alt="A battle in a square 1440 by 1440 window: the scene shows more above and below, with the HUD kept at its normal size."></picture>
+                <figcaption><span>Battle · 1:1 window</span><span>1440 × 1440</span></figcaption>
+              </figure>
+              <figure class="slide" role="group" aria-roledescription="slide" aria-label="2 of 3">
+                <picture data-zoom="overworld-1x1"><img src="img/overworld-1x1.webp" width="1440" height="1440" loading="lazy" decoding="async" alt="A field in a square 1440 by 1440 window, showing more sky and ground than the stock view."></picture>
+                <figcaption><span>Overworld · 1:1 window</span><span>1440 × 1440</span></figcaption>
+              </figure>
+              <figure class="slide" role="group" aria-roledescription="slide" aria-label="3 of 3">
+                <picture data-zoom="blitz-1x1"><img src="img/blitz-1x1.webp" width="1440" height="1440" loading="lazy" decoding="async" alt="A blitzball match in a square 1440 by 1440 window."></picture>
+                <figcaption><span>Blitzball too. If that’s your thing</span><span>1440 × 1440</span></figcaption>
+              </figure>
+            </div>
+            <button class="car-btn car-prev" type="button" aria-label="Previous screenshot">‹</button>
+            <button class="car-btn car-next" type="button" aria-label="Next screenshot">›</button>
+          </div>
           <ul class="feature-list">
             <li><h3>Wider or taller views</h3><p>Wide windows reveal more on the sides; tall windows reveal more above and below. Borderless and fullscreen start at the monitor’s size.</p></li>
             <li><h3>UI that holds its shape</h3><p>HUD groups can move toward the edges without stretching. Pre-rendered rooms, movies, the Sphere Grid and loading screens keep their original 16:9 framing.</p></li>
-            <li><h3>A window you can resize</h3><p>Drag the window’s frame or maximize it. Press Alt+Enter to switch between windowed and your last full-screen mode.</p></li>
             <li><h3>Full-width effects</h3><p>Menu dimming and flashback filters reach the edges. The mod also guards against the game’s Video page crash at unlisted resolutions.</p></li>
+            <li><h3>Resizable window</h3><p>Drag the window’s frame or maximize it. Press Alt+Enter to switch between windowed and your last full-screen mode.</p></li>
           </ul>
         </section>
 

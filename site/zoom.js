@@ -57,10 +57,10 @@
       if (!img.dataset.full) {
         const full = new Image();
         full.onload = () => { const keep = scale / fit; img.dataset.full = '1'; img.src = full.src; img.addEventListener('load', () => { fit = Math.min(box.clientWidth / img.naturalWidth, box.clientHeight / img.naturalHeight); scale = fit * keep; place(); }, { once: true }); };
-        full.src = `img/${name}.jpg`;
+        full.src = `img/${name}.webp`;
       }
     }, { once: true });
-    if (!img.src) { img.dataset.full = '1'; img.src = `img/${name}.jpg`; }
+    if (!img.src) { img.dataset.full = '1'; img.src = `img/${name}.webp`; }
     close.focus({ preventScroll: true });
 
     box.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, scale * Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016))); }, { passive: false });

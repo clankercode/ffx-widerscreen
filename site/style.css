@@ -91,6 +91,9 @@ code { color: var(--paper); overflow-wrap: anywhere; }
   .text-panel { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem 4vw; }
   .footer { grid-column: 1 / -1; }
   .feature-list, .steps { margin: 0; }
+  .features .text-intro { grid-column: 1; grid-row: 1; }
+  .features .carousel { grid-column: 2; grid-row: 1 / span 2; margin: 0; width: 100%; }
+  .features .feature-list { grid-column: 1; grid-row: 2; }
 }
 @media (max-width: 719px) {
   .mast { --mast: 3.5rem; }
@@ -150,7 +153,12 @@ code { color: var(--paper); overflow-wrap: anywhere; }
   [data-journey] .comparison-media .stock picture { aspect-ratio: 16 / 9; }
   [data-journey] .comparison-media .stock figcaption { display: none; }
   [data-journey] .text-panel { grid-template-columns: minmax(0, .8fr) minmax(0, 1.8fr); column-gap: clamp(2rem, 5vw, 10rem); row-gap: calc(2 * var(--u)); align-content: center; }
-  [data-journey] .features .feature-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(1.5rem, 3vw, 6rem); align-content: center; }
+  [data-journey] .features { --car: calc(var(--sh) - 8 * var(--u) - 2.2rem); grid-template-columns: minmax(0, .9fr) var(--car) minmax(0, 1.5fr); column-gap: clamp(1.25rem, 2.6vw, 5rem); align-items: center; }
+  [data-journey] .features .text-intro h2 { font-size: clamp(2.2rem, min(3.3vw, calc(7 * var(--u))), 7rem); }
+  [data-journey] .features .text-intro { grid-column: 1; grid-row: 1; }
+  [data-journey] .features .carousel { grid-column: 2; grid-row: 1; width: var(--car); margin: 0; }
+  [data-journey] .features .feature-list { grid-column: 3; grid-row: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 0 clamp(1rem, 1.8vw, 3.5rem); align-content: center; }
+  [data-journey] .features .feature-list p { font-size: clamp(.82rem, .85vw, 1.1rem); }
   [data-journey] .install .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 clamp(1rem, 2.4vw, 4rem); align-content: center; }
   [data-journey] .install .footer { grid-column: 1 / -1; }
   [data-journey] .feature-list p, [data-journey] .steps p { font-size: clamp(.94rem, 1.05vw, 1.3rem); }
@@ -175,6 +183,18 @@ code { color: var(--paper); overflow-wrap: anywhere; }
   @keyframes open { from { scale: 1 1; } to { scale: 0 1; } }
   @keyframes dissolve { from { opacity: 1; } to { opacity: 0; } }
 }
+
+/* Square-window carousel in the features panel. */
+.carousel { position: relative; width: min(100%, 44rem); margin: 2rem auto 0; background: #000; }
+.slides { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.slides::-webkit-scrollbar { display: none; }
+.slide { flex: 0 0 100%; scroll-snap-align: start; margin: 0; }
+.slide picture, .slide img { aspect-ratio: 1 / 1; }
+.slide figcaption { display: flex; justify-content: space-between; gap: 1rem; padding: .55rem 0 0; border: 0; }
+.car-btn { position: absolute; top: calc(50% - 1.5rem); z-index: 4; width: 3rem; height: 3.5rem; display: grid; place-items: center; border: 1px solid var(--line); background: #000b; color: var(--paper); font: 1.9rem/1 var(--mono); cursor: pointer; }
+.car-btn:hover:not(:disabled) { color: var(--amber); border-color: var(--amber); }
+.car-btn:disabled { opacity: .3; cursor: default; }
+.car-prev { left: .5rem; } .car-next { right: .5rem; }
 
 /* Screenshots open full screen on click (zoom.js). */
 picture[data-zoom] { position: relative; cursor: zoom-in; }

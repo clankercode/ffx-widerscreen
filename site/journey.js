@@ -113,7 +113,9 @@
     if (target.left < 12 || target.right > width - 12) land(panels.indexOf(panel));
   });
   window.addEventListener('load', () => {
-    if (width && destination() && !window.scrollY) land(destination().index);
+    // The browser's own fragment scroll runs after our first landing and uses the strip's layout offsets.
+    const dest = width && destination();
+    if (dest) requestAnimationFrame(() => land(dest.index));
   });
   window.addEventListener('resize', refresh);
   window.addEventListener('scroll', schedule, { passive: true });
