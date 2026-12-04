@@ -253,6 +253,16 @@ public sealed class AltEnterTests {
         Assert.Equal(chord, AltEnterPolicy.IsChord(message, key, flags));
         Assert.Equal(queues, AltEnterPolicy.IsChord(message, key, flags) && AltEnterPolicy.IsFirstPress(flags));
     }
+
+    [Theory]
+    [InlineData(0x106, 13, 0x20000000u, true)]
+    [InlineData(0x106, 13, 0u, false)]
+    [InlineData(0x106, 65, 0x20000000u, false)]
+    [InlineData(0x104, 13, 0x20000000u, false)]
+    [InlineData(0x102, 13, 0x20000000u, false)]
+    public void only_the_alt_return_char_message_is_consumed(uint message, uint key, uint flags, bool chordChar) {
+        Assert.Equal(chordChar, AltEnterPolicy.IsChordChar(message, key, flags));
+    }
 }
 
 public sealed class AltEnterReturnMaskTests {

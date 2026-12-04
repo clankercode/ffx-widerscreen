@@ -127,6 +127,9 @@ internal static class AltEnterPolicy {
     public static bool IsNonwindowed(int mode) => mode is Fullscreen or Borderless;
     public static bool IsChord(uint message, uint key, uint flags) =>
         message == 0x104 && key == 13 && (flags & 0x20000000) != 0; // WM_SYSKEYDOWN, VK_RETURN, Alt context bit
+    // The WM_SYSCHAR TranslateMessage posts for the chord: left to DefWindowProc it becomes SC_KEYMENU and a bell.
+    public static bool IsChordChar(uint message, uint key, uint flags) =>
+        message == 0x106 && key == 13 && (flags & 0x20000000) != 0; // WM_SYSCHAR, CR, Alt context bit
     public static bool IsFirstPress(uint flags) => (flags & 0x40000000) == 0;
     public static int? Next(int current, int last, bool enabled, bool busy) => !enabled || busy ? null : current switch {
         Windowed => IsNonwindowed(last) ? last : Borderless,

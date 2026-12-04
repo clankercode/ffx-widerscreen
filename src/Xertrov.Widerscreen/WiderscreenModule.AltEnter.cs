@@ -24,6 +24,8 @@ public sealed unsafe partial class WiderscreenModule {
         return true;
     }
 
+    private bool consume_alt_enter_char(nint hwnd) => alt_enter_enabled && _frame_ready && hwnd == GetForegroundWindow();
+
     private bool apply_queued_alt_enter(byte* app) {
         if (!_alt_enter_queued) { return false; }
         _alt_enter_queued = false;

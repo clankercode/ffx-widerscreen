@@ -151,6 +151,9 @@ public sealed unsafe partial class WiderscreenModule {
         WndProcFn next = _wnd_proc_next ??= at<WndProcFn>(OFF_WND_PROC).chain_from(h_resize_wnd_proc).fnptr!;
         if (hwnd != 0 && hwnd == _resize_window && AltEnterPolicy.IsChord(msg, (uint)wparam, (uint)lparam)
             && GetCurrentThreadId() == _window_thread && try_queue_alt_enter(hwnd, (uint)lparam)) { return 0; }
+        // Swallow the chord's WM_SYSCHAR too, or DefWindowProc beeps for the missing menu item (windowed has WS_SYSMENU).
+        if (hwnd != 0 && hwnd == _resize_window && AltEnterPolicy.IsChordChar(msg, (uint)wparam, (uint)lparam)
+            && GetCurrentThreadId() == _window_thread && consume_alt_enter_char(hwnd)) { return 0; }
         // Only resize messages need to query the window style.
         if (hwnd == 0 || hwnd != _resize_window || (msg != WM_SIZE && msg != WM_GETMINMAXINFO)
             || GetCurrentThreadId() != _window_thread) {

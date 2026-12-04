@@ -6,6 +6,11 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ## [Unreleased]
 
+### Fixed
+
+- Alt+Enter no longer beeps when leaving windowed mode: the chord's `WM_SYSCHAR` is consumed with its `WM_SYSKEYDOWN`, so
+  `DefWindowProc` no longer opens a keyboard menu for it (found by ffx-draw3d on a real desktop).
+
 ## [0.9.0] - 2026-12-03
 
 First test release, for testing before 1.0. Public API 1.4.
