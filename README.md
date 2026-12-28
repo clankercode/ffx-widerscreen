@@ -63,55 +63,55 @@ settings.*
 
 - **The game.** FINAL FANTASY X HD Remaster on Steam, build 25501027. Widerscreen is made for that build of the
   game; another build may not work. FFX-2 is not supported.
-- **Fahrenheit 1.0.0-alpha12**, the mod framework Widerscreen runs on. Other Fahrenheit versions are not tested.
-- **The .NET 10 runtime**, which Fahrenheit alpha12 runs on (x86 and x64). Fahrenheit's installation guide describes
-  the setup, but it is written for its newer versions and names .NET 11 there; alpha12 needs .NET 10 instead.
+- **Fahrenheit 1.1.0**, the mod framework Widerscreen runs on, with the .NET 11 runtime it needs (its installation
+  guide lists everything). This version of Widerscreen does not run on Fahrenheit 1.0.0-alpha12; use Widerscreen 0.9.0
+  there.
 - **Windows or Linux.** Widerscreen has only been tested on Linux with Steam Proton. It has not been tested on
   native Windows yet. It should work there, and reports are welcome.
 
 ## Install
 
-1. **Install Fahrenheit.** Download [Fahrenheit v1.0.0-alpha12](https://github.com/fahrenheit-crew/fahrenheit/releases/tag/v1.0.0-alpha12)
-   from its [releases page](https://github.com/fahrenheit-crew/fahrenheit/releases) and follow its
-   [installation guide](https://github.com/fahrenheit-crew/fahrenheit/blob/main/docs/guides/guide-install.md):
-   extract the zip into a new folder, and start the game from there with `fhstage0.exe`, followed by the path to
-   `FFX.exe`.
-2. **Add Widerscreen.** Download `xertrov.widerscreen-<version>.zip` from the
-   [Widerscreen releases page](https://github.com/clankercode/ffx-widerscreen/releases). The zip holds one folder,
-   `xertrov.widerscreen`. Copy that folder into the `mods` folder of your Fahrenheit installation, so that you end
-   up with `mods/xertrov.widerscreen/xertrov.widerscreen.dll`.
-3. **Add it to the load order.** Open `mods/loadorder` in a text editor. It holds one mod id per line. Add a line
-   `xertrov.widerscreen` near the top, above your other mods. The reason is in
+1. **Install Fahrenheit.** Download [Fahrenheit v1.1.0](https://github.com/fahrenheit-crew/fahrenheit/releases/tag/v1.1.0)
+   and follow its [installation guide](https://github.com/fahrenheit-crew/fahrenheit/blob/main/docs/guides/guide-install.md).
+2. **Add Widerscreen.** Download `xertrov.widerscreen.zip` from the
+   [Widerscreen releases page](https://github.com/clankercode/ffx-widerscreen/releases). Start Fahrenheit's launcher
+   (`fhstart`), choose **Mods > Install Mod** and pick the zip. By hand: the zip holds one folder,
+   `xertrov.widerscreen`; copy it into the `mods` folder of your Fahrenheit installation.
+3. **Turn it on, near the top.** Enable Widerscreen in the mod manager's list and keep it above your other mods. By
+   hand: add a line `xertrov.widerscreen` near the top of `mods/loadorder`. The reason is in
    [Load order with other mods](#load-order-with-other-mods).
 4. **Start the game** through Fahrenheit and pick Borderless or Fullscreen on the game's Video settings page (or
    press Alt+Enter during play). Widerscreen then renders at your monitor's full size. In Windowed mode the game
    starts at its own Resolution, or at the last size you dragged the window to; maximize the window to use the
    whole screen.
 
-To build it yourself instead, install the .NET 10 SDK, run `dotnet build Xertrov.Widerscreen.slnx -c Release` in a
+To build it yourself instead, install the .NET 11 SDK, run `dotnet build Xertrov.Widerscreen.slnx -c Release` in a
 copy of this repository, and copy `artifacts/deploy/rel/mods/xertrov.widerscreen` into `mods`.
 
 ## Settings
 
 Press **F7** during play to open Fahrenheit's mod settings, then pick Widerscreen. The names below are the ones you
-see there, and the code after each name is the setting's id. Settings marked *Restart* take effect at the next game
-start; the others take effect at once.
+see there, and the code after each name is the setting's id. Fahrenheit pauses the game while the menu is open, so a
+change shows when you close it. Settings marked *Restart* take effect at the next game start.
+
+**Coming from Widerscreen 0.9.0?** Fahrenheit 1.1.0 stores settings under new names, so your old values are not read.
+Set the ones you changed again, once.
 
 | Setting | What it does | Default | Applies |
 |---|---|---|---|
-| **Mode (0 full, 1 dependency-only)** `mode` | Full applies everything on this page. Dependency-only changes nothing on screen and only serves other mods; the Video-page crash guard still runs. | Full | Restart |
-| **Render width (0 = automatic)** `render.width` | The width the game renders at, in pixels (320 to 8192). 0 = automatic: Windowed starts at the game's own Resolution, or at the remembered window size; Borderless and Fullscreen start at the monitor's size. | 0 (automatic) | Restart |
-| **Render height (0 = automatic)** `render.height` | The same, for the height. | 0 (automatic) | Restart |
+| **Mode** `mode` | Full applies everything on this page. Dependency-only changes nothing on screen and only serves other mods; the Video-page crash guard still runs. | Full | Restart |
+| **Render width (0: auto)** `render.width` | The width the game renders at, in pixels (320 to 8192). 0 = automatic: Windowed starts at the game's own Resolution, or at the remembered window size; Borderless and Fullscreen start at the monitor's size. | 0 (automatic) | Restart |
+| **Render height (0: auto)** `render.height` | The same, for the height. | 0 (automatic) | Restart |
 | **Fix: resolution override** `fix.resolution` | Use the render width and height above as an exact size. With it off, Borderless and Fullscreen still use the monitor's size. | On | Restart |
-| **3D aspect (0 16:9, 1 window, 2 custom)** `render.aspect` | Window: 3D scenes expand to the shape of the window. 16:9: the game's own behaviour, every scene in a 16:9 picture. Custom: scenes expand to a fixed aspect ratio, fitted into the window (the two custom settings are under Advanced). | Window | At once |
-| **Fix: expanded 3D view** `fix.wide3d` | 3D scenes show more to the sides in wider windows, and more above and below in taller windows. Off: every scene is fitted to 16:9. | On | At once |
-| **Fix: unstretched UI** `fix.ui` | In expanded 3D scenes the HUD, menus, text and minimap keep their 16:9 size and shape in a centred area, and damage numbers and cursors stay on their targets. Off: the interface is stretched to fill the expanded scene. | On | At once |
-| **UI anchor (0 edges, 1 centre 16:9)** `ui.anchor` | Edges: HUD groups move toward the left or right edge, as far as the UI spread says. Centre: every group stays in the centred 16:9 area. | Edges | At once |
-| **Automatic UI spread** `ui.spread.auto` | Widerscreen chooses how far the HUD groups move (see below). Off: the manual value under Advanced is used. | On | At once |
-| **Fix: full-screen fills** `fix.fills` | In wide and tall scenes, the dimming behind menus and messages, the flashback filter and the Esc menu backdrop cover the whole window, and the background art of textured menus is filled in, blurred, beside the page. Needs the unstretched UI fix. | On | At once |
+| **3D aspect** `render.aspect` | Window: 3D scenes expand to the shape of the window. 16:9: the game's own behaviour, every scene in a 16:9 picture. Custom: scenes expand to a fixed aspect ratio, fitted into the window (the two custom settings are under Advanced). | Window | On closing the menu |
+| **Fix: expanded 3D view** `fix.wide3d` | 3D scenes show more to the sides in wider windows, and more above and below in taller windows. Off: every scene is fitted to 16:9. | On | On closing the menu |
+| **Fix: unstretched UI** `fix.ui` | In expanded 3D scenes the HUD, menus, text and minimap keep their 16:9 size and shape in a centred area, and damage numbers and cursors stay on their targets. Off: the interface is stretched to fill the expanded scene. | On | On closing the menu |
+| **UI anchor** `ui.anchor` | Edges: HUD groups move toward the left or right edge, as far as the UI spread says. Centre: every group stays in the centred 16:9 area. | Edges | On closing the menu |
+| **Automatic UI spread** `ui.spread.auto` | Widerscreen chooses how far the HUD groups move (see below). Off: the manual value under Advanced is used. | On | On closing the menu |
+| **Fix: full-screen fills** `fix.fills` | In wide and tall scenes, the dimming behind menus and messages, the flashback filter and the Esc menu backdrop cover the whole window, and the background art of textured menus is filled in, blurred, beside the page. Needs the unstretched UI fix. | On | On closing the menu |
 | **Fix: resizable window** `fix.resize` | Drag the window by its frame, or maximize it. Windowed mode only. | On | Restart |
-| **Remember window size** `fix.resize.remember` | Open the next window at the size you last dragged it to, or maximized if it was maximized. A change to the render width or height, or to the game's Resolution, clears the remembered size. | On | At once |
-| **Alt+Enter switches screen mode** `fix.altenter` | Alt+Enter switches between windowed and your last borderless or fullscreen mode (borderless by default). It is ignored during movies and while the Esc settings menu is open. | On | At once |
+| **Remember size** `fix.resize.remember` | Open the next window at the size you last dragged it to, or maximized if it was maximized. A change to the render width or height, or to the game's Resolution, clears the remembered size. | On | On closing the menu |
+| **Alt+Enter screen mode** `fix.altenter` | Alt+Enter switches between windowed and your last borderless or fullscreen mode (borderless by default). It is ignored during movies and while the Esc settings menu is open. | On | On closing the menu |
 | **Fix: Video page crash** `fix.videopage` | Stops a crash in the game itself: at a resolution its Video page does not list, the game can close with error `0xC0000409` while the title loads. The page then shows the nearest listed size instead. On in every mode. | On | Restart |
 
 With **Automatic UI spread** on (the default), the HUD groups move 75% of the way to the edges at 21:9 and ease to
@@ -125,12 +125,12 @@ them at their defaults.
 
 | Setting | What it does | Default | Applies |
 |---|---|---|---|
-| **UI spread, manual (0 to 1)** `ui.spread` | How far the HUD moves toward the screen edges in wide scenes: 0 = everything in the centred 16:9 area, 1 = the battle commands and help at the left edge, the party list and turn order at the right, the minimap in its own corner. Used when Automatic UI spread is off. | 1 | At once |
-| **Automatic UI spread at 21:9 (0 to 1)** `ui.spread.21x9` | The spread the automatic setting uses at 21:9 sizes (2560 × 1080, 3440 × 1440) and narrower. | 0.75 | At once |
-| **Automatic UI spread at 32:9 (0 to 1)** `ui.spread.32x9` | The spread the automatic setting uses at 32:9 and wider. | 0.5 | At once |
-| **Custom aspect width** `render.aspect_w` | The width part of the custom aspect ratio (21 for 21:9), used when 3D aspect is Custom. | 21 | At once |
-| **Custom aspect height** `render.aspect_h` | The height part of the custom aspect ratio (9 for 21:9). | 9 | At once |
-| **Show the policy readout** `readout.imgui` | A line at the bottom left with the render size, the 16:9 box, and whether the current scene is expanded or shown as a 16:9 picture, and why. Not drawn in dependency-only mode. | Off | At once |
+| **Manual UI spread** `ui.spread` | How far the HUD moves toward the screen edges in wide scenes: 0 = everything in the centred 16:9 area, 1 = the battle commands and help at the left edge, the party list and turn order at the right, the minimap in its own corner. Used when Automatic UI spread is off. | 1 | On closing the menu |
+| **Auto spread at 21:9** `ui.spread.21x9` | The spread the automatic setting uses at 21:9 sizes (2560 × 1080, 3440 × 1440) and narrower. | 0.75 | On closing the menu |
+| **Auto spread at 32:9** `ui.spread.32x9` | The spread the automatic setting uses at 32:9 and wider. | 0.5 | On closing the menu |
+| **Custom aspect width** `render.aspect_w` | The width part of the custom aspect ratio (21 for 21:9), used when 3D aspect is Custom. | 21 | On closing the menu |
+| **Custom aspect height** `render.aspect_h` | The height part of the custom aspect ratio (9 for 21:9). | 9 | On closing the menu |
+| **Show policy readout** `readout.imgui` | A line at the bottom left with the render size, the 16:9 box, and whether the current scene is expanded or shown as a 16:9 picture, and why. Not drawn in dependency-only mode. | Off | On closing the menu |
 
 </details>
 

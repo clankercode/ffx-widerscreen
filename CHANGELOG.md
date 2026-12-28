@@ -6,6 +6,23 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
+Needs Fahrenheit 1.1.0 and FINAL FANTASY X HD Remaster (Steam build 25501027). It does not run on Fahrenheit alpha12:
+keep version 0.9.0 there.
+
+### Changed
+
+- Built for Fahrenheit 1.1.0 (.NET 11). The public API stays 1.4; mods that use it must be rebuilt for Fahrenheit 1.1.0
+  themselves.
+- Mode, 3D aspect and UI anchor are lists to pick from in the F7 menu now, instead of numbers.
+- Shorter setting names and help texts that fit the new F7 menu. The game is paused while that menu is open, so changes
+  show when you close it.
+- The download is now `xertrov.widerscreen.zip`, laid out as Fahrenheit's distribution guide asks, so the mod manager's **Install Mod**
+  takes it as it is.
+- Fahrenheit 1.1.0 stores settings under new names, so values you changed under alpha12 are not
+  read: set them again once.
+
 ### Fixed
 
 - Alt+Enter no longer beeps when leaving windowed mode: the chord's `WM_SYSCHAR` is consumed with its `WM_SYSKEYDOWN`, so

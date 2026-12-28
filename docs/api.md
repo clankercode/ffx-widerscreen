@@ -136,7 +136,7 @@ Anywhere else, reference the dll from a Widerscreen release zip, with the same t
 </ItemGroup>
 ```
 
-Checked on 2026-12-02 with Fahrenheit 1.0.0-alpha12: the sample's sources, built as a mod with this reference,
+Checked on 2026-12-28 with Fahrenheit 1.1.0: the sample's sources, built as a mod with this reference,
 publish without a copy of `xertrov.widerscreen.dll`, and the mod's `deps.json` does not list it. A NuGet reference
 package is planned for a later Fahrenheit SDK, whose build packs mods; it is tracked in
 [clankercode/ffx-widerscreen#1](https://github.com/clankercode/ffx-widerscreen/issues/1).
@@ -493,7 +493,7 @@ private void force_pillarbox_in_room(IWiderscreen ws) {
     // never ask) to let Widerscreen decide again.
 }
 
-private int room() => _settings?.pillarbox_room.get() ?? 93;
+private int room() => (int)(_settings?.pillarbox_room.get() ?? 93);
 ```
 
 - The predicate runs on the game thread once per game update while its request is registered, and once more in the

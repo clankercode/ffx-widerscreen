@@ -33,7 +33,7 @@ jobs:
       - name: Release notes from CHANGELOG.md
         env:
           VERSION: ${{ steps.ver.outputs.version }}
-        run: scripts/changelog-section.sh "$VERSION" > release-notes.md
+        run: scripts/release-notes.sh "$VERSION" > release-notes.md
       - name: Restore
         run: dotnet restore Xertrov.Widerscreen.slnx
       - name: Build (Release)
@@ -56,4 +56,4 @@ jobs:
           pre=""
           case "$VERSION" in *-*) pre="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" artifacts/package/*.zip \
-            --title "Widerscreen $VERSION" --notes-file release-notes.md $pre
+            --title "Widerscreen $VERSION (Fahrenheit $(scripts/release-notes.sh --fahrenheit))" --notes-file release-notes.md $pre

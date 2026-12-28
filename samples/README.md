@@ -4,7 +4,7 @@ A consumer of [Widerscreen's public API](../docs/api.md), and the source of ever
 snippet sits between `// docs:<id> begin` and `// docs:<id> end` markers in `SampleModule.cs`.
 
 It is a mod like any other (`xertrov.widerscreen-sample`), for FINAL FANTASY X HD Remaster (Steam build 25501027)
-on Fahrenheit 1.0.0-alpha12. The solution builds it into `artifacts/deploy/rel/mods/xertrov.widerscreen-sample/`. It
+on Fahrenheit 1.1.0. The solution builds it into `artifacts/deploy/rel/mods/xertrov.widerscreen-sample/`. It
 references Widerscreen to compile, and does not ship it.
 
 With Widerscreen loaded it:

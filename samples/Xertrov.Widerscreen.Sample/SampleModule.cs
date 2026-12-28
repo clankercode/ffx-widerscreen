@@ -33,7 +33,7 @@ public sealed class SampleModule : FhModule {
 
     private sealed class SampleSettings : FhSettingProvider<SampleModule> {
         public readonly FhSettingToggle move_hud = new("sample.move_hud", true);
-        public readonly FhSettingNumber<int> pillarbox_room = new("sample.pillarbox_room", 93, 0, 999, 1);
+        public readonly FhSettingNumber pillarbox_room = new("sample.pillarbox_room", 93, 0, 999, 1, integers_only: true);
         public readonly FhSettingToggle overlay = new("sample.overlay", true);
         public readonly FhSettingToggle quad_counter = new("sample.quad_counter", false);
         public readonly FhSettingToggle patch_demo = new("sample.patch_demo", false);
@@ -221,7 +221,7 @@ public sealed class SampleModule : FhModule {
         // never ask) to let Widerscreen decide again.
     }
 
-    private int room() => _settings?.pillarbox_room.get() ?? 93;
+    private int room() => (int)(_settings?.pillarbox_room.get() ?? 93);
     // docs:force-pillarbox end
 
     // ---- 7. a hook of our own next to Widerscreen's ----
