@@ -137,11 +137,12 @@ Anywhere else, reference the dll from a Widerscreen release zip, with the same t
 ```
 
 Checked on 2026-12-28 with Fahrenheit 1.1.0: the sample's sources, built as a mod with this reference,
-publish without a copy of `xertrov.widerscreen.dll`, and the mod's `deps.json` does not list it. A NuGet reference
-package is planned for a later Fahrenheit SDK, whose build packs mods; it is tracked in
+publish without a copy of `xertrov.widerscreen.dll`, and the mod's `deps.json` does not list it. The Fahrenheit SDK
+already packs a NuGet package on build, but none is published for Widerscreen yet; that is tracked in
 [clankercode/ffx-widerscreen#1](https://github.com/clankercode/ffx-widerscreen/issues/1).
 
-List your mod after `xertrov.widerscreen` in `mods/loadorder`. The handle below works in any order (Fahrenheit
+List your mod after `xertrov.widerscreen` in `mods/loadorder` (above it in the launcher's list, which is written to
+that file from the bottom up). The handle below works in any order (Fahrenheit
 constructs every module before any `init` runs), but the order decides how your hooks nest with Widerscreen's
 (section 7).
 

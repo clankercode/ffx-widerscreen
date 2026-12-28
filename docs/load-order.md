@@ -9,6 +9,8 @@ yuta.fps-unlock
 ff33.control
 ```
 
+**In the launcher the list is the other way up.** Each time you press Play, Fahrenheit's launcher writes `mods/loadorder` from its mod list, from the bottom entry to the top one (checked in the source of Fahrenheit 1.1.0, `src/modmgr/src/ui/menu.cs`). So the mod that should load first, Widerscreen, goes at the **bottom** of the launcher's list, and edits made to the file by hand are lost at the next Play. Editing the file is for starting `fhstage0.exe` directly. In this page, "before" and "after" mean the order in the file.
+
 Keep `yuta.ffx-mods` before `yuta.fps-unlock`. Keep Widerscreen before mods that consume its layout API, and keep `ff33.control` before its own consumers. The list above omits tools used only for testing.
 
 **Why the order matters.** When two mods hook the same game function, the one later in `mods/loadorder` runs first, and Widerscreen's part runs when that mod calls the original. That is how Fahrenheit builds its hook chains. A mod listed after Widerscreen therefore works on the game's stock 16:9 coordinates, and Widerscreen applies its shift to the result. A mod listed before Widerscreen receives coordinates that Widerscreen has already shifted. This was tested live with the damage numbers below; for the other shared functions it follows from the same rule and was not tested.

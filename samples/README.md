@@ -23,7 +23,8 @@ Without Widerscreen it logs one line and does nothing.
 1. Build: `dotnet build Xertrov.Widerscreen.slnx -c Release`.
 2. Copy `artifacts/deploy/rel/mods/xertrov.widerscreen-sample/` into Fahrenheit's `mods/` folder, next to
    `xertrov.widerscreen/` (a Widerscreen release also carries it as its own zip).
-3. Add `xertrov.widerscreen-sample` on its own line in `mods/loadorder`, after `xertrov.widerscreen`.
+3. Enable it in the launcher's mod list, **above** Widerscreen (the launcher loads the list from the bottom up). Without
+   the launcher: add `xertrov.widerscreen-sample` on its own line in `mods/loadorder`, after `xertrov.widerscreen`.
 
 ## Changing an example
 

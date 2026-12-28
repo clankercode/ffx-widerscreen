@@ -82,7 +82,7 @@ Prefer a hook to a patch when a hook can do it: a hook chains with other mods; t
   through a `volatile` field, and only when it changes. Never share mutable structs between the threads.
 - An ImGui overlay that only shows information should draw to a draw list (`GetBackgroundDrawList` /
   `GetForegroundDrawList`, as Widerscreen does) or pass `ImGuiWindowFlags.NoInputs`. While ImGui wants the mouse or
-  keyboard, alpha12 skips the game's whole input update (`runtime/imgui.cs`, `h_pinput`), so a plain window under the
+  keyboard, Fahrenheit skips the game's whole input update (`runtime/imgui.cs`, `h_pinput`), so a plain window under the
   pointer stops the Esc menu and battle input (found by ffx-draw3d, 2026-12-04).
 - Read the camera, projection and scene-target size live each frame. Resizes, room changes, battle start, Alt+Enter
   and Widerscreen change them. The scene target is not the window size, and it is not 16:9 while Widerscreen is
@@ -161,7 +161,7 @@ Prefer a hook to a patch when a hook can do it: a hook chains with other mods; t
   gives up on a hard full-opt compile by raising its own exception 0x02345678 and catching it, then recompiling
   with MinOpts. Under Stage 0 that raise is continued instead, and the JIT loops into a 1 MB stack overflow on
   whichever thread was compiling, often the render thread. Fixed upstream in eea6013 (#388, 2026-10-29), which is
-  in no release tag yet.
+  in Fahrenheit 1.0.0 and later.
 - Seen with the game's x86 .NET 10.0.15 runtime: a method with two or more inlined CsWin32 COM wrapper calls
   (`ctx->X()`, `p->Release()`) plus one in a branch, or three or more in a row, falls back to MinOpts and crashes
   the game. Raw vtable calls through function pointers of the same shape compile fine. Widerscreen uses no
@@ -172,8 +172,8 @@ Prefer a hook to a patch when a hook can do it: a hook chains with other mods; t
 
 ## 13. Moving a mod from Fahrenheit alpha12 to 1.1.0 (2026-12-28)
 
-- Build with `Fahrenheit.Sdk/1.1.0` and the .NET 11 SDK. A mod runs only on the Fahrenheit version it was built for,
-  or a hotfix of it.
+- Build with `Fahrenheit.Sdk/1.1.0` and the .NET 11 SDK. Fahrenheit's support guide: a mod never works across
+  major versions, may work across minor versions, and always works across hotfixes.
 - `FhSettingNumber<T>` is now `FhSettingNumber`, a `double`: pass `integers_only: true` for whole numbers and
   `precision: 2` for steps of 0.05 (the default shows one decimal). `FhSettingText` is gone; use
   `FhSettingEnumChoice<T>`, which is saved as the member's name in SNAKE_CASE.

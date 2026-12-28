@@ -16,6 +16,8 @@ keep version 0.9.0 there.
 - Built for Fahrenheit 1.1.0 (.NET 11). The public API stays 1.4; mods that use it must be rebuilt for Fahrenheit 1.1.0
   themselves.
 - Mode, 3D aspect and UI anchor are lists to pick from in the F7 menu now, instead of numbers.
+- Render width and height change by 40 per arrow press, so the usual sizes can be reached in the menu. Any other size can
+  be set in the config file (see the README).
 - Shorter setting names and help texts that fit the new F7 menu. The game is paused while that menu is open, so changes
   show when you close it.
 - The download is now `xertrov.widerscreen.zip`, laid out as Fahrenheit's distribution guide asks, so the mod manager's **Install Mod**

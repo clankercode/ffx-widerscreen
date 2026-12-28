@@ -84,8 +84,10 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         // Fahrenheit 1.1.0: a choice is stored as the enum member's name (SNAKE_CASE), a number as a double. Numbers are clamped to
         // min..max when set or loaded; WsConfig.From still normalises (0 or a minimum size, NaN).
         public readonly FhSettingEnumChoice<WiderscreenMode> mode = new("mode", WiderscreenMode.Full);
-        public readonly FhSettingNumber render_width  = new("render.width", 0, 0, WsConfig.SIZE_MAX, 1, integers_only: true);
-        public readonly FhSettingNumber render_height = new("render.height", 0, 0, WsConfig.SIZE_MAX, 1, integers_only: true);
+        // the menu has arrows only, so a step of 1 could never reach a real size; 40 divides 1920/2560/3440/3840 and 1080/1440/2160.
+        // Any other size goes in the config file (README, "Exact render size"); a loaded value is not rounded to the step.
+        public readonly FhSettingNumber render_width  = new("render.width", 0, 0, WsConfig.SIZE_MAX, 40, integers_only: true);
+        public readonly FhSettingNumber render_height = new("render.height", 0, 0, WsConfig.SIZE_MAX, 40, integers_only: true);
         public readonly FhSettingEnumChoice<AspectSetting> aspect = new("render.aspect", AspectSetting.Window);
         public readonly FhSettingNumber aspect_w      = new("render.aspect_w", 21, WsConfig.ASPECT_PART_MIN, WsConfig.ASPECT_PART_MAX, 1, integers_only: true);
         public readonly FhSettingNumber aspect_h      = new("render.aspect_h", 9, WsConfig.ASPECT_PART_MIN, WsConfig.ASPECT_PART_MAX, 1, integers_only: true);

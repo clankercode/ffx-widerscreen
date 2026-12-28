@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Zips the Release publish folder as a player installs it: the zip holds one folder, xertrov.widerscreen/, to drop
-# into Fahrenheit's mods/ (then add the line `xertrov.widerscreen` to mods/loadorder).
+# into Fahrenheit's mods/, or for the launcher's Mods > Install Mod.
 #   scripts/package.sh <version>    (run after `dotnet build -c Release`)
-# Output: artifacts/package/xertrov.widerscreen.zip. Refuses a publish folder without the dll or manifest.
+# Output: artifacts/package/xertrov.widerscreen.zip. Refuses a publish folder that lacks a needed file.
 # The zip name and layout follow Fahrenheit's distribution guide ({MOD_ID}.zip holding {MOD_ID}/).
 set -euo pipefail
 version=${1:?usage: scripts/package.sh <version>}
 root=$(cd "$(dirname "$0")/.." && pwd)
 mod=xertrov.widerscreen
 src="$root/artifacts/deploy/rel/mods/$mod"
-for f in "$mod.dll" "$mod.manifest.json" "$mod.deps.json" "$mod.runtimeconfig.json" "$mod.pdb"; do
+for f in "$mod.dll" "$mod.manifest.json" "$mod.deps.json" "$mod.runtimeconfig.json" "$mod.pdb" "lang/Xertrov.Widerscreen.WiderscreenModule/en-US.json"; do
     [ -f "$src/$f" ] || { echo "package: $src/$f is missing (build -c Release first)" >&2; exit 1; }
 done
 # the SDK writes the manifest with WriteLinesToFile, which splits on ';': a semicolon in a csproj property breaks it

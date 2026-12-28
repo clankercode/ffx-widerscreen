@@ -77,9 +77,11 @@ settings.*
    [Widerscreen releases page](https://github.com/clankercode/ffx-widerscreen/releases). Start Fahrenheit's launcher
    (`fhstart`), choose **Mods > Install Mod** and pick the zip. By hand: the zip holds one folder,
    `xertrov.widerscreen`; copy it into the `mods` folder of your Fahrenheit installation.
-3. **Turn it on, near the top.** Enable Widerscreen in the mod manager's list and keep it above your other mods. By
-   hand: add a line `xertrov.widerscreen` near the top of `mods/loadorder`. The reason is in
-   [Load order with other mods](#load-order-with-other-mods).
+3. **Turn it on, at the bottom of the list.** Tick **Enabled** for Widerscreen in the launcher's mod list, and keep it
+   **below** your other mods there: the launcher loads its list from the bottom up, and Widerscreen should load first.
+   The reason is in [Load order with other mods](#load-order-with-other-mods). If you start `fhstage0.exe` yourself
+   instead of using the launcher, add a line `xertrov.widerscreen` near the **top** of `mods/loadorder`; the launcher
+   rewrites that file each time you press Play.
 4. **Start the game** through Fahrenheit and pick Borderless or Fullscreen on the game's Video settings page (or
    press Alt+Enter during play). Widerscreen then renders at your monitor's full size. In Windowed mode the game
    starts at its own Resolution, or at the last size you dragged the window to; maximize the window to use the
@@ -100,7 +102,7 @@ Set the ones you changed again, once.
 | Setting | What it does | Default | Applies |
 |---|---|---|---|
 | **Mode** `mode` | Full applies everything on this page. Dependency-only changes nothing on screen and only serves other mods; the Video-page crash guard still runs. | Full | Restart |
-| **Render width (0: auto)** `render.width` | The width the game renders at, in pixels (320 to 8192). 0 = automatic: Windowed starts at the game's own Resolution, or at the remembered window size; Borderless and Fullscreen start at the monitor's size. | 0 (automatic) | Restart |
+| **Render width (0: auto)** `render.width` | The width the game renders at, in pixels (320 to 8192). 0 = automatic: Windowed starts at the game's own Resolution, or at the remembered window size; Borderless and Fullscreen start at the monitor's size. The arrows change it by 40; for any other size see [Exact render size](#exact-render-size). | 0 (automatic) | Restart |
 | **Render height (0: auto)** `render.height` | The same, for the height. | 0 (automatic) | Restart |
 | **Fix: resolution override** `fix.resolution` | Use the render width and height above as an exact size. With it off, Borderless and Fullscreen still use the monitor's size. | On | Restart |
 | **3D aspect** `render.aspect` | Window: 3D scenes expand to the shape of the window. 16:9: the game's own behaviour, every scene in a 16:9 picture. Custom: scenes expand to a fixed aspect ratio, fitted into the window (the two custom settings are under Advanced). | Window | On closing the menu |
@@ -137,15 +139,31 @@ them at their defaults.
 Fahrenheit saves the settings in `config/global/xertrov.widerscreen/Xertrov.Widerscreen.WiderscreenModule.json`
 inside its installation folder.
 
+### Exact render size
+
+The arrows in the menu move the render width and height in steps of 40, which reaches the usual sizes (1920, 2560,
+3440, 3840; 1080, 1440, 1600, 2160). For any other size, close the game, open the file above in a text editor and set
+both numbers, for example 1366 × 768:
+
+```json
+"Xertrov.Widerscreen.WiderscreenModule.settings.render.width": 1366,
+"Xertrov.Widerscreen.WiderscreenModule.settings.render.height": 768,
+```
+
 ## Load order with other mods
 
 Widerscreen works on its own. When two mods attach to the same game function, the order in `mods/loadorder`
 matters. Fahrenheit runs the mod that comes later in the file first. A mod listed after Widerscreen therefore works
 on the game's original 16:9 positions, and Widerscreen moves the result. A mod listed before Widerscreen gets
-positions that Widerscreen has already moved. So keep Widerscreen near the top of `mods/loadorder`, before any other
-mod, and especially before mods that change menus or text positions, or that build on Widerscreen.
+positions that Widerscreen has already moved. So Widerscreen should load before any other mod, and especially before
+mods that change menus or text positions, or that build on Widerscreen.
 
-If you use `ff33.control` together with the `yuta.fps-unlock` FPS unlock, this is the recommended order:
+Fahrenheit's launcher writes that file from its mod list, **bottom entry first**. In the launcher, keep Widerscreen at
+the bottom of the list. In the file itself, which matters only if you start `fhstage0.exe` without the launcher, keep
+it at the top.
+
+If you use `ff33.control` together with the `yuta.fps-unlock` FPS unlock, this is the recommended order in the file (in the
+launcher's list it runs from the bottom up):
 
 ```text
 xertrov.widerscreen
@@ -203,6 +221,7 @@ Please report anything you find in these cases (see [Reporting a bug](#reporting
 Please report bugs on GitHub: [clankercode/ffx-widerscreen/issues](https://github.com/clankercode/ffx-widerscreen/issues).
 A clear report lets us reproduce the problem, so please include:
 
+- **Your versions.** The Fahrenheit version and the Widerscreen version, and the other mods you have enabled.
 - **Your setup.** Your monitor's resolution and aspect ratio, the screen mode you play in (windowed, borderless or
   fullscreen), and your system: Windows, or Linux with your desktop and Proton version.
 - **Your settings.** Every Widerscreen setting you changed from the defaults.
@@ -210,6 +229,9 @@ A clear report lets us reproduce the problem, so please include:
   `logs` folder of its installation. Take the newest one and attach `Xertrov.Widerscreen.WiderscreenModule.log`
   from it. Its first line holds the Widerscreen version and your settings. If the game crashed, attach `core.log`
   from the same folder too: that is Fahrenheit's own log.
+- **After a crash, the crash log.** Fahrenheit saves a crash log and a crash dump in the `crash` folder of its
+  installation. This can take up to a minute, and the game may look frozen until it is done. Say in the report that
+  you have them, but do not attach them to a public issue: they may contain personal information.
 - **What happened.** A screenshot or short recording, the steps to reproduce it, and what you expected instead.
 
 ## For mod authors
