@@ -1,6 +1,6 @@
 # Fahrenheit load order
 
-Widerscreen can run by itself. Neither `ff33.control` nor `yuta.fps-unlock` is required. On Fahrenheit alpha12 for FFX Steam build 25501027, put the following entries in `mods/loadorder` if you use the ff33 FPS-unlock fork and `ff33.control` together:
+Widerscreen can run by itself. Neither `ff33.control` nor `yuta.fps-unlock` is required. On Fahrenheit 1.1.0 for FFX Steam build 25501027, put the following entries in `mods/loadorder` if you use the ff33 FPS-unlock fork and `ff33.control` together:
 
 ```text
 xertrov.widerscreen
@@ -8,6 +8,8 @@ yuta.ffx-mods
 yuta.fps-unlock
 ff33.control
 ```
+
+**In the launcher the list is the other way up.** Each time you press Play, Fahrenheit's launcher writes `mods/loadorder` from its mod list, from the bottom entry to the top one (checked in the source of Fahrenheit 1.1.0, `src/modmgr/src/ui/menu.cs`). So the mod that should load first, Widerscreen, goes at the **bottom** of the launcher's list, and edits made to the file by hand are lost at the next Play. Editing the file is for starting `fhstage0.exe` directly. In this page, "before" and "after" mean the order in the file.
 
 Keep `yuta.ffx-mods` before `yuta.fps-unlock`. Keep Widerscreen before mods that consume its layout API, and keep `ff33.control` before its own consumers. The list above omits tools used only for testing.
 

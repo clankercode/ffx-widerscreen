@@ -2,13 +2,13 @@
 
 These are the lessons from building Widerscreen that the `ffx-mod-skills` plugin (0.3.0) does not cover. That plugin
 already covers hooks, `FhCallHandle`, modules, settings and packaging; read it first. Everything here is for FFX
-Steam build 25501027 on Fahrenheit alpha12. FFX.exe addresses are VAs (image base 0x400000); a Fahrenheit offset is
+Steam build 25501027, first written on Fahrenheit alpha12 and carried over to 1.1.0 (§13 lists what changed). FFX.exe addresses are VAs (image base 0x400000); a Fahrenheit offset is
 VA − 0x400000. Game facts behind these notes are in ff33 `research/ffx/2026-12-02-widerscreen-*.md` (index:
 `2026-12-02-widerscreen-index.md`).
 
 ## 1. Hook lifetime
 
-- In alpha12, `hook()` only **queues** a hook during `init`. Fahrenheit installs every queued hook after all modules'
+- `hook()` only **queues** a hook during `init`. Fahrenheit installs every queued hook after all modules'
   `init` have run (`FhEnvironment.boot` → `chain_finalize`), and nobody sees that result. A MinHook failure is
   therefore invisible to `hook()`'s return value.
 - On the first game update, check each hook: `at<T>(off).chain_from(h_x).fnptr != null` means it was installed. Log
@@ -82,7 +82,7 @@ Prefer a hook to a patch when a hook can do it: a hook chains with other mods; t
   through a `volatile` field, and only when it changes. Never share mutable structs between the threads.
 - An ImGui overlay that only shows information should draw to a draw list (`GetBackgroundDrawList` /
   `GetForegroundDrawList`, as Widerscreen does) or pass `ImGuiWindowFlags.NoInputs`. While ImGui wants the mouse or
-  keyboard, alpha12 skips the game's whole input update (`runtime/imgui.cs`, `h_pinput`), so a plain window under the
+  keyboard, Fahrenheit skips the game's whole input update (`runtime/imgui.cs`, `h_pinput`), so a plain window under the
   pointer stops the Esc menu and battle input (found by ffx-draw3d, 2026-12-04).
 - Read the camera, projection and scene-target size live each frame. Resizes, room changes, battle start, Alt+Enter
   and Widerscreen change them. The scene target is not the window size, and it is not 16:9 while Widerscreen is
@@ -161,7 +161,7 @@ Prefer a hook to a patch when a hook can do it: a hook chains with other mods; t
   gives up on a hard full-opt compile by raising its own exception 0x02345678 and catching it, then recompiling
   with MinOpts. Under Stage 0 that raise is continued instead, and the JIT loops into a 1 MB stack overflow on
   whichever thread was compiling, often the render thread. Fixed upstream in eea6013 (#388, 2026-10-29), which is
-  in no release tag yet.
+  in Fahrenheit 1.0.0 and later.
 - Seen with the game's x86 .NET 10.0.15 runtime: a method with two or more inlined CsWin32 COM wrapper calls
   (`ctx->X()`, `p->Release()`) plus one in a branch, or three or more in a row, falls back to MinOpts and crashes
   the game. Raw vtable calls through function pointers of the same shape compile fine. Widerscreen uses no
@@ -169,3 +169,19 @@ Prefer a hook to a patch when a hook can do it: a hook chains with other mods; t
 - To check a DLL without the game: call `RuntimeHelpers.PrepareMethod` on each method with
   `DOTNET_TieredCompilation=0`, `DOTNET_JitStdOutFile` and `DOTNET_JitDisasmSummary=1` set, then search the summary
   for `MinOpts`. Pre-JIT the render-thread path at `init` too, so a fallback shows up at load, not mid-frame.
+
+## 13. Moving a mod from Fahrenheit alpha12 to 1.1.0 (2026-12-28)
+
+- Build with `Fahrenheit.Sdk/1.1.0` and the .NET 11 SDK. Fahrenheit's support guide: a mod never works across
+  major versions, may work across minor versions, and always works across hotfixes.
+- `FhSettingNumber<T>` is now `FhSettingNumber`, a `double`: pass `integers_only: true` for whole numbers and
+  `precision: 2` for steps of 0.05 (the default shows one decimal). `FhSettingText` is gone; use
+  `FhSettingEnumChoice<T>`, which is saved as the member's name in SNAKE_CASE.
+- Setting ids gained a `.settings` part: `{module type}.settings.{id}`. Rename the lang keys (`settings.name`,
+  `settings.{id}.name`, `settings.{id}.desc`, `settings.{id}.values.{Member}.name`), or the menu shows raw ids. Values
+  saved by alpha12 are not read.
+- The F7 menu draws one line and clips it: at its 16:9 size a setting name has room for about 23 characters and the help
+  line for about 90.
+- The game is paused while F7 is open (no `PreUpdate`), so a setting read in the update applies when the menu closes.
+- `PostOpenSaveMenu` and `PostCloseSaveMenu` are internal now. `FhApi.Saves.impl_get_system_mode(out mode)` says whether
+  the save screen is up (`NULL` = closed). The built-in soft reset left Fahrenheit for the separate EFP mod.

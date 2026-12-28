@@ -4,7 +4,7 @@ A consumer of [Widerscreen's public API](../docs/api.md), and the source of ever
 snippet sits between `// docs:<id> begin` and `// docs:<id> end` markers in `SampleModule.cs`.
 
 It is a mod like any other (`xertrov.widerscreen-sample`), for FINAL FANTASY X HD Remaster (Steam build 25501027)
-on Fahrenheit 1.0.0-alpha12. The solution builds it into `artifacts/deploy/rel/mods/xertrov.widerscreen-sample/`. It
+on Fahrenheit 1.1.0. The solution builds it into `artifacts/deploy/rel/mods/xertrov.widerscreen-sample/`. It
 references Widerscreen to compile, and does not ship it.
 
 With Widerscreen loaded it:
@@ -23,7 +23,8 @@ Without Widerscreen it logs one line and does nothing.
 1. Build: `dotnet build Xertrov.Widerscreen.slnx -c Release`.
 2. Copy `artifacts/deploy/rel/mods/xertrov.widerscreen-sample/` into Fahrenheit's `mods/` folder, next to
    `xertrov.widerscreen/` (a Widerscreen release also carries it as its own zip).
-3. Add `xertrov.widerscreen-sample` on its own line in `mods/loadorder`, after `xertrov.widerscreen`.
+3. Enable it in the launcher's mod list, **above** Widerscreen (the launcher loads the list from the bottom up). Without
+   the launcher: add `xertrov.widerscreen-sample` on its own line in `mods/loadorder`, after `xertrov.widerscreen`.
 
 ## Changing an example
 

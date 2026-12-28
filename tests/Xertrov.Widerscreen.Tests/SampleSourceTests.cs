@@ -33,7 +33,7 @@ public class SampleSourceTests {
     [Fact]
     public void the_sample_project_is_the_designed_one() {
         string csproj = File.ReadAllText(Path.Combine(SampleDir, PROJECT + ".csproj"));
-        Assert.StartsWith("""<Project Sdk="Fahrenheit.Sdk/1.0.0-alpha12">""", csproj);
+        Assert.StartsWith("""<Project Sdk="Fahrenheit.Sdk/1.1.0">""", csproj);
         Assert.Contains($"<AssemblyName>{SAMPLE}</AssemblyName>", csproj);
         Assert.Contains("<Private>false</Private>", csproj);
         Assert.Contains("<ExcludeAssets>runtime;native</ExcludeAssets>", csproj);
@@ -79,13 +79,13 @@ public class SampleSourceTests {
 
     [Fact]
     public void the_sample_takes_its_settings_in_its_constructor() {
-        // Fahrenheit alpha12 (src/core/settings.cs): a settings provider "may only be instantiated in a module
+        // Fahrenheit (src/core/settings.cs): a settings provider "may only be instantiated in a module
         // constructor"; one made in init throws, and the module's settings would never load
         string module = File.ReadAllText(Path.Combine(SampleDir, "SampleModule.cs"));
         Assert.Contains("public SampleModule() { _settings = new SampleSettings(); }", module);
         string init = module[module.IndexOf("public override bool init(", StringComparison.Ordinal)..];
         Assert.DoesNotContain("new SampleSettings(", init);
-        Assert.Contains("Fahrenheit 1.0.0-alpha12", File.ReadAllText(Path.Combine(Repo(), "samples", "README.md")));
+        Assert.Contains("Fahrenheit 1.1.0", File.ReadAllText(Path.Combine(Repo(), "samples", "README.md")));
     }
 
     [Fact]
@@ -237,21 +237,21 @@ public class SampleSourceTests {
 
     /// <summary>The setting ids the sample declares (FhSetting* fields: new("id", ...)), read from its source.</summary>
     private static string[] SettingIds() =>
-        Regex.Matches(File.ReadAllText(Path.Combine(SampleDir, "SampleModule.cs")), @"FhSetting(?:Toggle|Number<int>) \w+ = new\(""([a-z_.]+)""")
+        Regex.Matches(File.ReadAllText(Path.Combine(SampleDir, "SampleModule.cs")), @"FhSetting(?:Toggle|Number) \w+ = new\(""([a-z_.]+)""")
             .Select(m => m.Groups[1].Value).ToArray();
 
     [Fact]
     public void every_sample_setting_has_lang_text() {
-        // Fahrenheit shows a setting by "{id}.name" and "{id}.desc" from lang/<module type>/en-US.json
+        // Fahrenheit shows a setting by "settings.{id}.name" and ".desc" from lang/<module type>/en-US.json
         string[] ids = SettingIds();
         Assert.Equal(5, ids.Length);
         using JsonDocument lang = JsonDocument.Parse(File.ReadAllText(Path.Combine(SampleDir, "lang", MODULE_TYPE, "en-US.json")));
         var keys = lang.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet();
-        Assert.Contains("name", keys);
-        Assert.Contains("desc", keys);
+        Assert.Contains("settings.name", keys);
+        Assert.Contains("settings.desc", keys);
         foreach (string id in ids) {
-            Assert.Contains($"{id}.name", keys);
-            Assert.Contains($"{id}.desc", keys);
+            Assert.Contains($"settings.{id}.name", keys);
+            Assert.Contains($"settings.{id}.desc", keys);
         }
     }
 
@@ -265,12 +265,12 @@ public class SampleSourceTests {
         Assert.Equal(1, root.GetProperty("version").GetInt32());
         Assert.Equal("standard", root.GetProperty("default").GetString());
         JsonElement tiers = root.GetProperty("tiers");
-        Assert.Equal(ids.Select(id => MODULE_TYPE + "." + id).Order(), tiers.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(ids.Select(id => MODULE_TYPE + ".settings." + id).Order(), tiers.EnumerateObject().Select(p => p.Name).Order());
         foreach (string id in ids) {
-            Assert.Contains(tiers.GetProperty(MODULE_TYPE + "." + id).GetString(), new[] { "standard", "advanced", "dev" });
+            Assert.Contains(tiers.GetProperty(MODULE_TYPE + ".settings." + id).GetString(), new[] { "standard", "advanced", "dev" });
         }
-        Assert.Equal("dev", tiers.GetProperty(MODULE_TYPE + ".sample.quad_counter").GetString());
-        Assert.Equal("dev", tiers.GetProperty(MODULE_TYPE + ".sample.patch_demo").GetString());
+        Assert.Equal("dev", tiers.GetProperty(MODULE_TYPE + ".settings.sample.quad_counter").GetString());
+        Assert.Equal("dev", tiers.GetProperty(MODULE_TYPE + ".settings.sample.patch_demo").GetString());
         Assert.Contains("<None Include=\"settings.tiers.json\" CopyToOutputDirectory=\"PreserveNewest\" CopyToPublishDirectory=\"PreserveNewest\" />",
                         File.ReadAllText(Path.Combine(SampleDir, PROJECT + ".csproj")));
     }

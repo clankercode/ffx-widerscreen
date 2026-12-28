@@ -43,7 +43,7 @@ internal sealed record WsConfig(
     public static readonly WsConfig Default = new(
         WiderscreenMode.Full, 0, 0, AspectSetting.Window, 21, 9, UiAnchorMode.Edges, true, false, true, true, true, true, 1f, true, 0.75f, 0.5f);
 
-    /// <summary>Normalises raw setting values (as stored by Fahrenheit, which does not clamp on load).</summary>
+    /// <summary>Normalises raw setting values (Fahrenheit 1.1.0 clamps to the setting's min..max on load, but knows nothing of the 0-or-at-least-320 rule).</summary>
     public static WsConfig From(int mode, int width, int height, int aspect, int aspect_w, int aspect_h, int anchor,
                                 bool fix_resolution, bool readout_imgui, bool fix_wide3d = true,
                                 bool fix_ui = true, bool fix_fills = true, bool fix_videopage = true,

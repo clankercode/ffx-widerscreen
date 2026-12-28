@@ -12,7 +12,7 @@
 //       this call only, skipping the monitor tier for a pending Video Resolution pick. GameSetting.ini is untouched.
 //     Renderer_SetDisplayMode 0x0058df00 (Video page, resolution change): its w, h become the override.
 //   No DXGI hook: widerscreen does not touch IDXGISwapChain::ResizeBuffers or Present, so the Fahrenheit runtime's
-//   own hooks there (alpha12: loaded first; alpha13: loaded last, CallConvMemberFunction) are unaffected either way.
+//   own hooks there (loaded last since 1.0.0) are unaffected.
 // - Wide 3D (fix group "wide3d", step 3), under the policy (Policy.Pure.cs) and only while it says wide:
 //     PhyreScene_setResolutionScale 0x00652910 (hook, always chains; while wide it then overwrites the result): the
 //       scene target is the window (or the custom-aspect box) instead of the largest 16:9 box; the output aspect
@@ -43,7 +43,7 @@
 //     start.
 // - State readout: every game update reads the window, back buffer and scene-target sizes and the policy inputs,
 //   publishes an immutable WiderscreenState when anything changed, logs one line, and raises the API events.
-// - Hook check (review M1): Fahrenheit alpha12 only queues hooks at init and installs them after every module's init
+// - Hook check (review M1): Fahrenheit only queues hooks at init and installs them after every module's init
 //   (FhEnvironment.boot -> chain_finalize, whose result nobody sees), so a MinHook failure there is invisible to
 //   hook()'s return value. The first game update therefore asks each hook's chain whether it was installed
 //   (chain_from(hook).fnptr is null for a hook that never was) and whether createWindow ran, and logs an error that
@@ -81,47 +81,49 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
     // ---- settings ----
     private sealed class WiderscreenSettings : FhSettingProvider<WiderscreenModule> {
-        // alpha12 has no enum-choice setting (FhSettingEnumChoice arrives with the settings rework); the three
-        // choices are integer numbers until then. Fahrenheit does not clamp on load: WsConfig.From normalises.
-        public readonly FhSettingNumber<int> mode          = new("mode", 0, 0, 1, 1);
-        public readonly FhSettingNumber<int> render_width  = new("render.width", 0, 0, WsConfig.SIZE_MAX, 1);
-        public readonly FhSettingNumber<int> render_height = new("render.height", 0, 0, WsConfig.SIZE_MAX, 1);
-        public readonly FhSettingNumber<int> aspect        = new("render.aspect", 1, 0, 2, 1);
-        public readonly FhSettingNumber<int> aspect_w      = new("render.aspect_w", 21, WsConfig.ASPECT_PART_MIN, WsConfig.ASPECT_PART_MAX, 1);
-        public readonly FhSettingNumber<int> aspect_h      = new("render.aspect_h", 9, WsConfig.ASPECT_PART_MIN, WsConfig.ASPECT_PART_MAX, 1);
-        public readonly FhSettingNumber<int> anchor        = new("ui.anchor", 0, 0, 1, 1);
+        // Fahrenheit 1.1.0: a choice is stored as the enum member's name (SNAKE_CASE), a number as a double. Numbers are clamped to
+        // min..max when set or loaded; WsConfig.From still normalises (0 or a minimum size, NaN).
+        public readonly FhSettingEnumChoice<WiderscreenMode> mode = new("mode", WiderscreenMode.Full);
+        // the menu has arrows only, so a step of 1 could never reach a real size; 40 divides 1920/2560/3440/3840 and 1080/1440/2160.
+        // Any other size goes in the config file (README, "Exact render size"); a loaded value is not rounded to the step.
+        public readonly FhSettingNumber render_width  = new("render.width", 0, 0, WsConfig.SIZE_MAX, 40, integers_only: true);
+        public readonly FhSettingNumber render_height = new("render.height", 0, 0, WsConfig.SIZE_MAX, 40, integers_only: true);
+        public readonly FhSettingEnumChoice<AspectSetting> aspect = new("render.aspect", AspectSetting.Window);
+        public readonly FhSettingNumber aspect_w      = new("render.aspect_w", 21, WsConfig.ASPECT_PART_MIN, WsConfig.ASPECT_PART_MAX, 1, integers_only: true);
+        public readonly FhSettingNumber aspect_h      = new("render.aspect_h", 9, WsConfig.ASPECT_PART_MIN, WsConfig.ASPECT_PART_MAX, 1, integers_only: true);
+        public readonly FhSettingEnumChoice<UiAnchorMode> anchor = new("ui.anchor", UiAnchorMode.Edges);
         public readonly FhSettingToggle      spread_auto   = new("ui.spread.auto", true);
-        public readonly FhSettingNumber<float> spread_21x9 = new("ui.spread.21x9", 0.75f, 0f, 1f, 0.05f);
-        public readonly FhSettingNumber<float> spread_32x9 = new("ui.spread.32x9", 0.5f, 0f, 1f, 0.05f);
-        public readonly FhSettingNumber<float> spread      = new("ui.spread", 1f, 0f, 1f, 0.05f);
+        public readonly FhSettingNumber spread_21x9 = new("ui.spread.21x9", 0.75, 0, 1, 0.05, precision: 2);
+        public readonly FhSettingNumber spread_32x9 = new("ui.spread.32x9", 0.5, 0, 1, 0.05, precision: 2);
+        public readonly FhSettingNumber spread      = new("ui.spread", 1, 0, 1, 0.05, precision: 2);
         public readonly FhSettingToggle      fix_resolution = new("fix.resolution", true);
         public readonly FhSettingToggle      fix_wide3d     = new("fix.wide3d", true);
         public readonly FhSettingToggle      fix_ui         = new("fix.ui", true);
         public readonly FhSettingToggle      fix_fills      = new("fix.fills", true);
         public readonly FhSettingToggle      fix_videopage  = new("fix.videopage", true);
         public readonly FhSettingToggle      readout_imgui  = new("readout.imgui", false);
-        public readonly FhSettingNumber<int> dev_hook_timing = new("dev.hook_timing", 0, 0, 2, 1);
-        public readonly FhSettingNumber<float> dev_probe_movie_dy = new("dev.probe.movie_text_dy", 0f, -540f, 540f, 10f);
+        public readonly FhSettingNumber dev_hook_timing = new("dev.hook_timing", 0, 0, 2, 1, integers_only: true);
+        public readonly FhSettingNumber dev_probe_movie_dy = new("dev.probe.movie_text_dy", 0, -540, 540, 10);
         // the menu background's look (dev, applies live): blur step in texels, and a transform over the fill scaling
-        public readonly FhSettingNumber<float> menubg_blur    = new("fills.menubg.blur", MenuBg.DEFAULT_BLUR, 0f, MenuBg.MAX_BLUR, 1f);
-        public readonly FhSettingNumber<float> menubg_scale_x = new("fills.menubg.scale_x", 1f, 0.25f, 4f, 0.05f);
-        public readonly FhSettingNumber<float> menubg_scale_y = new("fills.menubg.scale_y", 1f, 0.25f, 4f, 0.05f);
-        public readonly FhSettingNumber<float> menubg_rotate  = new("fills.menubg.rotate", 0f, -180f, 180f, 1f);
-        public readonly FhSettingNumber<float> menubg_offset_x = new("fills.menubg.offset_x", 0f, -1920f, 1920f, 10f);
-        public readonly FhSettingNumber<float> menubg_offset_y = new("fills.menubg.offset_y", 0f, -1080f, 1080f, 10f);
+        public readonly FhSettingNumber menubg_blur    = new("fills.menubg.blur", MenuBg.DEFAULT_BLUR, 0, MenuBg.MAX_BLUR, 1);
+        public readonly FhSettingNumber menubg_scale_x = new("fills.menubg.scale_x", 1, 0.25, 4, 0.05, precision: 2);
+        public readonly FhSettingNumber menubg_scale_y = new("fills.menubg.scale_y", 1, 0.25, 4, 0.05, precision: 2);
+        public readonly FhSettingNumber menubg_rotate  = new("fills.menubg.rotate", 0, -180, 180, 1);
+        public readonly FhSettingNumber menubg_offset_x = new("fills.menubg.offset_x", 0, -1920, 1920, 10);
+        public readonly FhSettingNumber menubg_offset_y = new("fills.menubg.offset_y", 0, -1080, 1080, 10);
 
-        public readonly FhSettingNumber<float> dev_spread_sweep = new("dev.spread_sweep", 0f, 0f, 60f, 1f);
+        public readonly FhSettingNumber dev_spread_sweep = new("dev.spread_sweep", 0, 0, 60, 1);
 
         public readonly FhSettingToggle fix_resize_remember = new("fix.resize.remember", true);
 
         public readonly FhSettingToggle fix_altenter = new("fix.altenter", true);
-        public readonly FhSettingNumber<float> dev_aspect_sweep = new("dev.aspect_sweep", 0f, 0f, 60f, 1f);
+        public readonly FhSettingNumber dev_aspect_sweep = new("dev.aspect_sweep", 0, 0, 60, 1);
         public readonly FhSettingToggle dev_ui_extents = new("dev.ui_extents", false);
-        public readonly FhSettingNumber<int> dev_spread_curve = new("dev.spread_curve", 0, 0, 2, 1);
+        public readonly FhSettingNumber dev_spread_curve = new("dev.spread_curve", 0, 0, 2, 1, integers_only: true);
 
-        public MenuBgLook menubg() => new(float.IsFinite(menubg_blur.get()) ? Math.Clamp(menubg_blur.get(), 0f, MenuBg.MAX_BLUR) : MenuBg.DEFAULT_BLUR,
-            new MenuBgTransform(menubg_scale_x.get(), menubg_scale_y.get(), menubg_rotate.get(), menubg_offset_x.get(),
-                                menubg_offset_y.get()).Sane());
+        public MenuBgLook menubg() => new(double.IsFinite(menubg_blur.get()) ? Math.Clamp((float)menubg_blur.get(), 0f, MenuBg.MAX_BLUR) : MenuBg.DEFAULT_BLUR,
+            new MenuBgTransform((float)menubg_scale_x.get(), (float)menubg_scale_y.get(), (float)menubg_rotate.get(),
+                                (float)menubg_offset_x.get(), (float)menubg_offset_y.get()).Sane());
 
         public readonly FhSettingToggle      fix_resize     = new("fix.resize", true);
 
@@ -130,12 +132,13 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
              fix_wide3d, fix_ui, fix_fills, fix_videopage, fix_resize, readout_imgui, menubg_blur, menubg_scale_x, menubg_scale_y,
              menubg_rotate, menubg_offset_x, menubg_offset_y, dev_spread_sweep, fix_resize_remember, fix_altenter, dev_aspect_sweep, dev_spread_curve, dev_ui_extents];
 
-        public WsConfig read() => WsConfig.From(mode.get(), render_width.get(), render_height.get(), aspect.get(),
-                                                aspect_w.get(), aspect_h.get(), anchor.get(),
+        public WsConfig read() => WsConfig.From((int)mode.get(), (int)render_width.get(), (int)render_height.get(), (int)aspect.get(),
+                                                (int)aspect_w.get(), (int)aspect_h.get(), (int)anchor.get(),
                                                 fix_resolution.get(), readout_imgui.get(), fix_wide3d.get(),
-                                                fix_ui.get(), fix_fills.get(), fix_videopage.get(), spread.get(),
-                                                spread_auto.get(), spread_21x9.get(), spread_32x9.get()) with { FixResize = fix_resize.get(), RememberResize = fix_resize_remember.get(), UiSpreadSweepSeconds = dev_spread_sweep.get(),
-            AspectSweepSeconds = dev_aspect_sweep.get(), UiSpreadCurve = dev_spread_curve.get() };
+                                                fix_ui.get(), fix_fills.get(), fix_videopage.get(), (float)spread.get(),
+                                                spread_auto.get(), (float)spread_21x9.get(), (float)spread_32x9.get()) with {
+            FixResize = fix_resize.get(), RememberResize = fix_resize_remember.get(), UiSpreadSweepSeconds = (float)dev_spread_sweep.get(),
+            AspectSweepSeconds = (float)dev_aspect_sweep.get(), UiSpreadCurve = (int)dev_spread_curve.get() };
     }
 
     // ---- game addresses (offsets = VA - 0x400000) ----
@@ -265,7 +268,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                      $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, spread {(_cfg.UiSpreadAuto ? $"auto ({_cfg.UiSpread21x9:0.##} at 64:27-43:18 .. {_cfg.UiSpread32x9:0.##} at 32:9)" : $"{_cfg.UiSpread:0.###}")}, " +
                      $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}, fix.videopage {_cfg.FixVideoPage}, fix.resize {_cfg.FixResize}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
 
-        // hook() only queues here (alpha12); a failed install shows up in check_hooks on the first update.
+        // hook() only queues here; a failed install shows up in check_hooks on the first update.
         bool ok = at<CreateWindowFn>(OFF_CREATE_WINDOW).hook(this, h_create_window)
                && at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).hook(this, h_apply_screen_mode)
                && at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).hook(this, h_set_display_mode);
@@ -774,8 +777,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                 Render = next.Render, Box16x9 = next.Box16x9, UiRegion = next.UiRegion, AnchorMode = cfg.AnchorMode,
             };
             update_ui(scene, cfg, target, layout);          // step 4: UI cameras, cull, fills (WiderscreenModule.Ui.cs)
-            update_hook_timing(_settings?.dev_hook_timing.get() ?? 0, inp, next.Render, next.Window);   // dev: frame time (step 6c)
-            update_probe(_settings?.dev_probe_movie_dy.get() ?? 0f);   // dev: a layout callback on msg.movie_text (re-review M2)
+            update_hook_timing((int)(_settings?.dev_hook_timing.get() ?? 0), inp, next.Render, next.Window);   // dev: frame time (step 6c)
+            update_probe((float)(_settings?.dev_probe_movie_dy.get() ?? 0));   // dev: a layout callback on msg.movie_text (re-review M2)
             MenuBgLook look = _settings?.menubg() ?? MenuBgLook.Default;
             if (look != _menubg) {
                 _menubg = look;

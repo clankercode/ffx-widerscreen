@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-    <!-- Unit tests for the pure half of xertrov.widerscreen (every src/**/*.Pure.cs file). Plain net10.0: no game,
+    <!-- Unit tests for the pure half of xertrov.widerscreen (every src/**/*.Pure.cs file). Plain net11.0: no game,
          no Fahrenheit, runs on Linux and in CI. -->
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <IsPackable>false</IsPackable>
