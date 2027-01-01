@@ -22,7 +22,12 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
   - Verified on both official Fahrenheit `v1.1.0` (`c649d29`) and Fahrenheit `main` (`ab675cd`, PR `#483` flip-based
     ImGui rendering) across FFX, FFX-2 and Last Mission.
 - **`F11` screen-mode toggle** alongside `Alt+Enter` (`fix.altenter`, default on): unmodified `F11` switches between
-  windowed and your last borderless or fullscreen mode in both FFX and FFX-2 / Last Mission.
+  windowed and your last borderless or fullscreen mode in both FFX and FFX-2 / Last Mission. Pressing either shortcut
+  while it is blocked (during a movie, loading screen, Esc menu, or pending display-mode change) now shows a brief
+  top-centre notice explaining why.
+- **`Log mode` setting** (`log.mode`, under Advanced, default **Quiet**): Quiet logs only the start and end summary
+  (plus settled state) of interactive window drags instead of logging every pixel step; switch to **Verbose** for
+  full per-step resize diagnostics.
 
 ## [0.10.0] - 2026-12-28
 

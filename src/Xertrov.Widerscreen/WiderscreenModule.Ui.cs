@@ -249,10 +249,10 @@ public sealed unsafe partial class WiderscreenModule {
         *(float*)(scene + SCENE_VFX2D_CAMERA + CAMERA_FOV_OR_HALF_HEIGHT) = half_height;
         set_camera_aspect(scene + SCENE_UI_CAMERA, aspect);     // PCameraOrthographic_updateProjection 0x00455fe0
         set_camera_aspect(scene + SCENE_VFX2D_CAMERA, aspect);
-        if (aspect != _ui_cam_written) {
+        if (aspect != _ui_cam_written && !suppress_drag_log) {
+            _ui_cam_written = aspect;
             _logger.Info($"UI cameras: aspect {aspect:0.######} ({(_ui_active ? $"centred 16:9 box, k {_ui_k:0.####}" : "stock 16:9")})");
         }
-        _ui_cam_written = aspect;
     }
 
     /// <summary>Whether the UI fix applies for this scene target now (the same inputs update_ui uses; callable from
@@ -278,13 +278,22 @@ public sealed unsafe partial class WiderscreenModule {
     private MinimapOffset minimap_offset(byte* scene) =>
         new(*(int*)(scene + SCENE_MINIMAP_TYPE), scene[SCENE_BLITZ] != 0, _minimap_dx, _minimap_dy);
 
+    private int _cull_logged, _bar_logged;
+
     /// <summary>Writes the two cull immediates for <paramref name="bias"/> (0 = the original values) through their
     ///     patch sites (step 7: CodePatch, listed in the patch registry). Before every write the immediates and their
     ///     opcodes must hold what this mod last left there (the originals at first), else the sites are refused for
     ///     good and nothing is written (another mod changed them).</summary>
     private void apply_cull_patch(int bias) {
         int have = Math.Max(_cull_applied, 0);
-        if (bias == have || _cp_counter.Dead || _cp_popup.Dead) { _cull_applied = have; return; }
+        if (bias == have || _cp_counter.Dead || _cp_popup.Dead) {
+            _cull_applied = have;
+            if (bias == have && !suppress_drag_log && _cull_logged != have && !_cp_counter.Dead && !_cp_popup.Dead) {
+                _cull_logged = have;
+                _logger.Info($"damage-number cull: widened by {have} PS2 units each side (imm counter {NumberCull.CounterImm(have):X}, popup {NumberCull.PopupImm(have):X})");
+            }
+            return;
+        }
         if (!_cp_counter.Intact() || !_cp_popup.Intact()) {
             _logger.Error($"damage-number cull at 0x0079f7f7/0x0079f945: unexpected bytes (imm {_cp_counter.ValueNow():X}, " +
                           $"{_cp_popup.ValueNow():X}); not patched (another mod changed it?); numbers past the old edges stay culled");
@@ -297,7 +306,10 @@ public sealed unsafe partial class WiderscreenModule {
             return;
         }
         _cull_applied = bias;
-        _logger.Info($"damage-number cull: widened by {bias} PS2 units each side (imm counter {NumberCull.CounterImm(bias):X}, popup {NumberCull.PopupImm(bias):X})");
+        if (!suppress_drag_log) {
+            _cull_logged = bias;
+            _logger.Info($"damage-number cull: widened by {bias} PS2 units each side (imm counter {NumberCull.CounterImm(bias):X}, popup {NumberCull.PopupImm(bias):X})");
+        }
     }
 
     private void apply_cull_y_patch(int bias) {
@@ -317,7 +329,13 @@ public sealed unsafe partial class WiderscreenModule {
     /// <summary>Review M2: the limit-bar cull immediate for <paramref name="bias"/> (0 = the original), checked against
     ///     what this mod last left there (the original at first) and the cmp ebx opcode bytes before every write.</summary>
     private void apply_bar_patch(int bias) {
-        if (bias == _bar_applied || _cp_bar.Dead) { return; }
+        if (bias == _bar_applied || _cp_bar.Dead) {
+            if (bias == _bar_applied && !suppress_drag_log && _bar_logged != bias && !_cp_bar.Dead) {
+                _bar_logged = bias;
+                _logger.Info($"enemy limit-bar cull: widened by {bias} PS2 units each side (imm {LimitBarCull.Imm(bias):X})");
+            }
+            return;
+        }
         if (!_cp_bar.Intact()) {
             _logger.Error($"enemy limit-bar cull at 0x00795389: unexpected bytes (imm {_cp_bar.ValueNow():X}); not patched " +
                           "(another mod changed it?); bars past the old edges stay hidden");
@@ -328,7 +346,10 @@ public sealed unsafe partial class WiderscreenModule {
             return;
         }
         _bar_applied = bias;
-        _logger.Info($"enemy limit-bar cull: widened by {bias} PS2 units each side (imm {LimitBarCull.Imm(bias):X})");
+        if (!suppress_drag_log) {
+            _bar_logged = bias;
+            _logger.Info($"enemy limit-bar cull: widened by {bias} PS2 units each side (imm {LimitBarCull.Imm(bias):X})");
+        }
     }
 
     // ---- minimap scissor ----

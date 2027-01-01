@@ -412,10 +412,10 @@ public sealed unsafe partial class WiderscreenModule {
         set_camera_aspect(scene + X2_SCENE_UI_CAMERA, aspect);
         set_camera_aspect(scene + X2_SCENE_UI_CAMERA2, aspect);
         set_camera_aspect(scene + X2_SCENE_VFX2D_CAMERA, aspect);
-        if (aspect != _ui_cam_written) {
+        if (aspect != _ui_cam_written && !suppress_drag_log) {
+            _ui_cam_written = aspect;
             _logger.Info($"UI cameras (FFX-2): aspect {aspect:0.######}, half_height {half_height:0.#} ({(_ui_active ? $"centred 16:9 box {_x2_box}, k {_ui_k:0.####}" : "stock/stretched")})");
         }
-        _ui_cam_written = aspect;
     }
 
     private void update_anchor_x2(byte* scene, WsConfig cfg, SizeI target, bool active, ScreenLayout layout) {
@@ -455,7 +455,7 @@ public sealed unsafe partial class WiderscreenModule {
         GroupShift au = r.Shift(UiGroups.SystemAutosaveIcon);
         _autosave_dx_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dx, target);
         _autosave_dy_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dy, target);
-        if (period <= 0f && key != _logged_anchor_key) {
+        if (period <= 0f && key != _logged_anchor_key && !suppress_drag_log) {
             _logged_anchor_key = key;
             _logger.Info($"ui anchoring (FFX-2): spread {spread:0.###} (anchor {cfg.AnchorMode}), extent {ex:0.#}x{ey:0.#} UI units; " +
                          $"command {r.Shift(UiGroups.BattleCommand).Dx:0.#}, party_hp {r.Shift(UiGroups.BattlePartyHp).Dx:0.#}, " +

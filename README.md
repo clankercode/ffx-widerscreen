@@ -134,6 +134,7 @@ them at their defaults.
 | **Custom aspect width** `render.aspect_w` | The width part of the custom aspect ratio (21 for 21:9), used when 3D aspect is Custom. | 21 | On closing the menu |
 | **Custom aspect height** `render.aspect_h` | The height part of the custom aspect ratio (9 for 21:9). | 9 | On closing the menu |
 | **Show policy readout** `readout.imgui` | A line at the bottom left with the render size, the 16:9 box, and whether the current scene is expanded or shown as a 16:9 picture, and why. Not drawn in dependency-only mode. | Off | On closing the menu |
+| **Log mode** `log.mode` | Quiet logs only the start and end of interactive window drags (keeping log files small). Verbose logs every resize step, post-process target resize, UI camera and anchor update. | Quiet | On closing the menu |
 
 </details>
 
@@ -201,7 +202,8 @@ to.
 - **The game's Video page shows a different resolution.** At a resolution the Video page does not list, it shows
   the nearest size it knows. Picking that size changes nothing; pick another size first if you want to switch.
 - **Alt+Enter / F11 does nothing at some moments.** It is ignored during movies and loading screens, while the Esc
-  settings menu is open, and when the window is minimized.
+  settings menu is open, and when the window is minimized. Pressing it while blocked shows a brief message at the
+  top of the screen explaining why.
 - **Small things on 32:9 screens.** The blurred background beside the menu page looks softer than on 21:9. With a
   manual UI spread of 1, the bars on the blitzball player plates can run past the screen edge.
 

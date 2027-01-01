@@ -152,3 +152,108 @@ internal struct AltEnterReturnMask {
         return _latched;
     }
 }
+
+internal enum ScreenModeBlockReason {
+    None,
+    Silent,
+    EscMenu,
+    Movie,
+    Loading,
+    DisplayModePending,
+}
+
+internal static class ScreenModeNotice {
+    public const double HoldSeconds = 1.6, FadeSeconds = 0.6;
+    public const double TotalSeconds = HoldSeconds + FadeSeconds;
+
+    public static ScreenModeBlockReason Reason(bool appMissing, bool quitting, bool iconic,
+        bool escMenu, bool movie, bool loading, bool displayModePending, bool inFrame = false) {
+        if (appMissing || quitting || iconic) { return ScreenModeBlockReason.Silent; }
+        if (escMenu) { return ScreenModeBlockReason.EscMenu; }
+        if (movie) { return ScreenModeBlockReason.Movie; }
+        if (loading) { return ScreenModeBlockReason.Loading; }
+        if (displayModePending) { return ScreenModeBlockReason.DisplayModePending; }
+        return inFrame ? ScreenModeBlockReason.Silent : ScreenModeBlockReason.None;
+    }
+
+    public static string? Message(string shortcut, ScreenModeBlockReason reason) => reason switch {
+        ScreenModeBlockReason.EscMenu => $"{shortcut}: unavailable while Esc menu is open",
+        ScreenModeBlockReason.Movie => $"{shortcut}: unavailable during movie",
+        ScreenModeBlockReason.Loading => $"{shortcut}: unavailable while loading",
+        ScreenModeBlockReason.DisplayModePending => $"{shortcut}: waiting for display mode change",
+        _ => null,
+    };
+
+    public static float Alpha(double elapsedSeconds) {
+        if (!double.IsFinite(elapsedSeconds) || elapsedSeconds < 0.0 || elapsedSeconds >= TotalSeconds) { return 0f; }
+        if (elapsedSeconds <= HoldSeconds) { return 1f; }
+        return (float)Math.Clamp(1.0 - (elapsedSeconds - HoldSeconds) / FadeSeconds, 0.0, 1.0);
+    }
+
+    public static uint PackAbgr(uint rgb, byte maxAlpha, float alpha) {
+        uint a = (uint)Math.Clamp(Math.Round(maxAlpha * alpha), 0.0, 255.0);
+        return (a << 24) | (rgb & 0x00FFFFFFu);
+    }
+}
+
+internal enum LogMode { Quiet = 0, Verbose = 1 }
+
+internal readonly record struct DragLogSummary(
+    SizeI StartSize, SizeI EndSize, int Steps, double AvgResizeMs, double MaxResizeMs);
+
+/// <summary>Tracks an interactive window drag in Quiet log mode so a live drag emits one start line and one end
+///     summary (plus the settled state) instead of five lines per pixel step. Works on both desktops that send
+///     WM_EXITSIZEMOVE and Wayland compositors (e.g. KWin) that stream WM_SIZE without size-move boundaries.</summary>
+internal struct ResizeDragLog {
+    public const double IdleSettleSeconds = 0.4;
+
+    private bool _active;
+    private SizeI _start, _latest;
+    private int _steps;
+    private double _sum_ms, _max_ms;
+    private long _last_timestamp;
+
+    public readonly bool Active => _active;
+
+    /// <summary>Records one manual window-resize commit. Returns true on the first commit of a drag (caller logs
+    ///     the start line); subsequent commits return false and accumulate silently until settled or finished.</summary>
+    public bool Record(SizeI from, SizeI to, double resizeMs, long timestamp) {
+        _last_timestamp = timestamp;
+        if (!_active) {
+            _active = true;
+            _start = from;
+            _latest = to;
+            _steps = 1;
+            _sum_ms = resizeMs;
+            _max_ms = resizeMs;
+            return true;
+        }
+        _latest = to;
+        _steps++;
+        _sum_ms += resizeMs;
+        if (resizeMs > _max_ms) { _max_ms = resizeMs; }
+        return false;
+    }
+
+    /// <summary>Ends the drag once <see cref="IdleSettleSeconds"/> have passed since the last resize commit.</summary>
+    public bool TrySettle(long nowTimestamp, long frequency, out DragLogSummary summary) {
+        if (_active && frequency > 0
+            && (double)(nowTimestamp - _last_timestamp) / frequency >= IdleSettleSeconds) {
+            return Finish(out summary);
+        }
+        summary = default;
+        return false;
+    }
+
+    /// <summary>Ends an active drag immediately (e.g. WM_EXITSIZEMOVE, mode switch, Verbose switch, or exit).</summary>
+    public bool Finish(out DragLogSummary summary) {
+        if (!_active) { summary = default; return false; }
+        summary = new(_start, _latest, _steps, _sum_ms / Math.Max(_steps, 1), _max_ms);
+        _active = false;
+        _start = _latest = default;
+        _steps = 0;
+        _sum_ms = _max_ms = 0;
+        _last_timestamp = 0;
+        return true;
+    }
+}

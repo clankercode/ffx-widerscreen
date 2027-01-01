@@ -57,7 +57,8 @@ public class SettingsTiersTests {
         var expected = new HashSet<string> { "settings.name", "settings.desc" };
         foreach (string id in Declared()) { expected.Add($"settings.{id}.name"); expected.Add($"settings.{id}.desc"); }
         foreach ((string id, string[] members) in new[] {
-            ("mode", Enum.GetNames<WiderscreenMode>()), ("render.aspect", Enum.GetNames<AspectSetting>()), ("ui.anchor", Enum.GetNames<UiAnchorMode>()) }) {
+            ("mode", Enum.GetNames<WiderscreenMode>()), ("render.aspect", Enum.GetNames<AspectSetting>()),
+            ("ui.anchor", Enum.GetNames<UiAnchorMode>()), ("log.mode", Enum.GetNames<LogMode>()) }) {
             foreach (string m in members) { expected.Add($"settings.{id}.values.{m}.name"); expected.Add($"settings.{id}.values.{m}.desc"); }
         }
         Assert.Equal(expected.Order(), keys.Order());
