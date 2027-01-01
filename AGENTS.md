@@ -1,9 +1,10 @@
 # xertrov.widerscreen
 
-A standalone Fahrenheit mod for FINAL FANTASY X HD Remaster (Steam build 25501027, Fahrenheit 1.1.0). It renders
-at any size, shows 3D scenes Hor+ (wider windows) and Vert+ (taller windows), and moves the UI to the screen edges
-without stretching it. The design, steps and acceptance criteria are in the brief:
-`/data/projects/ff33/docs/brief/ultrawide/brief.md`.
+A standalone Fahrenheit mod for FINAL FANTASY X and X-2 HD Remaster (including Last Mission; Steam build 25501027,
+Fahrenheit 1.1.0+). It renders at any size, shows 3D scenes Hor+ (wider windows) and Vert+ (taller windows), and
+moves the UI to the screen edges without stretching it. The design, steps and acceptance criteria are in the brief:
+`/data/projects/ff33/docs/brief/ultrawide/brief.md`, and FFX-2 reverse-engineering notes are in
+`/data/projects/ff33/research/ffx/2027-01-01-widerscreen-ffx2.md`.
 
 `README.md` is written for players: what it does, requirements, install, settings, load order, known limits and how
 to report a bug. Addresses, hook names, API version history and the other details behind it are not for that page:

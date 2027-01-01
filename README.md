@@ -1,10 +1,10 @@
 # Widerscreen
 
-Widerscreen is a mod for **FINAL FANTASY X HD Remaster** (Steam) that lets the game fill any screen shape. On an
-ultrawide or super-ultrawide monitor, 3D scenes show more to the left and right instead of black bars. In a tall or
-portrait window, they show more above and below. The interface keeps its normal 16:9 size and shape and moves toward
-the screen edges instead of stretching. It runs on the [Fahrenheit](https://github.com/fahrenheit-crew/fahrenheit)
-mod framework.
+Widerscreen is a mod for **FINAL FANTASY X and X-2 HD Remaster** (Steam, including **Last Mission**) that lets both
+games fill any screen shape. On an ultrawide or super-ultrawide monitor, 3D scenes show more to the left and right
+instead of black bars. In a tall or portrait window, they show more above and below. The interface keeps its normal
+16:9 size and shape and moves toward the screen edges instead of stretching. It runs on the
+[Fahrenheit](https://github.com/fahrenheit-crew/fahrenheit) mod framework.
 
 [Visit the Widerscreen site](https://widerscreen.ffx.xk.io) for screenshots, setup and the latest download.
 
@@ -33,14 +33,14 @@ more of the scene at each side.
 - **An interface that is not stretched.** When a scene is widened, the interface would stretch with it. Widerscreen
   keeps the HUD, menus, text and minimap at their 16:9 size and shape instead. Damage numbers and target cursors
   stay on their targets, even far out in the added strips.
-- **The HUD at the screen edges.** In a wide scene, the battle command window and its help text move toward the
-  left edge, the party list and the turn-order list toward the right edge, the field minimap to its own corner, the
-  blitzball HUD to the sides and the autosave icon to the bottom right. In a tall scene these groups move toward the
-  top and bottom. Everything else (message and choice windows, menus, subtitles, Overdrive timers) stays where it
-  is. How far the groups move is chosen for you (see [Settings](#settings)).
+- **The HUD at the screen edges.** In a wide scene, the battle command window (and help text in FFX) moves toward the
+  left edge, the party list (and turn-order list in FFX) toward the right edge, the field minimap to its own corner,
+  the blitzball HUD to the sides (FFX) and the autosave icon to the bottom right. In a tall scene these groups move
+  toward the top and bottom. Everything else (message and choice windows, menus, subtitles, Overdrive timers) stays
+  where it is. How far the groups move is chosen for you (see [Settings](#settings)).
 - **Full-screen effects cover the whole screen.** The dimming behind menus and message windows, the flashback
-  filter and the backdrop of the Esc menu no longer stop at the 16:9 middle. Beside the main menu page, the
-  background art is enlarged, blurred and darkened to fill the sides.
+  filter, pause/menu scene snapshots in FFX-2, and the backdrop of the Esc menu no longer stop at the 16:9 middle.
+  Beside the FFX main menu page, the background art is enlarged, blurred and darkened to fill the sides.
 - **A resizable window.** In windowed mode you can drag the window by its frame or maximize it, and the game renders
   at the new size. Widerscreen remembers that size for the next start.
 - **Alt+Enter.** Switch between windowed and borderless (or fullscreen, if that was your last full-screen mode)
@@ -61,11 +61,12 @@ settings.*
 
 ## Requirements
 
-- **The game.** FINAL FANTASY X HD Remaster on Steam, build 25501027. Widerscreen is made for that build of the
-  game; another build may not work. FFX-2 is not supported.
-- **Fahrenheit 1.1.0**, the mod framework Widerscreen runs on, with the .NET 11 runtime it needs (its installation
-  guide lists everything). This version of Widerscreen does not run on Fahrenheit 1.0.0-alpha12; use Widerscreen 0.9.0
-  there.
+- **The game.** FINAL FANTASY X / X-2 HD Remaster on Steam, build 25501027 — both **FINAL FANTASY X** and
+  **FINAL FANTASY X-2** (including **Last Mission**). Widerscreen is made for that build of the game; another build
+  may not work.
+- **Fahrenheit 1.1.0** (or newer 1.1.x builds), the mod framework Widerscreen runs on, with the .NET 11 runtime it
+  needs (its installation guide lists everything). This version of Widerscreen does not run on Fahrenheit
+  1.0.0-alpha12; use Widerscreen 0.9.0 there (FFX only).
 - **Windows or Linux.** Widerscreen has only been tested on Linux with Steam Proton. It has not been tested on
   native Windows yet. It should work there, and reports are welcome.
 
@@ -172,11 +173,11 @@ yuta.fps-unlock
 ff33.control
 ```
 
-Widerscreen changes a few values inside the running game: the ones that hide damage numbers and enemy
-Overdrive (limit) bars at the edges of the old 16:9 picture, and the strengths of the flashback filter's layers. If
-another mod has changed one of them, Widerscreen leaves that value alone for the rest of the session, and damage
-numbers and bars out in the added strips can then stay hidden. Do not combine Widerscreen with a second mod that
-patches those values.
+Widerscreen changes a few values inside the running game: in FFX, the ones that hide damage numbers and enemy
+Overdrive (limit) bars at the edges of the old 16:9 picture; and in both FFX and FFX-2, the strengths of the flashback
+filter's layers. If another mod has changed one of them, Widerscreen leaves that value alone for the rest of the
+session, and damage numbers and bars out in the added strips can then stay hidden. Do not combine Widerscreen with a
+second mod that patches those values.
 
 [docs/load-order.md](docs/load-order.md) has the details, including the parts of the game's code Widerscreen attaches
 to.

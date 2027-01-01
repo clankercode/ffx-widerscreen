@@ -15,7 +15,7 @@ public sealed unsafe partial class WiderscreenModule {
     // there. Also check the renderer's pending Video-pick flag before applying a deferred shortcut.
     private bool alt_enter_busy(byte* app) => app == null || app[APP_QUITTING] != 0 || app[APP_LOADING] != 0
         || app[AppDisplayModePending] != 0 || movie_playing()
-        || (_is_esc_menu ??= at<IntFn>(OFF_IS_ESC_MENU).fnptr!)() != 0 || IsIconic(_resize_window);
+        || (_is_esc_menu ??= at<IntFn>(off_is_esc_menu).fnptr!)() != 0 || IsIconic(_resize_window);
 
     private bool try_queue_alt_enter(nint hwnd, uint flags) {
         if (!alt_enter_enabled || !_frame_ready || hwnd != GetForegroundWindow()) { return false; }
@@ -36,7 +36,7 @@ public sealed unsafe partial class WiderscreenModule {
         if (AltEnterPolicy.Next(previous, _last_nonwindowed, alt_enter_enabled, alt_enter_busy(app)) is not int next) {
             return false;
         }
-        ApplyScreenModeFn? entry = _screen_mode_entry ??= at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).fnptr;
+        ApplyScreenModeFn? entry = _screen_mode_entry ??= at<ApplyScreenModeFn>(off_apply_screen_mode).fnptr;
         if (entry == null) { return false; }
         remember_nonwindowed_mode(previous);
         mode = next;
@@ -59,14 +59,14 @@ public sealed unsafe partial class WiderscreenModule {
     private bool _alt_enter_input_hooks;
 
     private void init_alt_enter_input() {
-        _alt_enter_input_hooks = at<InputDeviceFn>(OFF_KEYBOARD_UPDATE).hook(this, h_keyboard_update)
-                             && at<InputDeviceFn>(OFF_UPDATE_MAPPINGS).hook(this, h_input_mappings);
+        _alt_enter_input_hooks = at<InputDeviceFn>(off_keyboard_update).hook(this, h_keyboard_update)
+                             && at<InputDeviceFn>(off_update_mappings).hook(this, h_input_mappings);
         if (!_alt_enter_input_hooks) { _logger.Error("could not queue Alt+Enter keyboard hooks; shortcut is off"); }
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_keyboard_update(nint device) {
-        InputDeviceFn next = _keyboard_next ??= at<InputDeviceFn>(OFF_KEYBOARD_UPDATE).chain_from(h_keyboard_update).fnptr!;
+        InputDeviceFn next = _keyboard_next ??= at<InputDeviceFn>(off_keyboard_update).chain_from(h_keyboard_update).fnptr!;
         nint previous = _polling_keyboard;
         _polling_keyboard = device;
         try { next(device); }
@@ -75,7 +75,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_input_mappings(nint device) {
-        InputDeviceFn next = _mapping_next ??= at<InputDeviceFn>(OFF_UPDATE_MAPPINGS).chain_from(h_input_mappings).fnptr!;
+        InputDeviceFn next = _mapping_next ??= at<InputDeviceFn>(off_update_mappings).chain_from(h_input_mappings).fnptr!;
         if (device != 0 && device == _polling_keyboard && _window_thread == GetCurrentThreadId()) {
             byte* keys = (byte*)device + KeyState;
             bool alt = keys[LeftAlt] != 0 || keys[RightAlt] != 0;

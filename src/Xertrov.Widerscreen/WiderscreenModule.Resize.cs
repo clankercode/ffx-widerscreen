@@ -72,14 +72,14 @@ public sealed unsafe partial class WiderscreenModule {
         bool frame_hook = FhCall.Phyre_PFramework_PApplication_frame.hook(this, h_window_frame);
         if (!frame_hook) { _logger.Error("could not queue the frame hook; state may lag while the Esc menu is open"); }
         if (_start_cfg.Mode != WiderscreenMode.Full) { return; }
-        _window_hooks = frame_hook && at<WndProcFn>(OFF_WND_PROC).hook(this, h_resize_wnd_proc);
+        _window_hooks = frame_hook && at<WndProcFn>(off_wnd_proc).hook(this, h_resize_wnd_proc);
         if (!_window_hooks) { _logger.Error("could not queue the window resize hooks; resize is off"); }
         else { init_alt_enter_input(); }
     }
 
     private bool resize_windowed(nint hwnd, uint style) => _window_hooks && hwnd != 0 && hwnd == _resize_window
         && WindowResizePolicy.Enabled(_start_cfg.Mode == WiderscreenMode.Full, _start_cfg.FixResize,
-            *FhUtil.ptr_at<byte>(OFF_G_WINDOW_HOSTED) != 0, style);
+            *FhUtil.ptr_at<byte>(off_g_window_hosted) != 0, style);
 
     private void make_window_resizable() {
         nint hwnd = _resize_window;
@@ -99,7 +99,7 @@ public sealed unsafe partial class WiderscreenModule {
         }
     }
 
-    private bool resize_hooks_installed() => at<WndProcFn>(OFF_WND_PROC).chain_from(h_resize_wnd_proc).fnptr != null
+    private bool resize_hooks_installed() => at<WndProcFn>(off_wnd_proc).chain_from(h_resize_wnd_proc).fnptr != null
         && FhCall.Phyre_PFramework_PApplication_frame.chain_from(h_window_frame).fnptr != null;
 
     /// <summary>Whether a manual window size is in force: the resizable windowed game window has one. The style is
@@ -139,7 +139,7 @@ public sealed unsafe partial class WiderscreenModule {
     }
 
     private static SizeI back_buffer() {
-        byte* rnd = FhUtil.ptr_at<byte>(OFF_G_RENDERER);
+        byte* rnd = FhUtil.ptr_at<byte>(off_g_renderer);
         return new(*(int*)(rnd + RENDERER_BB_W), *(int*)(rnd + RENDERER_BB_H));
     }
 
@@ -148,7 +148,7 @@ public sealed unsafe partial class WiderscreenModule {
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvStdcall)])]
     private nint h_resize_wnd_proc(nint hwnd, uint msg, nuint wparam, nint lparam) {
-        WndProcFn next = _wnd_proc_next ??= at<WndProcFn>(OFF_WND_PROC).chain_from(h_resize_wnd_proc).fnptr!;
+        WndProcFn next = _wnd_proc_next ??= at<WndProcFn>(off_wnd_proc).chain_from(h_resize_wnd_proc).fnptr!;
         if (hwnd != 0 && hwnd == _resize_window && AltEnterPolicy.IsChord(msg, (uint)wparam, (uint)lparam)
             && GetCurrentThreadId() == _window_thread && try_queue_alt_enter(hwnd, (uint)lparam)) { return 0; }
         // Swallow the chord's WM_SYSCHAR too, or DefWindowProc beeps for the missing menu item (windowed has WS_SYSMENU).
@@ -255,15 +255,17 @@ public sealed unsafe partial class WiderscreenModule {
             }
             if (resize_result != 0) { return unchecked((uint)resize_result); }
             if (resized != null && !_update_failed) {
-                try { publish_state(resized, *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE)); }
+                try { publish_state(resized, *(byte**)FhUtil.ptr_at<nint>(off_g_scene)); }
                 catch (Exception e) { _update_failed = true; _logger.Error($"readout stopped: {e}"); }
             }
             uint result = next(instance);
             _frame_ready = result == 0;
             if (_frame_ready && _settings?.dev_hook_timing.get() == 2) {
-                byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
-                _logger.Info($"frame policy {_window_frames}: room {room_id()}, scene {policy_inputs(app, scene).Scene}, " +
-                             $"applied {_policy_kind}, output aspect {*FhUtil.ptr_at<float>(OFF_OUTPUT_ASPECT):0.######}");
+                byte* scene = *(byte**)FhUtil.ptr_at<nint>(off_g_scene);
+                string vp_text = is_ffx2 ? $"viewport {(expands_scene ? "expanded" : "16:9")}"
+                    : $"output aspect {*FhUtil.ptr_at<float>(OFF_OUTPUT_ASPECT):0.######}";
+                _logger.Info($"frame policy {_window_frames}: room {current_room_id()}, scene {policy_inputs(app, scene).Scene}, " +
+                             $"applied {_policy_kind}, {vp_text}");
             }
             return result;
         }
@@ -302,12 +304,12 @@ public sealed unsafe partial class WiderscreenModule {
             return 0;
         }
         if (size == _failed_resize) { return 0; }  // don't hammer D3D with the same failed size
-        byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
-        if (scene == null || *(byte**)(scene + SCENE_POSTPROCESS) == null) { return 0; }
+        byte* scene = *(byte**)FhUtil.ptr_at<nint>(off_g_scene);
+        if (scene == null || *(byte**)(scene + scene_postprocess) == null) { return 0; }
         long resize_start = Stopwatch.GetTimestamp();
-        int submit = (_submit_render ??= at<SubmitRendererFn>(OFF_SUBMIT_RENDER).fnptr!)(app + APP_RENDERER);
+        int submit = (_submit_render ??= at<SubmitRendererFn>(off_submit_render).fnptr!)(app + APP_RENDERER);
         if (submit != 0) { return submit; }
-        (_sync_render ??= at<VoidFn>(OFF_SYNC_RENDER).fnptr!)();
+        (_sync_render ??= at<VoidFn>(off_sync_render).fnptr!)();
         SizeI previous_client = app_client(app);
         PolicyKind previous_kind = _policy_kind;
         set_app_client(app, size);
@@ -315,7 +317,7 @@ public sealed unsafe partial class WiderscreenModule {
         PolicyInputs inputs = policy_inputs(app, scene);
         PolicyDecision desired = decide_policy(_cfg, WindowResizePolicy.PolicySize(old, size), inputs);   // the rule, then consumer requests
         if (!PolicyDebouncer.IsTransit(desired, inputs)) { _policy_kind = desired.Kind; }
-        int result = (_app_resize ??= at<AppResizeFn>(OFF_APP_RESIZE).fnptr!)((PApplication*)app);
+        int result = (_app_resize ??= at<AppResizeFn>(off_app_resize).fnptr!)((PApplication*)app);
         SizeI actual = back_buffer();
         if (result != 0 || actual != size) {
             _failed_resize = size;
@@ -324,7 +326,7 @@ public sealed unsafe partial class WiderscreenModule {
                 // Rebuild scene-dependent state at the last committed size rather than drawing into mismatched targets.
                 set_app_client(app, old);
                 _policy_kind = previous_kind;
-                result = (_app_resize ??= at<AppResizeFn>(OFF_APP_RESIZE).fnptr!)((PApplication*)app);
+                result = (_app_resize ??= at<AppResizeFn>(off_app_resize).fnptr!)((PApplication*)app);
             }
             _logger.Error($"resize: asked for {size} but back buffer is {actual} (FFX resize result {result})");
             return result;
@@ -336,7 +338,8 @@ public sealed unsafe partial class WiderscreenModule {
         }
         // Track the normal size for restore even during a sweep, when the resize commit skips saving.
         _normal_client = WindowResizePolicy.NormalAfterCommit(_normal_client, size, style, zoomed);
-        SizeI target = new(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
+        SizeI target = new(*(int*)(scene + scene_target_w), *(int*)(scene + scene_target_h));
+        if (is_ffx2) { resize_x2_target_a8(scene); }
         _refit_want = expands_scene ? Wide3DMath.WideTarget(_cfg, size) : SizeI.Zero;
         reapply_camera(scene);
         PolicyKind kind = _policy_kind;
@@ -344,7 +347,8 @@ public sealed unsafe partial class WiderscreenModule {
             Render = actual, Box16x9 = WsState.UiBox(_cfg, actual, kind), UiRegion = WsState.UiRegion(_cfg, actual, kind),
             AnchorMode = _cfg.AnchorMode,
         };
-        update_ui(scene, _cfg, target, layout);           // Iggy may be active, which skips Sg_MainLoop
+        if (is_ffx2) { update_ui_x2(scene, _cfg, target, layout); }
+        else { update_ui(scene, _cfg, target, layout); }  // Iggy may be active, which skips Sg_MainLoop
         PolicyDecision applied = PolicyDebouncer.IsTransit(desired, inputs) ? _debounce.Applied : desired;
         ResolutionSource source = resolution_source(size, actual);
         resized = WsState.Build(_state.Sequence, _cfg, size, actual, target, inputs, applied, source);

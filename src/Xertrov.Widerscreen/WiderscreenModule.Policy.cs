@@ -23,12 +23,13 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenPolicy {
     ///     pointer and followed it: an access violation on the title screen at boot, which stopped the readout for
     ///     the session. Found by the live check of item 9.)</summary>
     private static int room_id() => *FhUtil.ptr_at<ushort>(OFF_SAVE_DATA);
+    private static int current_room_id() => is_ffx2 ? x2_room_id() : room_id();
 
     /// <summary>The decision for this update: widerscreen's rule, then the consumer requests (their predicates run
     ///     here, once). One log line when a request starts or stops holding the picture, and one when the holding
     ///     priority changes.</summary>
     private PolicyDecision decide_policy(WsConfig cfg, SizeI render, PolicyInputs inp) {
-        PolicyOutcome outcome = PolicyOutcome.Resolve(cfg, render, inp, _wide3d_hooks, _policy_requests, room_id(), policy_request_error);
+        PolicyOutcome outcome = PolicyOutcome.Resolve(cfg, render, inp, _wide3d_hooks, _policy_requests, current_room_id(), policy_request_error);
         bool forced = outcome.Decision.Reason == PolicyReason.ForcedByConsumer;
         if (forced != _forced_logged || (forced && outcome.Priority != _forced_priority_logged)) {
             _forced_logged = forced;

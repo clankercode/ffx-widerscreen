@@ -35,13 +35,17 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenPatches, IPat
         lock (_registry_gate) {
             if (_registry != null) { return _registry; }
             registry = new PatchRegistry(new GamePatchMemory(), this);
-            _cp_counter = registry.Reserve(WsPatches.DamageCounter);
-            _cp_popup = registry.Reserve(WsPatches.DamagePopup);
-            _cp_counter_y = registry.Reserve(WsPatches.DamageCounterY);
-            _cp_popup_y = registry.Reserve(WsPatches.DamagePopupY);
-            _cp_bar = registry.Reserve(WsPatches.LimitBar);
-            _cp_dream = registry.Reserve(WsPatches.DreamAlphas);
-            _cp_slot = registry.Reserve(WsPatches.OutputAspect);
+            if (is_ffx2) {
+                _cp_dream = registry.Reserve(WsPatches.Ffx2DreamAlphas);
+            } else {
+                _cp_counter = registry.Reserve(WsPatches.DamageCounter);
+                _cp_popup = registry.Reserve(WsPatches.DamagePopup);
+                _cp_counter_y = registry.Reserve(WsPatches.DamageCounterY);
+                _cp_popup_y = registry.Reserve(WsPatches.DamagePopupY);
+                _cp_bar = registry.Reserve(WsPatches.LimitBar);
+                _cp_dream = registry.Reserve(WsPatches.DreamAlphas);
+                _cp_slot = registry.Reserve(WsPatches.OutputAspect);
+            }
             _registry = registry;                          // published whole
             return registry;
         }
@@ -89,7 +93,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenPatches, IPat
                     size = *(uint*)(image + lfanew + 24 + 56);             // optional header: SizeOfImage
                 }
             } catch (Exception) { /* the fallback below */ }
-            ImageSize = size is > 0x100000 and < 0x80000000 ? size : FFX_IMAGE_SIZE;
+            ImageSize = size is > 0x100000 and < 0x80000000 ? size : (is_ffx2 ? FFX2_IMAGE_SIZE : FFX_IMAGE_SIZE);
         }
 
         private static byte* At(uint address) => (byte*)FhUtil.ptr_at<byte>(unchecked((nint)(address - WsPatches.IMAGE_BASE)));
