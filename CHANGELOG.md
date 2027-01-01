@@ -11,7 +11,7 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 - **FINAL FANTASY X-2 HD Remaster and Last Mission (`FFX2` and `FFX2LM`) support** on Steam build 25501027 and
   Fahrenheit 1.1.0+:
   - Any render resolution, Video-page crash guard (`0xC0000409`), resizable windowed mode with remembered size, and
-    `Alt+Enter` screen-mode toggle.
+    `Alt+Enter` / `F11` screen-mode toggle.
   - Wide 3D (Hor+) and tall 3D (Vert+) scenes with full post-process target resizing (including `+0xA8` motion-blur /
     `PreFrameBuffer` target), 16:9 pillarbox for pre-rendered rooms and FMVs, and centred 16:9 Esc menus with ImGui
     backdrop strips.
@@ -21,6 +21,8 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
     flashback/dream filter (`fills.dream_alphas`).
   - Verified on both official Fahrenheit `v1.1.0` (`c649d29`) and Fahrenheit `main` (`ab675cd`, PR `#483` flip-based
     ImGui rendering) across FFX, FFX-2 and Last Mission.
+- **`F11` screen-mode toggle** alongside `Alt+Enter` (`fix.altenter`, default on): unmodified `F11` switches between
+  windowed and your last borderless or fullscreen mode in both FFX and FFX-2 / Last Mission.
 
 ## [0.10.0] - 2026-12-28
 

@@ -263,6 +263,31 @@ public sealed class AltEnterTests {
     public void only_the_alt_return_char_message_is_consumed(uint message, uint key, uint flags, bool chordChar) {
         Assert.Equal(chordChar, AltEnterPolicy.IsChordChar(message, key, flags));
     }
+
+    [Theory]
+    [InlineData(0x100, 0x7A, 0u, false, true, true)]
+    [InlineData(0x100, 0x7A, 0x40000000u, false, true, false)]
+    [InlineData(0x100, 0x7A, 0u, true, false, false)]
+    [InlineData(0x104, 0x7A, 0x20000000u, false, false, false)]
+    [InlineData(0x101, 0x7A, 0u, false, false, false)]
+    [InlineData(0x100, 0x79, 0u, false, false, false)]
+    [InlineData(0x100, 0x7B, 0u, false, false, false)]
+    [InlineData(0x100, 13, 0u, false, false, false)]
+    public void only_the_fresh_unmodified_f11_message_queues(uint message, uint key, uint flags, bool modifiers,
+        bool f11, bool queues) {
+        Assert.Equal(f11, AltEnterPolicy.IsF11(message, key, modifiers));
+        Assert.Equal(f11, AltEnterPolicy.IsToggle(message, key, flags, modifiers));
+        Assert.Equal(queues, AltEnterPolicy.IsF11(message, key, modifiers) && AltEnterPolicy.IsFirstPress(flags));
+    }
+
+    [Theory]
+    [InlineData(0x104, 13, 0x20000000u, true, true)]
+    [InlineData(0x104, 13, 0x20000000u, false, true)]
+    [InlineData(0x100, 0x7A, 0u, false, true)]
+    [InlineData(0x100, 0x7A, 0u, true, false)]
+    public void toggle_accepts_alt_enter_or_unmodified_f11(uint message, uint key, uint flags, bool modifiers,
+        bool expected) =>
+        Assert.Equal(expected, AltEnterPolicy.IsToggle(message, key, flags, modifiers));
 }
 
 public sealed class AltEnterReturnMaskTests {
@@ -281,5 +306,16 @@ public sealed class AltEnterReturnMaskTests {
         AltEnterReturnMask mask = default;
         Assert.False(mask.Update(true, true, false));
         Assert.False(mask.Update(true, false, true));
+    }
+
+    [Fact]
+    public void unmodified_f11_is_masked_until_released() {
+        AltEnterReturnMask mask = default;
+        Assert.False(mask.Update(true, false, true));   // modifier held: not our shortcut
+        Assert.False(mask.Update(false, false, true));
+        Assert.True(mask.Update(true, true, true));     // unmodified F11: masked
+        Assert.True(mask.Update(true, false, true));    // still masked until F11 is released
+        Assert.False(mask.Update(false, true, true));
+        Assert.False(mask.Update(true, true, false));   // disabled: not masked
     }
 }

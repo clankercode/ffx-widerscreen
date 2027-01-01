@@ -110,6 +110,8 @@ internal readonly record struct RememberedWindow(SizeI Normal, bool Maximized) {
 
 internal static class AltEnterPolicy {
     public const int Windowed = 0, Fullscreen = 1, Borderless = 2;
+    public const uint WmKeyDown = 0x100, WmSysKeyDown = 0x104, WmSysChar = 0x106;
+    public const uint VkReturn = 13, VkF11 = 0x7A;
     public static SizeI RequestedSize(int target, SizeI previousWindow, SizeI explicitSize, SizeI monitor, SizeI game) {
         if (target == Windowed && !previousWindow.IsEmpty) { return previousWindow; }
         if (!explicitSize.IsEmpty) { return explicitSize; }
@@ -126,10 +128,14 @@ internal static class AltEnterPolicy {
     public static int Remember(int active, int saved) => IsNonwindowed(active) ? active : saved;
     public static bool IsNonwindowed(int mode) => mode is Fullscreen or Borderless;
     public static bool IsChord(uint message, uint key, uint flags) =>
-        message == 0x104 && key == 13 && (flags & 0x20000000) != 0; // WM_SYSKEYDOWN, VK_RETURN, Alt context bit
+        message == WmSysKeyDown && key == VkReturn && (flags & 0x20000000) != 0; // WM_SYSKEYDOWN, VK_RETURN, Alt context bit
     // The WM_SYSCHAR TranslateMessage posts for the chord: left to DefWindowProc it becomes SC_KEYMENU and a bell.
     public static bool IsChordChar(uint message, uint key, uint flags) =>
-        message == 0x106 && key == 13 && (flags & 0x20000000) != 0; // WM_SYSCHAR, CR, Alt context bit
+        message == WmSysChar && key == VkReturn && (flags & 0x20000000) != 0; // WM_SYSCHAR, CR, Alt context bit
+    public static bool IsF11(uint message, uint key, bool modifiers) =>
+        message == WmKeyDown && key == VkF11 && !modifiers; // WM_KEYDOWN, VK_F11, no modifier keys held
+    public static bool IsToggle(uint message, uint key, uint flags, bool modifiers = false) =>
+        IsChord(message, key, flags) || IsF11(message, key, modifiers);
     public static bool IsFirstPress(uint flags) => (flags & 0x40000000) == 0;
     public static int? Next(int current, int last, bool enabled, bool busy) => !enabled || busy ? null : current switch {
         Windowed => IsNonwindowed(last) ? last : Borderless,

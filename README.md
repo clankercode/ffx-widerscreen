@@ -43,7 +43,7 @@ more of the scene at each side.
   Beside the FFX main menu page, the background art is enlarged, blurred and darkened to fill the sides.
 - **A resizable window.** In windowed mode you can drag the window by its frame or maximize it, and the game renders
   at the new size. Widerscreen remembers that size for the next start.
-- **Alt+Enter.** Switch between windowed and borderless (or fullscreen, if that was your last full-screen mode)
+- **Alt+Enter / F11.** Switch between windowed and borderless (or fullscreen, if that was your last full-screen mode)
   with one key press.
 - **A crash guard for the game's Video page.** At a resolution the Video page does not list, the game itself can
   close with error `0xC0000409` while the title screen loads. Widerscreen prevents that.
@@ -84,7 +84,7 @@ settings.*
    instead of using the launcher, add a line `xertrov.widerscreen` near the **top** of `mods/loadorder`; the launcher
    rewrites that file each time you press Play.
 4. **Start the game** through Fahrenheit and pick Borderless or Fullscreen on the game's Video settings page (or
-   press Alt+Enter during play). Widerscreen then renders at your monitor's full size. In Windowed mode the game
+   press Alt+Enter or F11 during play). Widerscreen then renders at your monitor's full size. In Windowed mode the game
    starts at its own Resolution, or at the last size you dragged the window to; maximize the window to use the
    whole screen.
 
@@ -114,7 +114,7 @@ Set the ones you changed again, once.
 | **Fix: full-screen fills** `fix.fills` | In wide and tall scenes, the dimming behind menus and messages, the flashback filter and the Esc menu backdrop cover the whole window, and the background art of textured menus is filled in, blurred, beside the page. Needs the unstretched UI fix. | On | On closing the menu |
 | **Fix: resizable window** `fix.resize` | Drag the window by its frame, or maximize it. Windowed mode only. | On | Restart |
 | **Remember size** `fix.resize.remember` | Open the next window at the size you last dragged it to, or maximized if it was maximized. A change to the render width or height, or to the game's Resolution, clears the remembered size. | On | On closing the menu |
-| **Alt+Enter screen mode** `fix.altenter` | Alt+Enter switches between windowed and your last borderless or fullscreen mode (borderless by default). It is ignored during movies and while the Esc settings menu is open. | On | On closing the menu |
+| **Alt+Enter / F11 mode** `fix.altenter` | Alt+Enter or F11 switches between windowed and your last borderless or fullscreen mode (borderless by default). Ignored during movies and while the Esc settings menu is open. | On | On closing the menu |
 | **Fix: Video page crash** `fix.videopage` | Stops a crash in the game itself: at a resolution its Video page does not list, the game can close with error `0xC0000409` while the title loads. The page then shows the nearest listed size instead. On in every mode. | On | Restart |
 
 With **Automatic UI spread** on (the default), the HUD groups move 75% of the way to the edges at 21:9 and ease to
@@ -191,7 +191,7 @@ to.
   they have at 16:9. With the default settings, the Esc menu's backdrop and the main menu's background art fill the
   rest of the screen. Message and choice windows, subtitles and Overdrive timers stay in the middle as well.
 - **Fullscreen uses the primary monitor.** Borderless uses the monitor the game window is on. To play on a monitor
-  that is not your primary one, start in Windowed mode, move the window to that monitor and press Alt+Enter.
+  that is not your primary one, start in Windowed mode, move the window to that monitor and press Alt+Enter or F11.
 - **Switching straight from Fullscreen to Borderless can keep the old size** until the next mode switch. Switch
   to Windowed first, then to Borderless.
 - **Dragging the window pauses the game on some desktops.** The picture always takes the new size when the drag
@@ -200,7 +200,7 @@ to.
   the game is expected to pause too. On a Steam Deck you cannot drag a window's border at all.
 - **The game's Video page shows a different resolution.** At a resolution the Video page does not list, it shows
   the nearest size it knows. Picking that size changes nothing; pick another size first if you want to switch.
-- **Alt+Enter does nothing at some moments.** It is ignored during movies and loading screens, while the Esc
+- **Alt+Enter / F11 does nothing at some moments.** It is ignored during movies and loading screens, while the Esc
   settings menu is open, and when the window is minimized.
 - **Small things on 32:9 screens.** The blurred background beside the menu page looks softer than on 21:9. With a
   manual UI spread of 1, the bars on the blitzball player plates can run past the screen edge.
