@@ -27,9 +27,10 @@ The draw of the digits has its own hook. The game clips damage digits to its sto
 
 Nothing is patched on disk. While the picture is wider or taller than 16:9, Widerscreen changes a few values in the game's code in memory, and puts the originals back otherwise:
 
-- the four edge values that cull damage numbers (left and right; top and bottom for tall windows);
-- the edge value that hides enemy limit bars;
-- the flashback filter's layer strengths, while Widerscreen draws its own filter over the whole window.
+- in FFX: the four edge values that cull damage numbers (left and right; top and bottom for tall windows), and the edge value that hides enemy limit bars;
+- in both FFX and FFX-2: the flashback filter's layer strengths (`fills.dream_alphas`), while Widerscreen draws its own filter over the whole window.
+
+FFX-2 needs no output-aspect or damage-cull code patches (its output viewport is overridden via hook and its 3D-projected damage numbers align automatically with the widened orthographic cameras).
 
 Before each change Widerscreen checks that the value is the one it last wrote there (the game's own at first). If another mod has changed it, Widerscreen leaves that value alone for the session and writes one line to the log; damage numbers and limit bars past the stock edges then stay hidden. Do not use a second mod that patches these values.
 
@@ -57,11 +58,8 @@ The game's Video page can make the game exit while the title screen loads when t
 
 ## For mod authors
 
-Game functions Widerscreen hooks that other mods are most likely to share (the full list is the `OFF_` constants in the mod's source):
+Game functions Widerscreen hooks that other mods are most likely to share (the full list is the `OFF_` constants for FFX and `X2_` constants for FFX-2 / Last Mission in the mod's source):
 
-- `MsNumberDrawProcess` (damage numbers), `MsGetChrLimitBarFlag` (enemy limit bars) and `PhyreScene_Project3DPointOntoScreen` (3D points onto the screen);
-- `graphicDrawUIElement`, `graphicFontDraw` and `MenuManager_GetMenuVertexInfo` (every menu quad and glyph);
-- `TOBtlDrawDamageValue2` (the damage-digit clip), `TOBtlDrawEnemyLimit` and `TOMakePktScissor` (the enemy limit-bar clip);
-- `Keyboard_Update` and `PInputDevice_updateMappings` (Enter while Alt is held);
-- `PApplication_frame`, `WndProc`, `PWindowWin32Base_createWindow`, `PWindowWin32Base_applyScreenMode` and `Renderer_SetDisplayMode` (window size and display mode), `FFEscMenu_initializeVideoSettingPage` (the Video page);
-- `PhyreScene_setCameraAspectRatio`, `PhyreScene_setCameraFOVy`, `PhyreScene_setResolutionScale`, `IggyMenuManager_setViewportRect`, `MagicFile_Load`, `graphicDrawDream` and the minimap viewport getters.
+- **FFX:** `MsNumberDrawProcess` (damage numbers), `MsGetChrLimitBarFlag` (enemy limit bars), `PhyreScene_Project3DPointOntoScreen`, `TOBtlDrawDamageValue2`, `TOBtlDrawEnemyLimit`, `TOMakePktScissor`;
+- **FFX-2 / Last Mission:** `PostProcessManager_setNon16By9Viewport`, `graphicGetScreenWH`, `graphicProject3D`, the 2D UI writers (`graphicDrawUIElement`, `graphicFontDraw`, `graphicFontDraw2`, variants), `MenuManager_GetMenuVertexInfo`, `PauseVertexInfo`, `battleTargetCursor` (`0x00756670`), the battle HUD and minimap guide drawers, and the four full-screen `"FrameBuffer"` effect wrappers;
+- **Both games:** `Keyboard_Update` and `PInputDevice_updateMappings` (Enter while Alt is held), `PApplication_frame`, `WndProc`, `PWindowWin32Base_createWindow`, `applyScreenMode`, `Renderer_SetDisplayMode`, `FFEscMenu_initializeVideoSettingPage`, `PhyreScene_setCameraAspectRatio`, `PhyreScene_setCameraFOVy`, `PhyreScene_setResolutionScale`, `IggyMenuManager_setViewportRect`, `IggyMenu_setViewport`, `MagicFile_Load`, `graphicDrawDream` and the minimap viewport getters.

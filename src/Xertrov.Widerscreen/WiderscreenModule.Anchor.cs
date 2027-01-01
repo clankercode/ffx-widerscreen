@@ -149,7 +149,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout, IWide
                && at<Int3Fn>(OFF_SHAPE_CURSOR).hook(this, h_shape_cursor)
                && at<VfxRectsFn>(OFF_VFX_RECTS).hook(this, h_vfx_rects)
                && at<GuideUpdateFn>(OFF_GUIDE_UPDATE).hook(this, h_guide_update)
-               && at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).hook(this, h_iggy_menu_viewport)
+               && at<IggyMenuViewportFn>(off_iggy_menu_vp).hook(this, h_iggy_menu_viewport)
                && at<AtelShpFn>(OFF_VFX_ATEL_SHP).hook(this, h_atel_shp);
         // the placing functions: every one cdecl; the delegates return eax as the original left it
         add0(0x496450, "0x00896450", "TOBtlDrawStatusWin", UiGroups.BattlePartyHp);
@@ -259,7 +259,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout, IWide
         need(at<Int3Fn>(OFF_SHAPE_CURSOR).chain_from(h_shape_cursor).fnptr != null, "TOMakePktShapeCursor 0x008feb00");
         need(at<GuideUpdateFn>(OFF_GUIDE_UPDATE).chain_from(h_guide_update).fnptr != null, "rcbgGuideUpdateEx 0x0091da80");
         need(at<VfxRectsFn>(OFF_VFX_RECTS).chain_from(h_vfx_rects).fnptr != null, "updateVFXRenderDataRects 0x0071a330");
-        need(at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).chain_from(h_iggy_menu_viewport).fnptr != null, "IggyMenu_setViewport 0x00a28f40");
+        need(at<IggyMenuViewportFn>(off_iggy_menu_vp).chain_from(h_iggy_menu_viewport).fnptr != null, "IggyMenu_setViewport 0x00a28f40");
         need(at<AtelShpFn>(OFF_VFX_ATEL_SHP).chain_from(h_atel_shp).fnptr != null, "updateVFXRenderDataAtelShp 0x007196f0");
         foreach (GroupHook g in _group_hooks) {
             bool installed = g.Hook switch {
@@ -287,8 +287,8 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout, IWide
     /// <summary>The FMV player is playing (graphicIsVideoPlaying's byte, g_FMVPlayerManager +0x6d0): the event script's
     ///     message window is the movie's subtitle then.</summary>
     private static bool fmv_playing() {
-        byte* fmv = *(byte**)FhUtil.ptr_at<nint>(OFF_G_FMV_MANAGER);
-        return fmv != null && *(fmv + FMV_PLAYING) != 0;
+        byte* fmv = *(byte**)FhUtil.ptr_at<nint>(off_g_fmv_manager);
+        return fmv != null && *(fmv + fmv_playing_off) != 0;
     }
 
     /// <summary>The Tk menu loop is running (g_MovieFading, a dword that TkMenuMainLoop 0x008a9ca0 sets at its open frame
@@ -462,7 +462,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout, IWide
     ///     IggyMenu_setViewport's result, already carrying the old shift) moves by the delta and goes to the player the
     ///     way the setter hands it over (SetFields 0x00a3dd00).</summary>
     private void update_autosave_icon(byte* scene) {
-        nint menu = scene == null ? 0 : *(nint*)(scene + SCENE_AUTOSAVE_MENU);
+        nint menu = scene == null ? 0 : *(nint*)(scene + scene_autosave_menu);
         if (menu != _autosave_menu) { _autosave_menu = menu; _autosave_dx_applied = 0; _autosave_dy_applied = 0; }
         int want = _autosave_dx_px;
         int want_y = _autosave_dy_px;
@@ -606,18 +606,18 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout, IWide
     private static void iggy_set_fields(nint menu, int x, int y, int w, int h) {
         nint player = *(nint*)(menu + 0x6C);
         if (player == 0) { return; }
-        (_iggy_set_fields ??= at<IggySetFieldsFn>(OFF_IGGY_SET_FIELDS).fnptr!)(player, x, y, w, h);
+        (_iggy_set_fields ??= at<IggySetFieldsFn>(off_iggy_set_fields).fnptr!)(player, x, y, w, h);
     }
 
     /// <summary>IggyMenu_setViewport: every Iggy movie's rect from the manager's rect and its own fractions. For the
-    ///     autosave chocobo (scene +0x10ddc) the result is moved by system.autosave_icon's shift.</summary>
+    ///     autosave chocobo (scene +0x10ddc FFX / +0x10008 FFX-2) the result is moved by system.autosave_icon's shift.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private int h_iggy_menu_viewport(nint menu, int x, int y, int w, int h) {
-        IggyMenuViewportFn orig = _iggy_menu_viewport_next ??= at<IggyMenuViewportFn>(OFF_IGGY_MENU_VIEWPORT).chain_from(h_iggy_menu_viewport).fnptr!;
+        IggyMenuViewportFn orig = _iggy_menu_viewport_next ??= at<IggyMenuViewportFn>(off_iggy_menu_vp).chain_from(h_iggy_menu_viewport).fnptr!;
         int rv = orig(menu, x, y, w, h);
         try {
-            byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
-            if (scene == null || menu == 0 || menu != *(nint*)(scene + SCENE_AUTOSAVE_MENU)) { return rv; }
+            byte* scene = *(byte**)FhUtil.ptr_at<nint>(off_g_scene);
+            if (scene == null || menu == 0 || menu != *(nint*)(scene + scene_autosave_menu)) { return rv; }
             int dx = _autosave_dx_px;
             _autosave_menu = menu;
             _autosave_dx_applied = dx;

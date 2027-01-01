@@ -76,7 +76,7 @@ using Xertrov.Widerscreen.Api;
 
 namespace Xertrov.Widerscreen;
 
-[FhLoad(FhGameId.FFX)]
+[FhLoad(FhGameId.FFX | FhGameId.FFX2 | FhGameId.FFX2LM)]
 public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
     // ---- settings ----
@@ -198,7 +198,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     ///     2D room ends the wait as soon as its clusters arrive; the cap only matters when no map follows.</summary>
     private const int MAP_TRANSIT_HOLD_FRAMES = 300;
 
-    private static FhCallHandle<T> at<T>(nint off) where T : Delegate => new(new FhCallLocation("FFX.exe", off));
+    private static FhCallHandle<T> at<T>(nint off) where T : Delegate =>
+        new(new FhCallLocation(is_ffx2 ? "FFX-2.exe" : "FFX.exe", off));
 
     // ---- state ----
     private readonly WiderscreenSettings? _settings;
@@ -263,30 +264,32 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     public override bool init(FhModContext mod_context, FileStream global_state_file) {
         // Fahrenheit loads settings (FhSettings.initialize) before any module's init, so this is the saved config.
         _cfg = _start_cfg = _settings?.read() ?? WsConfig.Default;
-        _logger.Info($"xertrov.widerscreen {mod_context.Manifest.Version} (API {ApiVersion.Text}): mode {WsState.Name(_cfg.Mode)}, " +
+        _logger.Info($"xertrov.widerscreen {mod_context.Manifest.Version} (API {ApiVersion.Text}, game {FhGlobal.game_id}): mode {WsState.Name(_cfg.Mode)}, " +
                      $"render {(_cfg.RenderWidth == 0 && _cfg.RenderHeight == 0 ? "game" : $"{_cfg.RenderWidth}x{_cfg.RenderHeight}")}, " +
                      $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, spread {(_cfg.UiSpreadAuto ? $"auto ({_cfg.UiSpread21x9:0.##} at 64:27-43:18 .. {_cfg.UiSpread32x9:0.##} at 32:9)" : $"{_cfg.UiSpread:0.###}")}, " +
                      $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}, fix.videopage {_cfg.FixVideoPage}, fix.resize {_cfg.FixResize}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
 
         // hook() only queues here; a failed install shows up in check_hooks on the first update.
-        bool ok = at<CreateWindowFn>(OFF_CREATE_WINDOW).hook(this, h_create_window)
-               && at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).hook(this, h_apply_screen_mode)
-               && at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).hook(this, h_set_display_mode);
-        if (!ok) { _logger.Error("could not queue the resolution hooks (FFX.exe not resolved?); the resolution override is off"); }
+        bool ok = at<CreateWindowFn>(off_create_window).hook(this, h_create_window)
+               && at<ApplyScreenModeFn>(off_apply_screen_mode).hook(this, h_apply_screen_mode)
+               && at<SetDisplayModeFn>(off_set_display_mode).hook(this, h_set_display_mode);
+        if (!ok) { _logger.Error("could not queue the resolution hooks (game executable not resolved?); the resolution override is off"); }
         // wide 3D: queued here too; check_hooks confirms the install on the first update (_wide3d_hooks)
-        _wide3d_hooks = at<SetResScaleFn>(OFF_SET_RES_SCALE).hook(this, h_set_resolution_scale)
-                     && at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).hook(this, h_set_camera_aspect)
-                     && at<SetCamAspectFn>(OFF_SET_CAM_FOV).hook(this, h_set_camera_fov)
-                     && at<MagicLoadFn>(OFF_MAGIC_LOAD).hook(this, h_magic_load)
-                     && at<GetCamFovFn>(OFF_GET_CAM_FOV).hook(this, h_get_camera_fov)
-                     && at<IggyViewportFn>(OFF_IGGY_VIEWPORT).hook(this, h_iggy_viewport);
+        _wide3d_hooks = is_ffx2
+            ? init_wide3d_x2()
+            : at<SetResScaleFn>(off_set_res_scale).hook(this, h_set_resolution_scale)
+              && at<SetCamAspectFn>(off_set_cam_aspect).hook(this, h_set_camera_aspect)
+              && at<SetCamAspectFn>(off_set_cam_fov).hook(this, h_set_camera_fov)
+              && at<MagicLoadFn>(off_magic_load).hook(this, h_magic_load)
+              && at<GetCamFovFn>(off_get_cam_fov).hook(this, h_get_camera_fov)
+              && at<IggyViewportFn>(off_iggy_viewport).hook(this, h_iggy_viewport);
         if (!_wide3d_hooks) { _logger.Error("could not queue the wide-3D hooks; every scene stays 16:9"); }
         init_patches();                                      // step 7: the patch registry, before any hook can run
         init_resize();
         load_window_state(global_state_file);
-        init_ui();                                          // step 4 (WiderscreenModule.Ui.cs)
+        if (is_ffx2) { init_ui_x2(); } else { init_ui(); }  // step 4 (WiderscreenModule.Ui.cs / .Ffx2.cs)
         // Video-page crash guard: queued in every mode (see the header); check_hooks confirms the install
-        _videopage_hook = at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).hook(this, h_video_page_init);
+        _videopage_hook = at<VideoPageInitFn>(off_video_page_init).hook(this, h_video_page_init);
         if (!_videopage_hook) { _logger.Error("could not queue the Video-page guard hook; the game's own Video-page crash can happen"); }
         FhApi.Events.Common.GameLoop.PreUpdate.subscribe(_ => on_update());
         return ok;
@@ -302,7 +305,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private int h_create_window(nint window, nint suffix) {
         _create_window_ran = true;
         bool owned = window != 0 && *(byte**)window is var desc && desc != null
-            && *(nint*)(desc + 0x28) == 0 && *FhUtil.ptr_at<byte>(OFF_G_WINDOW_HOSTED) == 0;
+            && *(nint*)(desc + 0x28) == 0 && *FhUtil.ptr_at<byte>(off_g_window_hosted) == 0;
         int mode = AltEnterPolicy.Windowed;
         MonitorInfoEx monitor = default;
         bool haveMonitor = false;
@@ -315,7 +318,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                 if (plan.Apply) { _override = _requested = plan.Size; }
                 // These are the live flags after Game_Main reads the INI and parses the command line.
                 mode = app[APP_FULLSCREEN] != 0 ? AltEnterPolicy.Fullscreen
-                    : *FhUtil.ptr_at<byte>(OFF_G_WINDOW_BORDERLESS) != 0 ? AltEnterPolicy.Borderless : AltEnterPolicy.Windowed;
+                    : *FhUtil.ptr_at<byte>(off_g_window_borderless) != 0 ? AltEnterPolicy.Borderless : AltEnterPolicy.Windowed;
                 haveMonitor = owned && _start_cfg.Mode == WiderscreenMode.Full && AltEnterPolicy.IsNonwindowed(mode)
                     && screen_monitor(mode, 0, 0, out monitor);
                 SizeI nativeSize = haveMonitor ? monitor_size(mode, &monitor) : default;
@@ -327,9 +330,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             }
         }
         catch (Exception e) { _logger.Error($"create_window: {e.Message}"); }
-        int result = (_create_window_next ??= at<CreateWindowFn>(OFF_CREATE_WINDOW).chain_from(h_create_window).fnptr!)(window, suffix);
+        int result = (_create_window_next ??= at<CreateWindowFn>(off_create_window).chain_from(h_create_window).fnptr!)(window, suffix);
         if (result >= 0 && owned) {
-            nint hwnd = *FhUtil.ptr_at<nint>(OFF_G_HWND);
+            nint hwnd = *FhUtil.ptr_at<nint>(off_g_hwnd);
             if (haveMonitor && hwnd != 0) {
                 place_mode_window(hwnd, mode, true, monitor.Info.Bounds, startSize);
                 if (mode == AltEnterPolicy.Fullscreen) { log_fullscreen_mode(startSize, monitor.DeviceName); }
@@ -376,7 +379,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         bool substitute = res != null && !want.IsEmpty && want != game;
         if (substitute) { res[0] = (short)want.H; res[1] = (short)want.W; }
         try {
-            (_apply_screen_mode_next ??= at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).chain_from(h_apply_screen_mode).fnptr!)();
+            (_apply_screen_mode_next ??= at<ApplyScreenModeFn>(off_apply_screen_mode).chain_from(h_apply_screen_mode).fnptr!)();
         }
         finally {
             if (substitute) { res[0] = old_h; res[1] = old_w; }
@@ -412,7 +415,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _windowed_placement = _windowed_placement with { Client = SizeI.Zero };
         save_window_state(_remembered_window.AfterResolutionPick());
         _game_sized = true;
-        return (_set_display_mode_next ??= at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr!)(renderer, plan.Size.W, plan.Size.H);
+        return (_set_display_mode_next ??= at<SetDisplayModeFn>(off_set_display_mode).chain_from(h_set_display_mode).fnptr!)(renderer, plan.Size.W, plan.Size.H);
     }
 
     /// <summary>Video-page crash guard (header, VideoPage.Pure.cs): before the page is built, an out-of-range selected
@@ -426,24 +429,24 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         int game_count = 0;
         try {
             if (_cfg.FixVideoPage && menu != 0 && guard_video_page(m, stand_in)) {
-                game_list = *(nint*)(m + MENU_MODE_LIST);
-                game_count = *(int*)(m + MENU_MODE_COUNT);
-                *(nint*)(m + MENU_MODE_LIST) = (nint)stand_in;
-                *(int*)(m + MENU_MODE_COUNT) = 1;
-                *(int*)(m + MENU_MODE_SELECTED) = 0;
+                game_list = *(nint*)(m + menu_mode_list);
+                game_count = *(int*)(m + menu_mode_count);
+                *(nint*)(m + menu_mode_list) = (nint)stand_in;
+                *(int*)(m + menu_mode_count) = 1;
+                *(int*)(m + menu_mode_selected) = 0;
             }
         }
         catch (Exception e) { _logger.Error($"video page guard: {e.Message}"); }
         try {
-            (_video_page_init_next ??= at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).chain_from(h_video_page_init).fnptr!)(menu);
+            (_video_page_init_next ??= at<VideoPageInitFn>(off_video_page_init).chain_from(h_video_page_init).fnptr!)(menu);
         }
         finally {
             // the stand-in was for this call only: the game gets its own list and count back (it frees the list on a
             // rebuild). The index stays 0: Flash knows one entry, so the page always hands back 0, and
             // FFEscMenu_applyVideoSettings 0x006ff290 reads the list only when that differs from +0xd8.
             if (game_list != 0) {
-                *(nint*)(m + MENU_MODE_LIST) = game_list;
-                *(int*)(m + MENU_MODE_COUNT) = game_count;
+                *(nint*)(m + menu_mode_list) = game_list;
+                *(int*)(m + menu_mode_count) = game_count;
             }
         }
     }
@@ -452,9 +455,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     ///     returns true after writing a one-entry stand-in (the game's Resolution) to <paramref name="stand_in"/> when
     ///     no entry is safe to format; the caller swaps it in for the call.</summary>
     private bool guard_video_page(byte* menu, byte* stand_in) {
-        int count = *(int*)(menu + MENU_MODE_COUNT);
-        int selected = *(int*)(menu + MENU_MODE_SELECTED);
-        byte* list = *(byte**)(menu + MENU_MODE_LIST);
+        int count = *(int*)(menu + menu_mode_count);
+        int selected = *(int*)(menu + menu_mode_selected);
+        byte* list = *(byte**)(menu + menu_mode_list);
         // the original tests only +0xdc != 0 (JZ 0x006fcfcf), never the count, and FFEscMenu_buildResolutionList
         // allocates the list even for 0 modes: an empty list with index -1 would still format list[-1]. A null list is
         // skipped by the game itself.
@@ -483,7 +486,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             return true;
         }
         if (pick == selected) { return false; }
-        *(int*)(menu + MENU_MODE_SELECTED) = pick;
+        *(int*)(menu + menu_mode_selected) = pick;
         _logger.Info($"video page: the game's Resolution {w}x{h} is not one of the {count} display modes (selected index " +
                      $"{selected}); the page selects {modes[pick].Width}x{modes[pick].Height} instead (the game's own " +
                      "out-of-range read, a 0xC0000409 crash; GameSetting.ini and the render size are unchanged; " +
@@ -495,9 +498,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     ///     resolution hook the override needed that is not installed, and one if createWindow never ran.</summary>
     private void check_hooks(SizeI window) {
         _hooks_checked = true;
-        bool create_in   = at<CreateWindowFn>(OFF_CREATE_WINDOW).chain_from(h_create_window).fnptr != null;
-        bool apply_in    = at<ApplyScreenModeFn>(OFF_APPLY_SCREEN_MODE).chain_from(h_apply_screen_mode).fnptr != null;
-        bool display_in  = at<SetDisplayModeFn>(OFF_SET_DISPLAY_MODE).chain_from(h_set_display_mode).fnptr != null;
+        bool create_in   = at<CreateWindowFn>(off_create_window).chain_from(h_create_window).fnptr != null;
+        bool apply_in    = at<ApplyScreenModeFn>(off_apply_screen_mode).chain_from(h_apply_screen_mode).fnptr != null;
+        bool display_in  = at<SetDisplayModeFn>(off_set_display_mode).chain_from(h_set_display_mode).fnptr != null;
         if (!_create_window_ran) {
             ResolutionPlan plan = ResolutionPlan.For(_start_cfg, window);
             if (plan.Apply) { _requested = plan.Size; }
@@ -505,23 +508,23 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                 ? "its hook is installed but did not run before the first game update"
                 : "its hook is not installed (look for \"MH_CreateHook() failed\" or \"MH_EnableHook() failed\" in the Fahrenheit log)";
             if (plan.Apply) {
-                _logger.Error($"resolution override {plan.Size} NOT applied: PWindowWin32Base_createWindow 0x00626cb0 {why}; " +
+                _logger.Error($"resolution override {plan.Size} NOT applied: PWindowWin32Base_createWindow {why}; " +
                               $"the game runs at its own {window}");
             } else {
-                _logger.Warning($"PWindowWin32Base_createWindow 0x00626cb0: {why} (no override asked for: {plan.Why})");
+                _logger.Warning($"PWindowWin32Base_createWindow: {why} (no override asked for: {plan.Why})");
             }
         }
         if (_window_hooks && !resize_hooks_installed()) {
             _logger.Error("window resize hooks were not installed; retaining the game's window style");
         }
-        check_wide3d_hooks();
-        check_ui_hooks();
-        if (_videopage_hook && at<VideoPageInitFn>(OFF_VIDEO_PAGE_INIT).chain_from(h_video_page_init).fnptr == null) {
-            _logger.Error("Video-page guard hook FFEscMenu_initializeVideoSettingPage 0x006fcca0 not installed; the game's " +
+        if (is_ffx2) { check_wide3d_hooks_x2(); check_ui_hooks_x2(); }
+        else { check_wide3d_hooks(); check_ui_hooks(); }
+        if (_videopage_hook && at<VideoPageInitFn>(off_video_page_init).chain_from(h_video_page_init).fnptr == null) {
+            _logger.Error("Video-page guard hook FFEscMenu_initializeVideoSettingPage not installed; the game's " +
                           "own Video-page crash (0xC0000409 at sizes the page does not list) is not guarded (see the Fahrenheit log)");
         }
-        string missing = (apply_in ? "" : " PWindowWin32Base_applyScreenMode 0x0062bf00")
-                       + (display_in ? "" : " Renderer_SetDisplayMode 0x0058df00");
+        string missing = (apply_in ? "" : " PWindowWin32Base_applyScreenMode")
+                       + (display_in ? "" : " Renderer_SetDisplayMode");
         if (missing.Length == 0) { return; }
         if (override_active) {
             _logger.Error($"resolution hooks not installed:{missing}; a Video-page screen-mode or resolution change will " +
@@ -538,22 +541,22 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     ///     slot follows it; otherwise the slot goes back to 16/9.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_set_resolution_scale(nint scene) {
-        (_set_res_scale_next ??= at<SetResScaleFn>(OFF_SET_RES_SCALE).chain_from(h_set_resolution_scale).fnptr!)(scene);
+        (_set_res_scale_next ??= at<SetResScaleFn>(off_set_res_scale).chain_from(h_set_resolution_scale).fnptr!)(scene);
         if (expands_scene && scene != 0) {
             try {
                 byte* app = app_ptr();
                 SizeI target = app == null ? SizeI.Zero
                     : Wide3DMath.WideTarget(_cfg, new SizeI(*(int*)(app + APP_WIDTH), *(int*)(app + APP_HEIGHT)));
                 if (!target.IsEmpty) {
-                    *(int*)((byte*)scene + SCENE_TARGET_W) = target.W;
-                    *(int*)((byte*)scene + SCENE_TARGET_H) = target.H;
-                    set_output_aspect(Wide3DMath.Ratio(target));
+                    *(int*)((byte*)scene + scene_target_w) = target.W;
+                    *(int*)((byte*)scene + scene_target_h) = target.H;
+                    if (!is_ffx2) { set_output_aspect(Wide3DMath.Ratio(target)); }
                     return;
                 }
             }
             catch (Exception e) { _logger.Error($"set_resolution_scale: {e.Message}"); }
         }
-        restore_output_aspect();
+        if (!is_ffx2) { restore_output_aspect(); }
     }
 
     /// <summary>PhyreScene_setCameraAspectRatio: the game's own work first, then, while wide in a 3D scene, the main
@@ -561,7 +564,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_set_camera_aspect(nint scene, float a) {
         _last_frustum_aspect = a;
-        (_set_cam_aspect_next ??= at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).chain_from(h_set_camera_aspect).fnptr!)(scene, a);
+        (_set_cam_aspect_next ??= at<SetCamAspectFn>(off_set_cam_aspect).chain_from(h_set_camera_aspect).fnptr!)(scene, a);
         _minimap_widened = false;                           // the original just stored the stock aspect
         if (!expands_scene || scene == 0) { return; }
         try { widen_cameras((byte*)scene, a); }
@@ -569,23 +572,23 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             // step 4 re-review L3: latch, or update_ui would reapply (and log) every update
             if (!_camera_failed) { _logger.Error($"set_camera_aspect: {e.Message} (the minimap camera stays stock until the next camera set)"); }
             _camera_failed = true;
-            _minimap_widened = ui_active_now((byte*)scene, new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H)));
+            _minimap_widened = ui_active_now((byte*)scene, new SizeI(*(int*)(scene + scene_target_w), *(int*)(scene + scene_target_h)));
         }
     }
 
     private void widen_cameras(byte* scene, float a) {
-        var target = new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
+        var target = new SizeI(*(int*)(scene + scene_target_w), *(int*)(scene + scene_target_h));
         _camera_target = target;                            // seen, widened or not: no re-apply loop in on_update
-        if (*FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) == 0 || *(int*)(scene + SCENE_SPLIT_SCREEN) == 1) { return; }
+        if (*FhUtil.ptr_at<byte>(off_g_scene_3d) == 0 || is_split_screen(scene)) { return; }
         if (target.IsEmpty || Wide3DMath.Ratio(target) == Wide3DMath.SIXTEEN_BY_NINE_F32) { return; }
         float aspect = Wide3DMath.CameraAspect(a, Wide3DMath.Ratio(target));
-        set_camera_aspect(*(byte**)(scene + SCENE_CAMERA_MAIN), aspect);
+        set_camera_aspect(*(byte**)(scene + scene_camera_main), aspect);
         // Minimap camera (review M1): the target aspect plus the clip translation only while the UI fix is active
         // (decided here from the same inputs as update_ui, so it never lags an update); otherwise the stock value
         // the chained original stored (step 3 review M4).
         bool ui = ui_active_now(scene, target);
         // step 4 re-review L1: the pure function decides (stock = what the chained original just stored)
-        byte* mm = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
+        byte* mm = *(byte**)(scene + scene_camera_minimap);
         if (mm != null) {
             float stock = *(float*)(mm + CAMERA_ASPECT);
             float want = MinimapContent.CameraAspect(ui, stock, aspect);
@@ -602,11 +605,11 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _last_fov_scene = scene;
         _last_fov_input = radians;
         _last_fov_camera = 0;
-        (_set_cam_fov_next ??= at<SetCamAspectFn>(OFF_SET_CAM_FOV).chain_from(h_set_camera_fov).fnptr!)(scene, radians);
-        if (scene == 0 || !expands_scene || *FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) == 0
-            || *(int*)(scene + SCENE_SPLIT_SCREEN) == 1) { return; }
-        SizeI target = new(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
-        byte* main = *(byte**)(scene + SCENE_CAMERA_MAIN);
+        (_set_cam_fov_next ??= at<SetCamAspectFn>(off_set_cam_fov).chain_from(h_set_camera_fov).fnptr!)(scene, radians);
+        if (scene == 0 || !expands_scene || *FhUtil.ptr_at<byte>(off_g_scene_3d) == 0
+            || is_split_screen((byte*)scene)) { return; }
+        SizeI target = new(*(int*)(scene + scene_target_w), *(int*)(scene + scene_target_h));
+        byte* main = *(byte**)(scene + scene_camera_main);
         if (main != null) {
             // The original can override the incoming FOV by level. Scale its final main value, never the minimap's.
             float* fov = (float*)(main + CAMERA_FOV_OR_HALF_HEIGHT);
@@ -626,37 +629,38 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private int h_magic_load() {
         _magic_load_depth++;
-        try { return (_magic_load_next ??= at<MagicLoadFn>(OFF_MAGIC_LOAD).chain_from(h_magic_load).fnptr!)(); }
+        try { return (_magic_load_next ??= at<MagicLoadFn>(off_magic_load).chain_from(h_magic_load).fnptr!)(); }
         finally { _magic_load_depth--; }
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private float h_get_camera_fov() {
-        float live = (_get_cam_fov_next ??= at<GetCamFovFn>(OFF_GET_CAM_FOV).chain_from(h_get_camera_fov).fnptr!)();
+        float live = (_get_cam_fov_next ??= at<GetCamFovFn>(off_get_cam_fov).chain_from(h_get_camera_fov).fnptr!)();
         if (_magic_load_depth == 0 || _last_fov_camera == 0) { return live; }
-        byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
+        byte* scene = *(byte**)FhUtil.ptr_at<nint>(off_g_scene);
         return _last_fov_sample.ForMagicSave(live, (nint)scene == _last_fov_scene
-            && *(nint*)(scene + SCENE_CAMERA_MAIN) == _last_fov_camera);
+            && *(nint*)(scene + scene_camera_main) == _last_fov_camera);
     }
 
     private void update_minimap_fov(byte* scene, SizeI target) {
-        byte* mm = *(byte**)(scene + SCENE_CAMERA_MINIMAP);
+        byte* mm = *(byte**)(scene + scene_camera_minimap);
         if (mm == null) { return; }
         // Leave the game's room-specific FOV field alone. Scale the rebuilt matrix, not the stored FOV.
         float* proj = (float*)(mm + CAMERA_PROJ);
         double ky = Wide3DMath.TallScale(target);
         proj[5] = (float)(proj[5] / ky);
         proj[0] = (float)(proj[0] / ky);
-        apply_minimap_offset(scene, target);
+        if (is_ffx2) { apply_minimap_offset_x2(scene, target); }
+        else { apply_minimap_offset(scene, target); }
     }
 
     /// <summary>Sets the cameras again through the game's own function (and so through the hook above) with the last
     ///     frustum aspect the game used.</summary>
     private void reapply_camera(byte* scene) {
         if (scene == null || float.IsNaN(_last_frustum_aspect)) { return; }
-        (_set_cam_aspect_entry ??= at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).fnptr!)((nint)scene, _last_frustum_aspect);
+        (_set_cam_aspect_entry ??= at<SetCamAspectFn>(off_set_cam_aspect).fnptr!)((nint)scene, _last_frustum_aspect);
         if ((nint)scene == _last_fov_scene && _wide3d_hooks) {
-            (_set_cam_fov_entry ??= at<SetCamAspectFn>(OFF_SET_CAM_FOV).fnptr!)((nint)scene, _last_fov_input);
+            (_set_cam_fov_entry ??= at<SetCamAspectFn>(off_set_cam_fov).fnptr!)((nint)scene, _last_fov_input);
         }
     }
 
@@ -675,13 +679,13 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     ///     centred 16:9 rectangle.</summary>
     [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
     private void h_iggy_viewport(nint iggy, int x, int y, int w, int h, int full_w, int full_h) {
-        if (_slot_written) {
+        if (_slot_written || (is_ffx2 && expands_scene)) {
             RectI r = _policy_kind == PolicyKind.Tall
                 ? WsState.UiBox(_cfg, new SizeI(full_w, full_h), _policy_kind)
                 : Coordinates.OutputViewport(new SizeI(full_w, full_h));
             if (!r.Size.IsEmpty) { x = r.X; y = r.Y; w = r.W; h = r.H; }
         }
-        (_iggy_viewport_next ??= at<IggyViewportFn>(OFF_IGGY_VIEWPORT).chain_from(h_iggy_viewport).fnptr!)(iggy, x, y, w, h, full_w, full_h);
+        (_iggy_viewport_next ??= at<IggyViewportFn>(off_iggy_viewport).chain_from(h_iggy_viewport).fnptr!)(iggy, x, y, w, h, full_w, full_h);
     }
 
     private void set_output_aspect(float aspect) {
@@ -698,17 +702,19 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     ///     (graphicResize: target, post-process and effect targets) and the cameras set again.</summary>
     private void refit(byte* scene, PolicyDecision applied) {
         _policy_kind = applied.Kind;
-        if (scene == null || *(byte**)(scene + SCENE_POSTPROCESS) == null) {
-            if (!expands_scene) { restore_output_aspect(); }
+        if (scene == null || *(byte**)(scene + scene_postprocess) == null) {
+            if (!expands_scene && !is_ffx2) { restore_output_aspect(); }
             return;                                         // no scene yet: setResolutionScale applies it at init
         }
-        (_sync_render ??= at<VoidFn>(OFF_SYNC_RENDER).fnptr!)();
-        (_graphic_resize ??= at<VoidFn>(OFF_GRAPHIC_RESIZE).fnptr!)();
+        (_sync_render ??= at<VoidFn>(off_sync_render).fnptr!)();
+        (_graphic_resize ??= at<VoidFn>(off_graphic_resize).fnptr!)();
+        if (is_ffx2) { resize_x2_target_a8(scene); }
         reapply_camera(scene);
         _refits++;
+        string aspect_text = is_ffx2 ? $"viewport {(expands_scene ? "expanded" : "16:9")}"
+            : $"output aspect {*FhUtil.ptr_at<float>(OFF_OUTPUT_ASPECT):0.######}";
         _logger.Info($"re-fit #{_refits}: {WsState.Name(applied.Kind)} ({WsState.Name(applied.Reason)}), scene target " +
-                     $"{*(int*)(scene + SCENE_TARGET_W)}x{*(int*)(scene + SCENE_TARGET_H)}, output aspect " +
-                     $"{*FhUtil.ptr_at<float>(OFF_OUTPUT_ASPECT):0.######}");
+                     $"{*(int*)(scene + scene_target_w)}x{*(int*)(scene + scene_target_h)}, {aspect_text}");
     }
 
     /// <summary>The wide-3D half of the hook check: all three must be installed, else wide 3D stays off
@@ -716,12 +722,12 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private void check_wide3d_hooks() {
         if (!_wide3d_hooks) { return; }
         string missing =
-            (at<SetResScaleFn>(OFF_SET_RES_SCALE).chain_from(h_set_resolution_scale).fnptr != null ? "" : " PhyreScene_setResolutionScale 0x00652910")
-          + (at<SetCamAspectFn>(OFF_SET_CAM_ASPECT).chain_from(h_set_camera_aspect).fnptr != null ? "" : " PhyreScene_setCameraAspectRatio 0x0066cbe0")
-          + (at<SetCamAspectFn>(OFF_SET_CAM_FOV).chain_from(h_set_camera_fov).fnptr != null ? "" : " PhyreScene_setCameraFOVy 0x0066cda0")
-          + (at<MagicLoadFn>(OFF_MAGIC_LOAD).chain_from(h_magic_load).fnptr != null ? "" : " MagicFile_Load 0x009da430")
-          + (at<GetCamFovFn>(OFF_GET_CAM_FOV).chain_from(h_get_camera_fov).fnptr != null ? "" : " graphicCameraGetFOVy 0x00639570")
-          + (at<IggyViewportFn>(OFF_IGGY_VIEWPORT).chain_from(h_iggy_viewport).fnptr != null ? "" : " IggyMenuManager_setViewportRect 0x00a26bd0");
+            (at<SetResScaleFn>(off_set_res_scale).chain_from(h_set_resolution_scale).fnptr != null ? "" : " PhyreScene_setResolutionScale 0x00652910")
+          + (at<SetCamAspectFn>(off_set_cam_aspect).chain_from(h_set_camera_aspect).fnptr != null ? "" : " PhyreScene_setCameraAspectRatio 0x0066cbe0")
+          + (at<SetCamAspectFn>(off_set_cam_fov).chain_from(h_set_camera_fov).fnptr != null ? "" : " PhyreScene_setCameraFOVy 0x0066cda0")
+          + (at<MagicLoadFn>(off_magic_load).chain_from(h_magic_load).fnptr != null ? "" : " MagicFile_Load 0x009da430")
+          + (at<GetCamFovFn>(off_get_cam_fov).chain_from(h_get_camera_fov).fnptr != null ? "" : " graphicCameraGetFOVy 0x00639570")
+          + (at<IggyViewportFn>(off_iggy_viewport).chain_from(h_iggy_viewport).fnptr != null ? "" : " IggyMenuManager_setViewportRect 0x00a26bd0");
         if (missing.Length == 0) { return; }
         _wide3d_hooks = false;
         _logger.Error($"wide-3D hooks not installed:{missing}; every scene stays 16:9 (see the Fahrenheit log)");
@@ -753,8 +759,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                 }
                 _last_source = source;
             }
-            byte* scene = *(byte**)FhUtil.ptr_at<nint>(OFF_G_SCENE);
-            SizeI target = scene == null ? SizeI.Zero : new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
+            byte* scene = *(byte**)FhUtil.ptr_at<nint>(off_g_scene);
+            SizeI target = scene == null ? SizeI.Zero : new SizeI(*(int*)(scene + scene_target_w), *(int*)(scene + scene_target_h));
             var inp = policy_inputs(app, scene);
             PolicyDecision desired = decide_policy(cfg, render, inp);   // the rule, then consumer requests (WiderscreenModule.Policy.cs)
             _debounce.Step(desired, inp);
@@ -764,7 +770,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             if (kind_changed || WideRefit.Needed(_debounce.Applied.Kind, want, target, _refit_want)) {
                 _refit_want = Wide3DMath.Expands(_debounce.Applied.Kind) ? want : SizeI.Zero;
                 refit(scene, _debounce.Applied);
-                target = scene == null ? SizeI.Zero : new SizeI(*(int*)(scene + SCENE_TARGET_W), *(int*)(scene + SCENE_TARGET_H));
+                target = scene == null ? SizeI.Zero : new SizeI(*(int*)(scene + scene_target_w), *(int*)(scene + scene_target_h));
             } else if (expands_scene && target != _camera_target && !target.IsEmpty && inp.Scene == SceneKind.Scene3D) {
                 // the game re-fitted by itself (a window resize: WM_SIZE -> FFXApplication_resize -> graphicResize ->
                 // the hook above): the cameras still have the old aspect until the game next sets them
@@ -776,7 +782,8 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
             var layout = new ScreenLayout {
                 Render = next.Render, Box16x9 = next.Box16x9, UiRegion = next.UiRegion, AnchorMode = cfg.AnchorMode,
             };
-            update_ui(scene, cfg, target, layout);          // step 4: UI cameras, cull, fills (WiderscreenModule.Ui.cs)
+            if (is_ffx2) { update_ui_x2(scene, cfg, target, layout); }
+            else { update_ui(scene, cfg, target, layout); } // step 4: UI cameras, cull, fills (WiderscreenModule.Ui.cs / .Ffx2.cs)
             update_hook_timing((int)(_settings?.dev_hook_timing.get() ?? 0), inp, next.Render, next.Window);   // dev: frame time (step 6c)
             update_probe((float)(_settings?.dev_probe_movie_dy.get() ?? 0));   // dev: a layout callback on msg.movie_text (re-review M2)
             MenuBgLook look = _settings?.menubg() ?? MenuBgLook.Default;
@@ -850,10 +857,10 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     ///     0x00697f20; a target's texture is [t] unless byte [t+4] is set, size at texture +0x1c/+0x20).</summary>
     private void log_post_targets(byte* scene) {
         if (scene == null) { return; }
-        byte* pm = *(byte**)(scene + SCENE_POSTPROCESS);
+        byte* pm = *(byte**)(scene + scene_postprocess);
         if (pm == null) { return; }
         var sb = new StringBuilder();
-        foreach (int off in PP_TARGETS) {
+        foreach (int off in pp_targets) {
             byte* t = *(byte**)(pm + off);
             if (t == null) { sb.Append($" +{off:X}=null"); continue; }
             byte* tex = *(t + 4) == 0 ? *(byte**)t : null;
@@ -867,21 +874,23 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     }
 
     private static PolicyInputs policy_inputs(byte* app, byte* scene) => new(
-        scene == null ? SceneKind.Unknown : (*FhUtil.ptr_at<byte>(OFF_G_SCENE_3D) != 0 ? SceneKind.Scene3D : SceneKind.PreRendered),
+        scene == null ? SceneKind.Unknown : (*FhUtil.ptr_at<byte>(off_g_scene_3d) != 0 ? SceneKind.Scene3D : SceneKind.PreRendered),
         movie_playing(), sphere_grid_up(), *(app + APP_LOADING) != 0,
-        scene != null && (*(int*)(scene + SCENE_CLUSTERS_3D) != 0 || *(int*)(scene + SCENE_CLUSTERS_2D) != 0));
+        scene != null && (*(int*)(scene + scene_clusters_3d) != 0 || *(int*)(scene + scene_clusters_2d) != 0));
 
-    private static byte* app_ptr() => *(byte**)FhUtil.ptr_at<nint>(OFF_G_APPLICATION);
-    private static byte* settings_ptr() => *(byte**)FhUtil.ptr_at<nint>(OFF_G_SETTINGS);
+    private static byte* app_ptr() => *(byte**)FhUtil.ptr_at<nint>(off_g_application);
+    private static byte* settings_ptr() => *(byte**)FhUtil.ptr_at<nint>(off_g_settings);
 
-    /// <summary>graphicIsVideoPlaying 0x00641cf0 without its "not created yet" print, or g_MoviePictureOn.</summary>
+    /// <summary>graphicIsVideoPlaying 0x00641cf0 without its "not created yet" print, or g_MoviePictureOn (FFX).</summary>
     private static bool movie_playing() {
-        byte* fmv = *(byte**)FhUtil.ptr_at<nint>(OFF_G_FMV_MANAGER);
-        return (fmv != null && *(fmv + FMV_PLAYING) != 0) || *FhUtil.ptr_at<int>(OFF_G_MOVIE_PIC_ON) != 0;
+        byte* fmv = *(byte**)FhUtil.ptr_at<nint>(off_g_fmv_manager);
+        if (fmv != null && *(fmv + fmv_playing_off) != 0) { return true; }
+        return !is_ffx2 && *FhUtil.ptr_at<int>(OFF_G_MOVIE_PIC_ON) != 0;
     }
 
-    /// <summary>graphicGetAbmap 0x00641060: the grid object exists and its state is below 2.</summary>
+    /// <summary>graphicGetAbmap 0x00641060: the grid object exists and its state is below 2 (FFX only).</summary>
     private static bool sphere_grid_up() {
+        if (is_ffx2) { return false; }
         byte* ab = *(byte**)FhUtil.ptr_at<nint>(OFF_G_ABMAP);
         return ab != null && *(int*)(ab + ABMAP_STATE) < 2;
     }

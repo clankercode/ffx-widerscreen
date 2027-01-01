@@ -76,8 +76,15 @@ internal static class WsPatches {
     public static readonly Site OutputAspect = new(WiderscreenPatchIds.OutputAspect, 0x00c34154, PatchKind.Data,
         I32(BitConverter.SingleToInt32Bits(Wide3DMath.SIXTEEN_BY_NINE_F32)), [], 0, [], "the output copy's aspect slot (f32 16/9; the wide scene target's aspect while wide or tall)");
 
-    /// <summary>Every site, in the order the registry lists them.</summary>
+    /// <summary>Every FFX site, in the order the registry lists them.</summary>
     public static readonly Site[] All = [DamageCounter, DamagePopup, DamageCounterY, DamagePopupY, LimitBar, DreamAlphas, OutputAspect];
+
+    // FFX-2 (FFX-2.exe, Steam build 25501027): mov [ebp-0x250], 0x50c8236e at 0x0044d2bf (c7 85 b0 fd ff ff, imm at +6)
+    public static readonly Site Ffx2DreamAlphas = new(WiderscreenPatchIds.DreamAlphas, 0x0044d2c5, PatchKind.Code,
+        I32(unchecked((int)Ffx2Dream.ALPHAS)), [0xC7, 0x85], 4, [], "flashback / dream filter (FFX-2): mov [ebp-0x250], imm32 (the layer alphas, zeroed while the fills are widened)");
+
+    /// <summary>Every FFX-2 site, in the order the registry lists them.</summary>
+    public static readonly Site[] AllFfx2 = [Ffx2DreamAlphas];
 }
 
 /// <summary>One patch site. The checks and the status are pure; the bytes come and go through

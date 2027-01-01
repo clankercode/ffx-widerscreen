@@ -6,6 +6,22 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ## [Unreleased]
 
+### Added
+
+- **FINAL FANTASY X-2 HD Remaster and Last Mission (`FFX2` and `FFX2LM`) support** on Steam build 25501027 and
+  Fahrenheit 1.1.0+:
+  - Any render resolution, Video-page crash guard (`0xC0000409`), resizable windowed mode with remembered size, and
+    `Alt+Enter` screen-mode toggle.
+  - Wide 3D (Hor+) and tall 3D (Vert+) scenes with full post-process target resizing (including `+0xA8` motion-blur /
+    `PreFrameBuffer` target), 16:9 pillarbox for pre-rendered rooms and FMVs, and centred 16:9 Esc menus with ImGui
+    backdrop strips.
+  - Unstretched, centred 16:9 UI across all three FFX-2 orthographic cameras, edge-anchored battle HUD (command menu
+    left, party HP/MP/ATB right) and field minimap (2D panel, 3D map projection and scissor), accurately pinned
+    3D-projected battle damage numbers and target cursors, full-screen framebuffer snapshots/dims, and widened
+    flashback/dream filter (`fills.dream_alphas`).
+  - Verified on both official Fahrenheit `v1.1.0` (`c649d29`) and Fahrenheit `main` (`ab675cd`, PR `#483` flip-based
+    ImGui rendering) across FFX, FFX-2 and Last Mission.
+
 ## [0.10.0] - 2026-12-28
 
 Needs Fahrenheit 1.1.0 and FINAL FANTASY X HD Remaster (Steam build 25501027). It does not run on Fahrenheit alpha12:

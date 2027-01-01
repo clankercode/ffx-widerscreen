@@ -789,7 +789,7 @@ public sealed unsafe partial class WiderscreenModule {
     // ---- Esc (Iggy) backdrop ----
 
     private void update_esc_strips() {
-        if (!_fills_active || (_is_esc_menu ??= at<IntFn>(OFF_IS_ESC_MENU).fnptr!)() == 0) {
+        if (!_fills_active || (_is_esc_menu ??= at<IntFn>(off_is_esc_menu).fnptr!)() == 0) {
             _esc_backdrop = null;
             return;
         }
