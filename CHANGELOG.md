@@ -6,6 +6,11 @@ The public API (`Xertrov.Widerscreen.Api`) has its own version (`ApiVersion`), w
 
 ## [Unreleased]
 
+## [0.11.0] - 2027-01-01
+
+Adds FINAL FANTASY X-2 HD Remaster and Last Mission support alongside FFX, plus `F11` screen-mode toggling,
+a blocked-toggle on-screen notice, and Quiet/Verbose drag logging.
+
 ### Added
 
 - **FINAL FANTASY X-2 HD Remaster and Last Mission (`FFX2` and `FFX2LM`) support** on Steam build 25501027 and

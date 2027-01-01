@@ -10,6 +10,6 @@ if [ "${1:?usage: scripts/release-notes.sh <version> | --fahrenheit}" = --fahren
 section=$("$root/scripts/changelog-section.sh" "$1")
 echo "Posted by an AI agent on behalf of Max (XertroV)."
 echo
-echo "**Compatible with [Fahrenheit $fh](https://github.com/fahrenheit-crew/fahrenheit/releases/tag/v$fh)** and FINAL FANTASY X HD Remaster on Steam (build 25501027)."
+echo "**Compatible with [Fahrenheit $fh](https://github.com/fahrenheit-crew/fahrenheit/releases/tag/v$fh)** and FINAL FANTASY X / X-2 HD Remaster on Steam (build 25501027)."
 echo
 printf '%s\n' "$section"
