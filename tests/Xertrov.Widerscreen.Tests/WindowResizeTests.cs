@@ -319,3 +319,97 @@ public sealed class AltEnterReturnMaskTests {
         Assert.False(mask.Update(true, true, false));   // disabled: not masked
     }
 }
+
+public sealed class ScreenModeNoticeTests {
+    [Fact]
+    public void identifies_each_block_reason_and_stays_silent_for_quitting_or_minimized() {
+        Assert.Equal(ScreenModeBlockReason.None,
+            ScreenModeNotice.Reason(false, false, false, false, false, false, false));
+        Assert.Equal(ScreenModeBlockReason.Silent,
+            ScreenModeNotice.Reason(true, false, false, true, true, true, true));
+        Assert.Equal(ScreenModeBlockReason.Silent,
+            ScreenModeNotice.Reason(false, true, false, false, true, false, false));
+        Assert.Equal(ScreenModeBlockReason.Silent,
+            ScreenModeNotice.Reason(false, false, true, false, true, false, false));
+        Assert.Equal(ScreenModeBlockReason.EscMenu,
+            ScreenModeNotice.Reason(false, false, false, true, true, false, false));
+        Assert.Equal(ScreenModeBlockReason.Movie,
+            ScreenModeNotice.Reason(false, false, false, false, true, true, false));
+        Assert.Equal(ScreenModeBlockReason.Loading,
+            ScreenModeNotice.Reason(false, false, false, false, false, true, true));
+        Assert.Equal(ScreenModeBlockReason.DisplayModePending,
+            ScreenModeNotice.Reason(false, false, false, false, false, false, true));
+        Assert.Equal(ScreenModeBlockReason.Silent,
+            ScreenModeNotice.Reason(false, false, false, false, false, false, false, inFrame: true));
+    }
+
+    [Fact]
+    public void formats_short_user_facing_reason_or_null() {
+        Assert.Equal("F11: unavailable during movie", ScreenModeNotice.Message("F11", ScreenModeBlockReason.Movie));
+        Assert.Equal("Alt+Enter: unavailable while loading", ScreenModeNotice.Message("Alt+Enter", ScreenModeBlockReason.Loading));
+        Assert.Equal("F11: unavailable while Esc menu is open", ScreenModeNotice.Message("F11", ScreenModeBlockReason.EscMenu));
+        Assert.Equal("Alt+Enter: waiting for display mode change", ScreenModeNotice.Message("Alt+Enter", ScreenModeBlockReason.DisplayModePending));
+        Assert.Null(ScreenModeNotice.Message("F11", ScreenModeBlockReason.None));
+        Assert.Null(ScreenModeNotice.Message("F11", ScreenModeBlockReason.Silent));
+    }
+
+    [Fact]
+    public void holds_full_alpha_then_fades_out_smoothly() {
+        Assert.Equal(0f, ScreenModeNotice.Alpha(-0.1));
+        Assert.Equal(0f, ScreenModeNotice.Alpha(double.NaN));
+        Assert.Equal(1f, ScreenModeNotice.Alpha(0.0));
+        Assert.Equal(1f, ScreenModeNotice.Alpha(ScreenModeNotice.HoldSeconds));
+        Assert.InRange(ScreenModeNotice.Alpha(ScreenModeNotice.HoldSeconds + ScreenModeNotice.FadeSeconds * 0.5), 0.49f, 0.51f);
+        Assert.Equal(0f, ScreenModeNotice.Alpha(ScreenModeNotice.TotalSeconds));
+        Assert.Equal(0f, ScreenModeNotice.Alpha(10.0));
+    }
+
+    [Fact]
+    public void packs_abgr_with_scaled_alpha() {
+        Assert.Equal(0xC8101010u, ScreenModeNotice.PackAbgr(0x101010u, 0xC8, 1f));
+        Assert.Equal(0x64101010u, ScreenModeNotice.PackAbgr(0x101010u, 0xC8, 0.5f));
+        Assert.Equal(0x00F5F5F5u, ScreenModeNotice.PackAbgr(0xF5F5F5u, 0xFF, 0f));
+    }
+}
+
+public sealed class ResizeDragLogTests {
+    [Fact]
+    public void records_start_accumulates_middle_steps_and_settles_after_idle() {
+        const long freq = 1000;
+        ResizeDragLog drag = default;
+        Assert.False(drag.Active);
+        Assert.False(drag.TrySettle(1000, freq, out _));
+
+        Assert.True(drag.Record(new(1920, 1080), new(2000, 1080), 1.5, 1000));
+        Assert.True(drag.Active);
+        Assert.False(drag.Record(new(2000, 1080), new(2400, 1080), 0.5, 1033));
+        Assert.False(drag.Record(new(2400, 1080), new(2560, 1080), 1.0, 1066));
+
+        Assert.False(drag.TrySettle(1465, freq, out _));
+        Assert.True(drag.TrySettle(1466, freq, out DragLogSummary summary));
+        Assert.False(drag.Active);
+        Assert.Equal(new(1920, 1080), summary.StartSize);
+        Assert.Equal(new(2560, 1080), summary.EndSize);
+        Assert.Equal(3, summary.Steps);
+        Assert.Equal(1.0, summary.AvgResizeMs, 6);
+        Assert.Equal(1.5, summary.MaxResizeMs, 6);
+    }
+
+    [Fact]
+    public void finish_flushes_immediately_and_next_drag_starts_fresh() {
+        ResizeDragLog drag = default;
+        Assert.False(drag.Finish(out _));
+        Assert.True(drag.Record(new(1600, 900), new(2560, 1080), 2.0, 100));
+        Assert.True(drag.Finish(out DragLogSummary first));
+        Assert.False(drag.Active);
+        Assert.Equal(new(1600, 900), first.StartSize);
+        Assert.Equal(new(2560, 1080), first.EndSize);
+        Assert.Equal(1, first.Steps);
+
+        Assert.True(drag.Record(new(2560, 1080), new(3440, 1440), 0.8, 500));
+        Assert.True(drag.Finish(out DragLogSummary second));
+        Assert.Equal(new(2560, 1080), second.StartSize);
+        Assert.Equal(new(3440, 1440), second.EndSize);
+        Assert.Equal(1, second.Steps);
+    }
+}

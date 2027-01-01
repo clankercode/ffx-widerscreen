@@ -117,6 +117,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         public readonly FhSettingToggle fix_resize_remember = new("fix.resize.remember", true);
 
         public readonly FhSettingToggle fix_altenter = new("fix.altenter", true);
+        public readonly FhSettingEnumChoice<LogMode> log_mode = new("log.mode", LogMode.Quiet);
         public readonly FhSettingNumber dev_aspect_sweep = new("dev.aspect_sweep", 0, 0, 60, 1);
         public readonly FhSettingToggle dev_ui_extents = new("dev.ui_extents", false);
         public readonly FhSettingNumber dev_spread_curve = new("dev.spread_curve", 0, 0, 2, 1, integers_only: true);
@@ -129,7 +130,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
         protected override IEnumerable<FhSetting> get() =>
             [mode, render_width, render_height, aspect, aspect_w, aspect_h, anchor, spread_auto, spread_21x9, spread_32x9, spread, dev_hook_timing, dev_probe_movie_dy, fix_resolution,
-             fix_wide3d, fix_ui, fix_fills, fix_videopage, fix_resize, readout_imgui, menubg_blur, menubg_scale_x, menubg_scale_y,
+             fix_wide3d, fix_ui, fix_fills, fix_videopage, fix_resize, readout_imgui, log_mode, menubg_blur, menubg_scale_x, menubg_scale_y,
              menubg_rotate, menubg_offset_x, menubg_offset_y, dev_spread_sweep, fix_resize_remember, fix_altenter, dev_aspect_sweep, dev_spread_curve, dev_ui_extents];
 
         public WsConfig read() => WsConfig.From((int)mode.get(), (int)render_width.get(), (int)render_height.get(), (int)aspect.get(),
@@ -137,8 +138,9 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                                                 fix_resolution.get(), readout_imgui.get(), fix_wide3d.get(),
                                                 fix_ui.get(), fix_fills.get(), fix_videopage.get(), (float)spread.get(),
                                                 spread_auto.get(), (float)spread_21x9.get(), (float)spread_32x9.get()) with {
-            FixResize = fix_resize.get(), RememberResize = fix_resize_remember.get(), UiSpreadSweepSeconds = (float)dev_spread_sweep.get(),
-            AspectSweepSeconds = (float)dev_aspect_sweep.get(), UiSpreadCurve = (int)dev_spread_curve.get() };
+            FixResize = fix_resize.get(), RememberResize = fix_resize_remember.get(), LogVerbose = log_mode.get() == LogMode.Verbose,
+            UiSpreadSweepSeconds = (float)dev_spread_sweep.get(), AspectSweepSeconds = (float)dev_aspect_sweep.get(),
+            UiSpreadCurve = (int)dev_spread_curve.get() };
     }
 
     // ---- game addresses (offsets = VA - 0x400000) ----
@@ -214,6 +216,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
     private ResolutionSource _last_source = ResolutionSource.Game;
     private volatile WiderscreenState _state = WiderscreenState.Initial;
     private volatile string _readout = "";
+    private string _logged_readout = "";
     private bool _update_failed;
     private string _pp_sizes = "";
     // wide 3D (game thread only, except expands_scene which the hooks read; all hooks run on the game thread)
@@ -267,7 +270,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         _logger.Info($"xertrov.widerscreen {mod_context.Manifest.Version} (API {ApiVersion.Text}, game {FhGlobal.game_id}): mode {WsState.Name(_cfg.Mode)}, " +
                      $"render {(_cfg.RenderWidth == 0 && _cfg.RenderHeight == 0 ? "game" : $"{_cfg.RenderWidth}x{_cfg.RenderHeight}")}, " +
                      $"aspect {WsState.Name(_cfg.Aspect)} ({_cfg.AspectW}:{_cfg.AspectH}), anchor {(_cfg.AnchorMode == UiAnchorMode.Edges ? "edges" : "centre16x9")}, spread {(_cfg.UiSpreadAuto ? $"auto ({_cfg.UiSpread21x9:0.##} at 64:27-43:18 .. {_cfg.UiSpread32x9:0.##} at 32:9)" : $"{_cfg.UiSpread:0.###}")}, " +
-                     $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}, fix.videopage {_cfg.FixVideoPage}, fix.resize {_cfg.FixResize}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
+                     $"fix.resolution {_cfg.FixResolution}, fix.wide3d {_cfg.FixWide3D}, fix.ui {_cfg.FixUi}, fix.fills {_cfg.FixFills}, fix.videopage {_cfg.FixVideoPage}, fix.resize {_cfg.FixResize}, log {(_cfg.LogVerbose ? "verbose" : "quiet")}" + (_settings_error != null ? $"; settings unavailable: {_settings_error}" : ""));
 
         // hook() only queues here; a failed install shows up in check_hooks on the first update.
         bool ok = at<CreateWindowFn>(off_create_window).hook(this, h_create_window)
@@ -804,8 +807,13 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
         if (WsState.Change(_state, next) is not { } change) { return; }
         _state = change.New;
         _readout = WsState.Readout(change.New, _cfg);
-        _logger.Info(_readout);
-        if (change.Resized) { log_post_targets(scene); }
+        if (!suppress_drag_log) {
+            if (_readout != _logged_readout) {
+                _logged_readout = _readout;
+                _logger.Info(_readout);
+            }
+            if (change.Resized) { log_post_targets(scene); }
+        }
         raise(StateChanged, change);
         if (change.Resized) { raise(Resized, change); }
         if (change.PolicyChanged) { raise(PolicyChanged, change); }
@@ -845,7 +853,7 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
                      (cfg.UiSpreadAuto ? $"spread auto ({cfg.UiSpread21x9:0.##} at 64:27-43:18 .. {cfg.UiSpread32x9:0.##} at 32:9), "
                                        : $"spread {cfg.UiSpread:0.###} (auto off), ") +
                      $"fix.resolution {cfg.FixResolution}, fix.wide3d {cfg.FixWide3D}, fix.ui {cfg.FixUi}, fix.fills {cfg.FixFills}, " +
-                     $"fix.videopage {cfg.FixVideoPage}, readout.imgui {cfg.ReadoutImgui}");
+                     $"fix.videopage {cfg.FixVideoPage}, readout.imgui {cfg.ReadoutImgui}, log {(cfg.LogVerbose ? "verbose" : "quiet")}");
         if (old.Mode != cfg.Mode || old.RenderWidth != cfg.RenderWidth || old.RenderHeight != cfg.RenderHeight
             || old.FixResolution != cfg.FixResolution || old.FixVideoPage != cfg.FixVideoPage
             || old.FixResize != cfg.FixResize) {
@@ -899,8 +907,10 @@ public sealed unsafe partial class WiderscreenModule : FhModule, IWiderscreen {
 
     public override void render_imgui() {
         render_esc_strips();                                // step 4: the Esc backdrop beside the Iggy rect
-        // dependency-only: nothing on screen, not even the readout (the log line still records every change)
-        if (!_cfg.ReadoutImgui || _cfg.Mode == WiderscreenMode.DependencyOnly) { return; }
+        // dependency-only: nothing on screen, not even the readout or hotkey notice (the log line still records every change)
+        if (_cfg.Mode == WiderscreenMode.DependencyOnly) { return; }
+        render_screen_mode_toast();
+        if (!_cfg.ReadoutImgui) { return; }
         string line = _readout;
         if (line.Length == 0) { return; }
         ImDrawListPtr dl = ImGui.GetForegroundDrawList();

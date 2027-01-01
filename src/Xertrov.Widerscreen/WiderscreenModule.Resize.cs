@@ -11,7 +11,7 @@ public sealed unsafe partial class WiderscreenModule {
     private const int APP_RESIZE_PENDING = 0x14, APP_QUITTING = 0x39;
     private const uint SIZE_MINIMIZED = 1;
     private const nint OFF_G_HWND = 0x8C9CE8, OFF_G_WINDOW_HOSTED = 0x8C9CD2;
-    private const uint WM_GETMINMAXINFO = 0x24, WM_SIZE = 5;
+    private const uint WM_GETMINMAXINFO = 0x24, WM_SIZE = 5, WM_EXITSIZEMOVE = 0x0232;
     private const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
     private const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010, SWP_FRAMECHANGED = 0x0020;
 
@@ -55,7 +55,27 @@ public sealed unsafe partial class WiderscreenModule {
     private bool _resize_failed;
     private bool _limits_logged;                             // the track limits were logged once (review L5)
     private PendingWindowSize _pending_size;
+    private ResizeDragLog _drag_log;
+    private bool _in_quiet_drag_commit, _drag_exit_seen;
     private SizeI _session_size;
+
+    private bool log_verbose => _cfg.LogVerbose;
+    private bool suppress_drag_log => !log_verbose && (_in_quiet_drag_commit || _drag_log.Active);
+
+    private void emit_drag_ended(DragLogSummary summary, byte* scene) {
+        _logger.Info($"resize: drag ended {summary.StartSize} -> {summary.EndSize} " +
+                     $"({summary.Steps} {(summary.Steps == 1 ? "step" : "steps")}, avg {summary.AvgResizeMs:0.00} ms, max {summary.MaxResizeMs:0.00} ms)");
+        if (_readout.Length > 0 && _readout != _logged_readout) {
+            _logged_readout = _readout;
+            _logger.Info(_readout);
+        }
+        log_post_targets(scene);
+    }
+
+    private void flush_drag_log_now(byte* scene) {
+        _drag_exit_seen = false;
+        if (_drag_log.Finish(out DragLogSummary summary)) { emit_drag_ended(summary, scene); }
+    }
     private SizeI _failed_resize;
     private long _last_frame_start, _window_frames;
     private bool _window_hooks;
@@ -154,6 +174,9 @@ public sealed unsafe partial class WiderscreenModule {
         // Swallow the chord's WM_SYSCHAR too, or DefWindowProc beeps for the missing menu item (windowed has WS_SYSMENU).
         if (hwnd != 0 && hwnd == _resize_window && AltEnterPolicy.IsChordChar(msg, (uint)wparam, (uint)lparam)
             && GetCurrentThreadId() == _window_thread && consume_alt_enter_char(hwnd)) { return 0; }
+        if (hwnd != 0 && hwnd == _resize_window && msg == WM_EXITSIZEMOVE && GetCurrentThreadId() == _window_thread) {
+            _drag_exit_seen = true;
+        }
         // Only resize messages need to query the window style.
         if (hwnd == 0 || hwnd != _resize_window || (msg != WM_SIZE && msg != WM_GETMINMAXINFO)
             || GetCurrentThreadId() != _window_thread) {
@@ -234,6 +257,9 @@ public sealed unsafe partial class WiderscreenModule {
             _window_frames++;
             int resize_result = 0;
             WiderscreenState? resized = null;
+            if (_drag_log.Active && app[APP_QUITTING] != 0) {
+                flush_drag_log_now(*(byte**)FhUtil.ptr_at<nint>(off_g_scene));
+            }
             if (!_resize_failed && _frame_ready && app[APP_QUITTING] == 0) {
                 // review L2: an error is logged once and ends resizing for the session; the stock frame still runs
                 try {
@@ -243,12 +269,23 @@ public sealed unsafe partial class WiderscreenModule {
                         if (settings != null) { remember_nonwindowed_mode(*(int*)(settings + SettingsScreenMode)); }
                         restore_window_size();
                     }
+                    if (_drag_log.Active && (log_verbose || _alt_enter_queued != null || _game_sized)) {
+                        flush_drag_log_now(*(byte**)FhUtil.ptr_at<nint>(off_g_scene));
+                    }
                     bool mode_switched = apply_queued_alt_enter(app);
                     if (_start_cfg.FixResize && !mode_switched && (_cfg.AspectSweepSeconds > 0f || _aspect_sweep_period > 0f)) {
                         update_aspect_sweep(start);
                     }
                     if (_start_cfg.FixResize || mode_switched) {
                         resize_result = commit_window_size(app, start, previous, out resized, mode_switched);
+                    }
+                    if (resized != null) { _drag_exit_seen = false; }
+                    else if (_drag_log.Active) {
+                        if (_drag_exit_seen) {
+                            flush_drag_log_now(*(byte**)FhUtil.ptr_at<nint>(off_g_scene));
+                        } else if (_drag_log.TrySettle(start, Stopwatch.Frequency, out DragLogSummary settled)) {
+                            emit_drag_ended(settled, *(byte**)FhUtil.ptr_at<nint>(off_g_scene));
+                        }
                     }
                 }
                 catch (Exception e) { resize_failed($"frame {_window_frames}: {e.Message}"); settle_stock(app); }
@@ -347,15 +384,26 @@ public sealed unsafe partial class WiderscreenModule {
             Render = actual, Box16x9 = WsState.UiBox(_cfg, actual, kind), UiRegion = WsState.UiRegion(_cfg, actual, kind),
             AnchorMode = _cfg.AnchorMode,
         };
-        if (is_ffx2) { update_ui_x2(scene, _cfg, target, layout); }
-        else { update_ui(scene, _cfg, target, layout); }  // Iggy may be active, which skips Sg_MainLoop
+        bool quiet_drag = !log_verbose && !mode_switch && !game_asked;
+        _in_quiet_drag_commit = quiet_drag;
+        try {
+            if (is_ffx2) { update_ui_x2(scene, _cfg, target, layout); }
+            else { update_ui(scene, _cfg, target, layout); }  // Iggy may be active, which skips Sg_MainLoop
+        }
+        finally { _in_quiet_drag_commit = false; }
         PolicyDecision applied = PolicyDebouncer.IsTransit(desired, inputs) ? _debounce.Applied : desired;
         ResolutionSource source = resolution_source(size, actual);
         resized = WsState.Build(_state.Sequence, _cfg, size, actual, target, inputs, applied, source);
         double resize_ms = Stopwatch.GetElapsedTime(resize_start).TotalMilliseconds;
         double frame_ms = previous_start == 0 ? 0 : Stopwatch.GetElapsedTime(previous_start, frame_start).TotalMilliseconds;
-        _logger.Info($"resize frame {_window_frames}: client {size}, back buffer {actual}, scene {target}, " +
-                     $"thread {_window_thread}, resize {resize_ms:0.00} ms, interval {frame_ms:0.00} ms");
+        if (quiet_drag) {
+            if (_drag_log.Record(old, size, resize_ms, frame_start)) {
+                _logger.Info($"resize: drag started from {old} (frame {_window_frames})");
+            }
+        } else {
+            _logger.Info($"resize frame {_window_frames}: client {size}, back buffer {actual}, scene {target}, " +
+                         $"thread {_window_thread}, resize {resize_ms:0.00} ms, interval {frame_ms:0.00} ms");
+        }
         return 0;
     }
 

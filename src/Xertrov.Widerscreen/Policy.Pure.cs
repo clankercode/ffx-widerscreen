@@ -28,6 +28,7 @@ internal sealed record WsConfig(
 
     public bool FixResize { get; init; } = true;
     public bool RememberResize { get; init; } = true;
+    public bool LogVerbose { get; init; }
     public float UiSpreadSweepSeconds { get; init; }
     public float AspectSweepSeconds { get; init; }
     public int UiSpreadCurve { get; init; }

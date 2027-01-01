@@ -436,7 +436,7 @@ public sealed unsafe partial class WiderscreenModule : IWiderscreenLayout, IWide
         GroupShift au = r.Shift(UiGroups.SystemAutosaveIcon);
         _autosave_dx_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dx, target);
         _autosave_dy_px = au.Hidden ? 0 : MinimapAnchor.UiPx(au.Dy, target);
-        if (period <= 0f && key != _logged_anchor_key) {
+        if (period <= 0f && key != _logged_anchor_key && !suppress_drag_log) {
             _logged_anchor_key = key;
             _logger.Info($"ui anchoring: spread {spread:0.###} ({(cfg.UiSpreadAuto ? $"auto {cfg.UiSpread21x9:0.##} at 64:27-43:18 .. {cfg.UiSpread32x9:0.##} at 32:9" : $"setting {cfg.UiSpread:0.###}")}, anchor {cfg.AnchorMode}), extent {ex:0.#}×{ey:0.#} UI units; " +
                          $"command {r.Shift(UiGroups.BattleCommand).Dx:0.#}, party_hp {r.Shift(UiGroups.BattlePartyHp).Dx:0.#}, " +

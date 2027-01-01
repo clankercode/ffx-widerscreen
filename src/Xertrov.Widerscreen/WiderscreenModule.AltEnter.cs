@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Numerics;
+using Hexa.NET.ImGui;
 using Xertrov.Widerscreen.Api;
 
 namespace Xertrov.Widerscreen;
@@ -6,7 +9,10 @@ public sealed unsafe partial class WiderscreenModule {
     private const int SettingsScreenMode = 8, AppDisplayModePending = 0x17;
     private const int VkShift = 0x10, VkControl = 0x11, VkMenu = 0x12, VkLWin = 0x5B, VkRWin = 0x5C;
 
+    private sealed record ScreenModeToast(string Text, long StartTimestamp);
+
     private string? _alt_enter_queued;
+    private ScreenModeToast? _screen_mode_toast;
     private ApplyScreenModeFn? _screen_mode_entry;
     [DllImport("user32.dll", ExactSpelling = true)] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll", ExactSpelling = true)] private static extern short GetKeyState(int nVirtKey);
@@ -30,14 +36,35 @@ public sealed unsafe partial class WiderscreenModule {
 
     // Skip the entire native Esc settings menu: the Video page and its asynchronous confirmation callbacks live
     // there. Also check the renderer's pending Video-pick flag before applying a deferred shortcut.
-    private bool alt_enter_busy(byte* app) => app == null || app[APP_QUITTING] != 0 || app[APP_LOADING] != 0
-        || app[AppDisplayModePending] != 0 || movie_playing()
-        || (_is_esc_menu ??= at<IntFn>(off_is_esc_menu).fnptr!)() != 0 || IsIconic(_resize_window);
+    private ScreenModeBlockReason screen_mode_block_reason(byte* app, bool inFrame = false) {
+        if (app == null || app[APP_QUITTING] != 0 || IsIconic(_resize_window)) {
+            return ScreenModeBlockReason.Silent;
+        }
+        return ScreenModeNotice.Reason(
+            appMissing: false,
+            quitting: false,
+            iconic: false,
+            escMenu: (_is_esc_menu ??= at<IntFn>(off_is_esc_menu).fnptr!)() != 0,
+            movie: movie_playing(),
+            loading: app[APP_LOADING] != 0,
+            displayModePending: app[AppDisplayModePending] != 0,
+            inFrame: inFrame);
+    }
+
+    private void show_screen_mode_block(string shortcut, ScreenModeBlockReason reason) {
+        if (ScreenModeNotice.Message(shortcut, reason) is string text) {
+            Volatile.Write(ref _screen_mode_toast, new ScreenModeToast(text, Stopwatch.GetTimestamp()));
+        }
+    }
 
     private bool try_queue_alt_enter(nint hwnd, uint flags, string shortcut) {
         if (!alt_enter_enabled || !_frame_ready || hwnd != GetForegroundWindow()) { return false; }
         // Consume repeated window messages without queuing another switch. DirectInput is filtered separately.
-        if (AltEnterPolicy.IsFirstPress(flags) && !_in_frame && !alt_enter_busy(app_ptr())) { _alt_enter_queued = shortcut; }
+        if (AltEnterPolicy.IsFirstPress(flags)) {
+            ScreenModeBlockReason blocked = screen_mode_block_reason(app_ptr(), _in_frame);
+            if (blocked == ScreenModeBlockReason.None) { _alt_enter_queued = shortcut; }
+            else { show_screen_mode_block(shortcut, blocked); }
+        }
         return true;
     }
 
@@ -50,11 +77,14 @@ public sealed unsafe partial class WiderscreenModule {
         if (settings == null || _resize_window != GetForegroundWindow()) { return false; }
         ref int mode = ref *(int*)(settings + SettingsScreenMode);
         int previous = mode;
-        if (AltEnterPolicy.Next(previous, _last_nonwindowed, alt_enter_enabled, alt_enter_busy(app)) is not int next) {
+        ScreenModeBlockReason blocked = screen_mode_block_reason(app);
+        if (AltEnterPolicy.Next(previous, _last_nonwindowed, alt_enter_enabled, blocked != ScreenModeBlockReason.None) is not int next) {
+            if (alt_enter_enabled && blocked != ScreenModeBlockReason.None) { show_screen_mode_block(shortcut, blocked); }
             return false;
         }
         ApplyScreenModeFn? entry = _screen_mode_entry ??= at<ApplyScreenModeFn>(off_apply_screen_mode).fnptr;
         if (entry == null) { return false; }
+        Volatile.Write(ref _screen_mode_toast, null);
         remember_nonwindowed_mode(previous);
         mode = next;
         try {
@@ -63,6 +93,31 @@ public sealed unsafe partial class WiderscreenModule {
         }
         catch { mode = previous; throw; }
         return true;
+    }
+
+    // Render thread: brief top-centre notice when Alt+Enter or F11 is pressed while blocked (movie, loading, Esc menu).
+    private void render_screen_mode_toast() {
+        ScreenModeToast? toast = Volatile.Read(ref _screen_mode_toast);
+        if (toast == null) { return; }
+        double elapsed = (double)(Stopwatch.GetTimestamp() - toast.StartTimestamp) / Stopwatch.Frequency;
+        float alpha = ScreenModeNotice.Alpha(elapsed);
+        if (alpha <= 0f) {
+            if (elapsed >= ScreenModeNotice.TotalSeconds) {
+                Interlocked.CompareExchange(ref _screen_mode_toast, null, toast);
+            }
+            return;
+        }
+        ImDrawListPtr dl = ImGui.GetForegroundDrawList();
+        Vector2 size = ImGui.CalcTextSize(toast.Text);
+        Vector2 disp = ImGui.GetIO().DisplaySize;
+        if (disp.X <= 0f || disp.Y <= 0f) { return; }
+        const float padX = 12f, padY = 6f, marginTop = 16f, rounding = 6f;
+        var pos = new Vector2(MathF.Floor((disp.X - size.X) * 0.5f), marginTop + padY);
+        var min = pos - new Vector2(padX, padY);
+        var max = pos + size + new Vector2(padX, padY);
+        dl.AddRectFilled(min, max, ScreenModeNotice.PackAbgr(0x101010, 0xC8, alpha), rounding);
+        dl.AddRect(min, max, ScreenModeNotice.PackAbgr(0xFFFFFF, 0x48, alpha), rounding);
+        dl.AddText(pos, ScreenModeNotice.PackAbgr(0xF5F5F5, 0xFF, alpha), toast.Text);
     }
 
     // Keyboard_Update fills the raw Phyre key array, then calls updateMappings to generate edge events.

@@ -20,6 +20,7 @@
         "Xertrov.Widerscreen.WiderscreenModule.settings.render.aspect_w": "advanced",
         "Xertrov.Widerscreen.WiderscreenModule.settings.render.aspect_h": "advanced",
         "Xertrov.Widerscreen.WiderscreenModule.settings.readout.imgui": "advanced",
+        "Xertrov.Widerscreen.WiderscreenModule.settings.log.mode": "advanced",
         "Xertrov.Widerscreen.WiderscreenModule.settings.dev.hook_timing": "dev",
         "Xertrov.Widerscreen.WiderscreenModule.settings.dev.probe.movie_text_dy": "dev",
         "Xertrov.Widerscreen.WiderscreenModule.settings.fills.menubg.blur": "dev",
