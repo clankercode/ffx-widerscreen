@@ -149,8 +149,8 @@ public sealed unsafe partial class WiderscreenModule {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvStdcall)])]
     private nint h_resize_wnd_proc(nint hwnd, uint msg, nuint wparam, nint lparam) {
         WndProcFn next = _wnd_proc_next ??= at<WndProcFn>(off_wnd_proc).chain_from(h_resize_wnd_proc).fnptr!;
-        if (hwnd != 0 && hwnd == _resize_window && AltEnterPolicy.IsChord(msg, (uint)wparam, (uint)lparam)
-            && GetCurrentThreadId() == _window_thread && try_queue_alt_enter(hwnd, (uint)lparam)) { return 0; }
+        if (hwnd != 0 && hwnd == _resize_window && match_screen_mode_key(msg, (uint)wparam, (uint)lparam, out string shortcut)
+            && GetCurrentThreadId() == _window_thread && try_queue_alt_enter(hwnd, (uint)lparam, shortcut)) { return 0; }
         // Swallow the chord's WM_SYSCHAR too, or DefWindowProc beeps for the missing menu item (windowed has WS_SYSMENU).
         if (hwnd != 0 && hwnd == _resize_window && AltEnterPolicy.IsChordChar(msg, (uint)wparam, (uint)lparam)
             && GetCurrentThreadId() == _window_thread && consume_alt_enter_char(hwnd)) { return 0; }
